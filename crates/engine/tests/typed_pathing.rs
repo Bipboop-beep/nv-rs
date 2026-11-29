@@ -17,7 +17,7 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, navmesh, point, pov, requests, search,
+    self, arrays, covered_move, location, navmesh, point, pov, requests, search, smoother,
 };
 use std::cell::Cell;
 
@@ -7255,6 +7255,523 @@ fn cm_uint_array_copy_to() {
             e.mem.set_u32(0x2000 + 4 * i, 0x7777_0000 + i);
         }
         vec![array(e, 0x2000, 3, 8), array(e, 0x3000, 0, 8)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<AvoidNode>` destructor body: the vtable, then `008454f0(this, 1)`.
+#[test]
+fn sm_avoid_dtor_2e00() {
+    Diff::new(entry!(0x006f_2e00, smoother::avoid_array_dtor_2e00(Ptr)))
+        .common()
+        // The release `008454f0` (dispatch family) goes by address.
+        .goes_by_address(&[0x0084_54f0])
+        .plain(0x006f_2e00)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x14)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `AvoidNode` array's buffer reallocation: `0042f5d0(buffer, count * 16)`.
+#[test]
+fn sm_realloc_2e20() {
+    Diff::new(entry!(
+        0x006f_2e20,
+        smoother::avoid_buffer_realloc_2e20(Ptr, u32, u32) -> u32
+    ))
+    .common()
+    // The reallocate `0042f5d0` (extra-data family) goes by address.
+    .goes_by_address(&[0x0042_f5d0])
+    .plain(0x006f_2e20)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 5])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_1020, |_, _| ret(0x4000));
+        e.register(0x00aa_4150, |_, _| ret(0x2000));
+        vec![e.mem.alloc(0x14), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `PathSmoother::~PathSmoother`: the arrays' elements destroyed and given back to the scrap
+/// heap, the arrays released, the members destroyed in reverse.
+#[test]
+fn sm_dtor_d220() {
+    Diff::new(entry!(0x006e_d220, smoother::smoother_dtor_d220(Ptr)))
+        .common()
+        // The releases `008454f0` (dispatch family) go by address.
+        .goes_by_address(&[0x0084_54f0])
+        .plain(0x006e_d220)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0076_b610, |_, _| ret(0));
+            e.register(0x009a_4320, |_, _| Ret::default());
+            e.register(0x00aa_5610, |_, _| Ret::default());
+            e.register(0x006e_d510, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            for body in [
+                0x006f_25b0u32,
+                0x006f_25d0,
+                0x006f_2810,
+                0x006f_26f0,
+                0x00982610,
+            ] {
+                e.register(body, |_, _| Ret::default());
+            }
+            e.register(0x006f_2bb0, |_, _| Ret::default());
+            e.map(0x2000, 0x1000);
+            for i in 0..8 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x6000 + 4 * i);
+            }
+            let this = e.mem.alloc(0xb0);
+            for offset in [0x40u32, 0x54, 0x68, 0x7c, 0x90] {
+                let a = array(e, 0x2000, 2, 8);
+                e.mem.set_u32(this + offset, a);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The scalar deleting destructor: the body `006ed510`, then the free on bit 0 of the flags.
+#[test]
+fn sm_element_delete_ed4e0() {
+    Diff::new(entry!(
+        0x006e_d4e0,
+        smoother::element_delete_ed4e0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006e_d4e0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_d510, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x20), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `BSScrapArray<PathingLocation,1024>::_Allocate`: `count * 0x28` bytes from the scrap heap at
+/// `+0x10` with the alignment word.
+#[test]
+fn sm_loc_alloc_2c10() {
+    Diff::new(entry!(
+        0x006f_2c10,
+        smoother::location_scrap_allocate_2c10(Ptr, u32) -> u32
+    ))
+    .common()
+    .plain(0x006f_2c10)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 5])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x00aa_54a0, |e, a| ret(e.mem.alloc(a[1])));
+        e.mem.set_u32(0x010a_2720, 4);
+        let this = e.mem.alloc(0x14);
+        e.mem.set_u32(this + 0x10, 0x5000);
+        vec![this, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `BSScrapArray<PathingLocation,1024>::_Reallocate`: a new block, the used elements copied, the
+/// old block given back.
+#[test]
+fn sm_loc_realloc_2c40() {
+    Diff::new(entry!(
+        0x006f_2c40,
+        smoother::location_scrap_realloc_2c40(Ptr, u32, u32) -> u32
+    ))
+    .common()
+    // The copy `00401460` and the runtime `memcpy` `00ec44d0` (crt family) go by address.
+    .goes_by_address(&[0x0040_1460, 0x00ec_44d0])
+    .plain(0x006f_2c40)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0x2000, 0x3000]),
+        Input::Of(&[0, 2, 5]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x00aa_54a0, |e, a| ret(e.mem.alloc(a[1].max(1))));
+        e.register(0x00aa_5610, |_, _| Ret::default());
+        e.mem.set_u32(0x010a_2720, 4);
+        e.map(0x2000, 0x1000);
+        e.map(0x3000, 0x1000);
+        for i in 0..0x100 {
+            e.mem.set_u32(0x2000 + 4 * i, 0x2828_0000 + i);
+            e.mem.set_u32(0x3000 + 4 * i, 0x2929_0000 + i);
+        }
+        let this = e.mem.alloc(0x14);
+        e.mem.set_u32(this + 0x10, 0x5000);
+        e.mem.set_u32(this + 8, 2);
+        vec![this, case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<bool,1024>` constructor: the `BSSimpleArray` part, the vtable, the thread's
+/// scrap heap at `+0x10`, then `0069b940(this, size, size)`.
+#[test]
+fn sm_bool_new_2ca0() {
+    Diff::new(entry!(
+        0x006f_2ca0,
+        smoother::bool_scrap_array_new_2ca0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2ca0)
+    .inputs(&[Input::Word, Input::Of(&[0, 4])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_1020, |_, _| ret(0x4000));
+        e.register(0x00aa_42e0, |_, _| ret(0x5000));
+        e.register(0x0069_b940, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The 16-byte push: a slot from `006f31f0`, the element constructed, the 16 bytes copied.
+#[test]
+fn sm_avoid_push_2d20() {
+    Diff::new(entry!(0x006f_2d20, smoother::avoid_push_2d20(Ptr, Ptr) -> u32))
+        .common()
+        .plain(0x006f_2d20)
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0043_8b90, |e, a| {
+                ret(u32::from(e.mem.u32(a[0] + 8) == e.mem.u32(a[0] + 0xc)))
+            });
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            e.register(0x0062_40d0, |_, _| Ret::default());
+            e.map(0x2000, 0x1000);
+            for i in 0..0x100 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x1010_0000 + i);
+            }
+            let item = e.mem.alloc(0x10);
+            for offset in [0u32, 4, 8, 0xc] {
+                e.mem.set_u32(item + offset, 0xabcd_0000 + offset);
+            }
+            vec![array(e, 0x2000, 2, 8), item]
+        })
+        .run()
+        .assert_same();
+}
+
+/// `BSScrapArray<AvoidNode,1024>`'s constructor: the `BSSimpleArray` part, the vtable, the
+/// thread's scrap heap, then `006f3320(this, 0, 0)`.
+#[test]
+fn sm_avoid_scrap_new_2d80() {
+    Diff::new(entry!(0x006f_2d80, smoother::avoid_scrap_array_new_2d80(Ptr) -> Ptr))
+        .common()
+        .plain(0x006f_2d80)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0040_1020, |_, _| ret(0x4000));
+            e.register(0x00aa_42e0, |_, _| ret(0x5000));
+            vec![e.mem.alloc(0x14)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// `BSScrapArray<AvoidNode,1024>`'s destructor body: the vtable, the release, then the
+/// `BSSimpleArray` part's destructor body.
+#[test]
+fn sm_avoid_scrap_dtor_2e40() {
+    Diff::new(entry!(
+        0x006f_2e40,
+        smoother::avoid_scrap_array_dtor_2e40(Ptr)
+    ))
+    .common()
+    // The release `008454f0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x006f_2e40)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x14)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `BSScrapArray<AvoidNode,1024>::_Allocate`: `count * 16` bytes from the scrap heap.
+#[test]
+fn sm_avoid_alloc_2ea0() {
+    Diff::new(entry!(
+        0x006f_2ea0,
+        smoother::avoid_scrap_allocate_2ea0(Ptr, u32) -> u32
+    ))
+    .common()
+    .plain(0x006f_2ea0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 5])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x00aa_54a0, |e, a| ret(e.mem.alloc(a[1])));
+        e.mem.set_u32(0x010a_2720, 4);
+        let this = e.mem.alloc(0x14);
+        e.mem.set_u32(this + 0x10, 0x5000);
+        vec![this, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `BSScrapArray<AvoidNode,1024>::_Reallocate`: a new block for `count` 16-byte elements, the
+/// used ones copied, the old block given back.
+#[test]
+fn sm_avoid_realloc_2ed0() {
+    Diff::new(entry!(
+        0x006f_2ed0,
+        smoother::avoid_scrap_realloc_2ed0(Ptr, u32, u32) -> u32
+    ))
+    .common()
+    // The copy `00401460` and the runtime `memcpy` `00ec44d0` (crt family) go by address.
+    .goes_by_address(&[0x0040_1460, 0x00ec_44d0])
+    .plain(0x006f_2ed0)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0x2000, 0x3000]),
+        Input::Of(&[0, 2, 5]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x00aa_54a0, |e, a| ret(e.mem.alloc(a[1].max(1))));
+        e.register(0x00aa_5610, |_, _| Ret::default());
+        e.mem.set_u32(0x010a_2720, 4);
+        e.map(0x2000, 0x1000);
+        e.map(0x3000, 0x1000);
+        for i in 0..0x100 {
+            e.mem.set_u32(0x2000 + 4 * i, 0x1616_0000 + i);
+            e.mem.set_u32(0x3000 + 4 * i, 0x1717_0000 + i);
+        }
+        let this = e.mem.alloc(0x14);
+        e.mem.set_u32(this + 0x10, 0x5000);
+        e.mem.set_u32(this + 8, 2);
+        vec![this, case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<AvoidNode,1024>` scalar deleting destructor: `006f2e00`, then the free on
+/// bit 0.
+#[test]
+fn sm_avoid_simple_delete_3080() {
+    Diff::new(entry!(
+        0x006f_3080,
+        smoother::avoid_simple_delete_3080(Ptr, u32) -> Ptr
+    ))
+    .common()
+    // The release `008454f0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x006f_3080)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<AvoidNode,1024>` scalar deleting destructor: `006f2e40`, then the free on
+/// bit 0.
+#[test]
+fn sm_avoid_scrap_delete_30b0() {
+    Diff::new(entry!(
+        0x006f_30b0,
+        smoother::avoid_scrap_delete_30b0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    // The release `008454f0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x006f_30b0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<AvoidNode,1024>` constructor: the vtable, then `006f3320(this, 0, 0)`.
+#[test]
+fn sm_avoid_simple_new_31c0() {
+    Diff::new(entry!(
+        0x006f_31c0,
+        smoother::avoid_simple_array_new_31c0(Ptr) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_31c0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x14)]
+    })
+    .run()
+    .assert_same();
+}
+/// The `BSSimpleArray<PathEdge*,1024>` scalar deleting destructor: `006f25b0`, then the free on
+/// bit 0 of the flags.
+#[test]
+fn sm_path_edge_simple_delete_2f30() {
+    Diff::new(entry!(
+        0x006f_2f30,
+        smoother::path_edge_simple_delete_2f30(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2f30)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_25b0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<PathEdge*,1024>` scalar deleting destructor: `006f25d0`, then the free on
+/// bit 0.
+#[test]
+fn sm_path_edge_scrap_delete_2f60() {
+    Diff::new(entry!(
+        0x006f_2f60,
+        smoother::path_edge_scrap_delete_2f60(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2f60)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_25d0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<UniqueVert*,1024>` scalar deleting destructor: `006f26d0`, then the free
+/// on bit 0.
+#[test]
+fn sm_unique_vert_simple_delete_2f90() {
+    Diff::new(entry!(
+        0x006f_2f90,
+        smoother::unique_vert_simple_delete_2f90(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2f90)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_26d0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<UniqueVert*,1024>` scalar deleting destructor: `006f26f0`, then the free
+/// on bit 0.
+#[test]
+fn sm_unique_vert_scrap_delete_2fc0() {
+    Diff::new(entry!(
+        0x006f_2fc0,
+        smoother::unique_vert_scrap_delete_2fc0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2fc0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_26f0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<BoundsEdge*,1024>` scalar deleting destructor: `006f27f0`, then the free
+/// on bit 0.
+#[test]
+fn sm_bounds_edge_simple_delete_2ff0() {
+    Diff::new(entry!(
+        0x006f_2ff0,
+        smoother::bounds_edge_simple_delete_2ff0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2ff0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_27f0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<BoundsEdge*,1024>` scalar deleting destructor: `006f2810`, then the free
+/// on bit 0.
+#[test]
+fn sm_bounds_edge_scrap_delete_3020() {
+    Diff::new(entry!(
+        0x006f_3020,
+        smoother::bounds_edge_scrap_delete_3020(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_3020)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_2810, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<PathingLocation,1024>` scalar deleting destructor: `006f2bb0`, then the
+/// free on bit 0.
+#[test]
+fn sm_location_scrap_delete_3050() {
+    Diff::new(entry!(
+        0x006f_3050,
+        smoother::location_scrap_delete_3050(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_3050)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_2bb0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
     })
     .run()
     .assert_same();
