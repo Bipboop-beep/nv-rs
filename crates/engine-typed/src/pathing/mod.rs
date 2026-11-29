@@ -37,6 +37,7 @@ use layout::{
     PathingRequestOptimalLocation, Point2, SearchLocation, SimpleArray, SortNode, Sphere,
     TeleportPath,
 };
+use raycast::{PathingSearchRayCast, RayCastPath, RayCastPathRequest};
 
 pub mod arrays;
 pub mod covered_move;
@@ -48,6 +49,7 @@ pub mod navsearch;
 pub mod pathbuilder;
 pub mod point;
 pub mod pov;
+pub mod raycast;
 pub mod requests;
 pub mod search;
 pub mod smoother;

@@ -16,6 +16,7 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
+use engine_typed::pathing::layout::SimpleArray;
 use engine_typed::pathing::{
     self, arrays, covered_move, location, mark_set, navmesh, navsearch, pathbuilder, point, pov,
     requests, search, smoother, teleport,
@@ -479,6 +480,18 @@ const HOLDER: [LocalAt; 6] = [
     (0x0042_fda0, 0, 4),
 ];
 
+/// The ray-cast `BuildPath`'s locals beside the holders': the triangle-center ones.
+const RC_LOCALS: [LocalAt; 8] = [
+    (0x0042_fdc0, 1, 4),
+    (0x0042_fd70, 0, 4),
+    (0x0046_4ff0, 0, 4),
+    (0x0042_f4c0, 1, 4),
+    (0x0042_fa40, 0, 4),
+    (0x0042_fda0, 0, 4),
+    (0x0063_c8a0, 0, 0xc),
+    (0x0043_9180, 0, 0xc),
+];
+
 /// Stack locals the typed version places in other frames than the translation, by function under
 /// test: `(callee, word, size)`.
 /// `(callee, word, size)` of a `local_at`.
@@ -604,6 +617,7 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
     (0x0069_8620, &[(0x0069_85f0, 1, 8)]),
     (0x006a_0e90, &[(0x0069_85f0, 1, 8)]),
     (0x0069_8060, &[(0x006b_9e90, 0, 8), (0x006b_9e90, 1, 8)]),
+    (0x006e_6320, &RC_LOCALS),
 ];
 
 /// The callees the translations a test reaches call plainly (a Rust call, not logged), by the
@@ -614,6 +628,9 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0045_7990, &[0x0040_19d0]),
     (0x0045_79e0, &[0x0040_19d0]),
     (0x0055_8220, &[0x0055_82d0, 0x0055_82f0]),
+    // The ray-cast `BuildPath` reaches `NavMesh::GetCenter`, whose translation calls the
+    // triangle getter and vertex reader plainly.
+    (0x006e_6320, &[0x0055_82d0, 0x0055_82f0]),
     (0x0058_9850, &[0x0040_19d0]),
     (0x0068_f040, &[0x0068_efd0, 0x0068_f0a0]),
     (0x0068_f0c0, &[0x0068_f0a0]),
