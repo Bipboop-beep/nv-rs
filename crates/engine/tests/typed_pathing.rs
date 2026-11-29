@@ -17,8 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    self, arrays, circle, covered_move, location, mark_set, navmesh, navsearch, point, pov,
+    requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -455,7 +455,8 @@ fn world(e: &mut Engine) -> World {
 /// - the goal test `006a79c0`: FMUL float (006a7a37), FMUL double 0.25 (006a7a4b) and FMUL double
 ///   (006a7a62) before the FCOMPP (006a7a68);
 /// - the crossed edge `00698320`: the side tests' FSUB/FMULP/FSUBP and FSTP float (00698409..00698440,
-///   00698450..00698487), found by `crossed_edge_rounding`.
+///   00698450..00698487), found by `crossed_edge_rounding`;
+/// - the circle test `006bb8b0`: through `006a0660`.
 const MAIN_WORD_DIFFERS: &[u32] = &[
     0x006b_9e90,
     0x0069_8060,
@@ -463,6 +464,7 @@ const MAIN_WORD_DIFFERS: &[u32] = &[
     0x006a_0660,
     0x006a_79c0,
     0x0069_8320,
+    0x006b_b8b0,
 ];
 
 /// Functions whose translations pick another NaN than the exe's x87 (a signalling one passed on
@@ -604,6 +606,56 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
     (0x0069_8620, &[(0x0069_85f0, 1, 8)]),
     (0x006a_0e90, &[(0x0069_85f0, 1, 8)]),
     (0x0069_8060, &[(0x006b_9e90, 0, 8), (0x006b_9e90, 1, 8)]),
+    // The segment-circle test's stack locals.
+    (
+        0x006b_ac20,
+        &[
+            (0x006e_7d10, 0, 0x18),
+            (0x004a_0bd0, 1, 0xc),
+            (0x0041_6870, 0, 0xc),
+            (0x006b_b510, 0, 0x18),
+            (0x006b_b510, 1, 0xc),
+            (0x0063_c8a0, 0, 0xc),
+            (0x0063_c8a0, 1, 0xc),
+            (0x0049_41c0, 0, 0xc),
+            (0x006b_b540, 0, 0x18),
+            (0x006b_b540, 1, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x0069_85f0, 1, 8),
+            (0x0068_15c0, 0, 0xc),
+            (0x0059_5c80, 0, 0xc),
+        ],
+    ),
+    // The random-point-in-a-triangle test's stack locals.
+    (
+        0x006b_bad0,
+        &[
+            (0x0043_9ef0, 1, 0xc),
+            (0x0041_6870, 0, 0xc),
+            (0x0045_bb20, 0, 0xc),
+            (0x0045_bb20, 1, 0xc),
+            (0x0043_9e90, 0, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    // The circle test's stack locals, through `006a0660` (`arc_contains`) too.
+    (
+        0x006b_b8b0,
+        &[
+            (0x0043_9ef0, 1, 0xc),
+            (0x0041_6870, 0, 0xc),
+            (0x004a_7290, 0, 0xc),
+            (0x0059_5c80, 0, 0xc),
+            (0x0068_15c0, 0, 0xc),
+            (0x006a_0660, 1, 8),
+            (0x0069_8620, 1, 8),
+            (0x006a_06f0, 0, 8),
+            (0x006a_06f0, 1, 8),
+        ],
+    ),
 ];
 
 /// The callees the translations a test reaches call plainly (a Rust call, not logged), by the
@@ -664,6 +716,7 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006b_9b10, &[0x0040_19d0]),
     (0x006b_9e90, &[0x0040_8860]),
     (0x006b_b570, &[0x0040_19d0]),
+    (0x006b_b8b0, &[0x0069_85f0, 0x006a_06f0]),
     (0x006d_6f40, &[0x006b_7850, 0x006b_78b0]),
     (0x006d_b4f0, &[0x006d_bbb0]),
     (0x006d_cf20, &[0x0069_0830, 0x006d_cfe0]),
@@ -8457,4 +8510,192 @@ fn ms_mark() {
         })
         .run()
         .assert_same();
+}
+
+// ---- Circle geometry (run_006bab00) ----
+
+/// The exe's constants the `run_006bab00` translations read: `1.0` at `01012070`, `0.001` at
+/// `01017d00` and `0.5` at `01011588` (`0.0` at `01012060` is `stand_ins`'s).
+fn circle_globals(e: &mut Engine) {
+    e.set_global(0x0101_2070, 1.0f64);
+    e.mem.set_f32(0x0101_7d00, 0.001);
+    e.set_global(0x0101_1588, 0.5f64);
+}
+
+/// A circle (centre at the case's `i`, radius at `i + 3`).
+fn circle_at(e: &mut Engine, case: &Case, i: usize) -> u32 {
+    let c = e.mem.alloc(0x10);
+    point_at(e, c, [bits(case, i), bits(case, i + 1), bits(case, i + 2)]);
+    e.mem.set_u32(c + 0xc, bits(case, i + 3));
+    c
+}
+
+/// A segment from the case at `i`.
+fn segment_at(e: &mut Engine, case: &Case, i: usize) -> u32 {
+    let s = e.mem.alloc(0x18);
+    point_at(e, s, [bits(case, i), bits(case, i + 1), bits(case, i + 2)]);
+    point_at(
+        e,
+        s + 0xc,
+        [bits(case, i + 3), bits(case, i + 4), bits(case, i + 5)],
+    );
+    s
+}
+
+/// Adds the offset to both of the segment's points.
+#[test]
+fn circle_add_offset() {
+    for base in BY_THREAD {
+        Diff::new(entry!(0x006b_b510, circle::add_offset(Ptr<_>, Ptr<_>)))
+            .common()
+            .by(base)
+            .plain(0x006b_b510)
+            .inputs(&inputs(&[&P3, &P3, &P3]))
+            .max_cases(256)
+            .float_sweep(FLOAT_SWEEP)
+            .setup(|e, case| {
+                stand_ins(e);
+                let segment = segment_at(e, case, 0);
+                let offset = point(e, [bits(case, 6), bits(case, 7), bits(case, 8)]);
+                vec![segment, offset]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// The segment's direction (end minus start) into `out`.
+#[test]
+fn circle_direction() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_b540,
+            circle::direction(Ptr<_>, Ptr<_>) -> Ptr
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_b540)
+        .inputs(&inputs(&[&P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let segment = segment_at(e, case, 0);
+            let out = e.mem.alloc(0xc);
+            vec![segment, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Where the segment crosses the circle's unit circle: the kind and per crossing its end flag,
+/// point and parameter.
+#[test]
+fn segment_circle() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_ac20,
+            circle::segment_circle(Ptr<_>, Ptr<_>, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_ac20)
+        .inputs(&inputs(&[&P3, &[Input::F32], &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            circle_globals(e);
+            let circle = circle_at(e, case, 0);
+            let segment = segment_at(e, case, 4);
+            let out = e.mem.alloc(0x24);
+            vec![circle, segment, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// A random point in a triangle: the draws come from a stand-in at `005c5420`, one of four
+/// sequences by the case (some redraw while the sum is above 1).
+#[test]
+fn circle_random_in_triangle() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_bad0,
+            circle::random_in_triangle(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr
+        ))
+        .common()
+        .by(base)
+        // The `0045bb20` scaler's `typed_call!` (dispatch family) goes by address.
+        .goes_by_address(&[0x0045_bb20])
+        .plain(0x006b_bad0)
+        .inputs(&inputs(&[&P3, &P3, &P3, &[Input::Of(&[0, 1, 2, 3])]]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            circle_globals(e);
+            let sequences: [[f64; 6]; 4] = [
+                [0.8, 0.7, 0.25, 0.5, 0.1, 0.2],
+                [0.25, 0.5, 0.3, 0.4, 0.1, 0.2],
+                [0.9, 0.9, 0.9, 0.9, 0.2, 0.3],
+                [0.5, 0.5, 0.1, 0.1, 0.6, 0.6],
+            ];
+            let seq = sequences[case.word(9) as usize & 3];
+            let draws = Cell::new(0usize);
+            e.register_double(0x005c_5420, move |_, _| {
+                let v = seq[draws.get().min(seq.len() - 1)];
+                draws.set(draws.get() + 1);
+                ret_f(v)
+            });
+            let a = point(e, [bits(case, 0), bits(case, 1), bits(case, 2)]);
+            let b = point(e, [bits(case, 3), bits(case, 4), bits(case, 5)]);
+            let c = point(e, [bits(case, 6), bits(case, 7), bits(case, 8)]);
+            let out = e.mem.alloc(0xc);
+            vec![out, a, b, c]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The test between two circles and the object `other` (an arc), which `006a0660` answers for the
+/// two intersection points.
+#[test]
+fn circle_test() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_b8b0,
+            circle::circle_test(Ptr<_>, Ptr, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_b8b0)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32],
+            &P3,
+            &[Input::F32],
+            &F2,
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            circle_globals(e);
+            let first = circle_at(e, case, 0);
+            let second = circle_at(e, case, 4);
+            let other = e.mem.alloc(0x14);
+            point_at(e, other, [bits(case, 8), bits(case, 9), 0]);
+            e.mem.set_u32(other + 8, bits(case, 8));
+            e.mem.set_u32(other + 0xc, bits(case, 9));
+            e.mem.set_u32(other + 0x10, case.word(10));
+            vec![first, other, second]
+        })
+        .run()
+        .assert_same();
+    }
 }
