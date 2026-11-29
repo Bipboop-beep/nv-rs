@@ -2861,6 +2861,452 @@ fn queue_pair_new() {
 }
 
 #[test]
+fn fwd_68d0() {
+    Diff::new(entry!(0x006a_68b0, search::fwd_68d0(Ptr)))
+        .common()
+        .plain(0x006a_68b0)
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0045_cec0, |_, _| Ret::default());
+            vec![case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn member_8_ctor() {
+    Diff::new(entry!(0x006a_68d0, search::member_8_ctor(Ptr)))
+        .common()
+        .plain(0x006a_68d0)
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0045_cec0, |_, _| Ret::default());
+            vec![case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn construct_zeroed_fours() {
+    Diff::new(entry!(
+        0x006a_68f0,
+        search::construct_zeroed_fours(Ptr, u32, u32)
+    ))
+    .common()
+    .plain(0x006a_68f0)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        e.register(0x0041_4430, |_, _| Ret::default());
+        vec![case.word(0), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn placement_new_ones() {
+    Diff::new(entry!(
+        0x006e_1280,
+        search::placement_new_ones(Ptr, u32, u32)
+    ))
+    .common()
+    .plain(0x006e_1280)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        vec![case.word(0), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The grow takes each of its three branches: null buffer, `count == capacity`, and move + free.
+#[test]
+fn array_grow() {
+    Diff::new(entry!(0x006e_12c0, search::array_grow(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006e_12c0)
+        .inputs(&[
+            Input::Of(&[0, 0x2000]),
+            Input::Of(&[0, 4]),
+            Input::Of(&[0, 2, 4]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006d_07d0, |_, _| Ret::default());
+            let a = array(e, case.word(0), 3, case.word(1));
+            vec![a, case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn los_map_new() {
+    Diff::new(entry!(
+        0x006e_1370,
+        search::los_map_new(Ptr, u32, u32, u32, f32) -> Ptr
+    ))
+    .common()
+    .plain(0x006e_1370)
+    .inputs(&[
+        Input::Word,
+        Input::Word,
+        Input::Word,
+        Input::Word,
+        Input::Of(&[0x3f80_0000, 0x7f80_0001, 0, 0xbf80_0000]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        for callee in [0x0049_68b0, 0x006e_2080, 0x0042_f800] {
+            e.register(callee, |_, _| Ret::default());
+        }
+        let this = e.mem.alloc(0x50);
+        for i in 0..0x14 {
+            e.mem.set_u32(this + 4 * i, 0x6b6b_6b6b);
+        }
+        vec![this, case.word(1), case.word(2), case.word(3), case.word(4)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn delete_fwd_3a50() {
+    Diff::new(entry!(0x006e_3f10, search::delete_fwd_3a50(Ptr, u32) -> u32))
+        .common()
+        .plain(0x006e_3f10)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_3a50, |_, _| ret(0xdead_beef));
+            vec![case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn delete_fwd_3880() {
+    Diff::new(entry!(0x006e_3f20, search::delete_fwd_3880(Ptr, u32) -> u32))
+        .common()
+        .plain(0x006e_3f20)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_3880, |_, _| ret(0xdead_beef));
+            vec![case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// A `memmove` that really copies, so the written memory compares.
+fn memmove(e: &mut Engine, a: &[u32]) -> Ret {
+    let (dst, src, n) = (a[0], a[1], a[2]);
+    let bytes = e.mem.bytes(src, n);
+    e.mem.write(dst, &bytes);
+    Ret::default()
+}
+
+/// The 0x24-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_elements_24() {
+    Diff::new(entry!(
+        0x006e_3e70,
+        search::move_elements_24(Ptr, u32, u32, u32)
+    ))
+    .common()
+    .plain(0x006e_3e70)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0x3000, 0x4000]),
+        Input::Of(&[0x3000, 0x4000, 0x5000]),
+        Input::Of(&[0, 1, 2, 3]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x00ec_7230, memmove);
+        for page in [0x3000u32, 0x4000, 0x5000] {
+            e.map(page, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(page + 4 * i, 0x2424_0000 + page + i);
+            }
+        }
+        vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The push grows through slot 1 with capacity 4 when empty, else takes the next capacity and
+/// resizes; the old count is returned either way.
+#[test]
+fn array_push() {
+    Diff::new(entry!(0x006f_31f0, search::array_push(Ptr<_>) -> u32))
+        .common()
+        .plain(0x006f_31f0)
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 4])])
+        .setup(|e, case| {
+            stand_ins(e);
+            // `register` takes fn pointers, so the flag goes through memory.
+            e.map(0x3000_0000, 0x1000);
+            e.mem.set_u32(0x3000_0000, case.word(0));
+            e.register(0x0043_8b90, |e, _| ret(e.mem.u32(0x3000_0000)));
+            e.register(0x009a_3910, |_, _| ret(8));
+            e.register(0x009f_6540, |_, _| Ret::default());
+            let capacity = case.word(1);
+            let a = array(e, u32::from(capacity > 0) * 0x2000, 2, capacity);
+            vec![a]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn construct_elements_10() {
+    Diff::new(entry!(
+        0x006f_3280,
+        search::construct_elements_10(Ptr, u32, u32)
+    ))
+    .common()
+    .plain(0x006f_3280)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        e.register(0x0062_40d0, |_, _| Ret::default());
+        vec![case.word(0), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The sized init zeroes the header, reserves `max(reserve, size)` and constructs `size` elements.
+#[test]
+fn array_init_sized() {
+    Diff::new(entry!(
+        0x006f_3320,
+        search::array_init_sized(Ptr<_>, u32, u32)
+    ))
+    .common()
+    .plain(0x006f_3320)
+    .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        e.register(0x0062_40d0, |_, _| Ret::default());
+        let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
+        vec![a, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn construct_elements_24() {
+    Diff::new(entry!(
+        0x006e_3c90,
+        search::construct_elements_24(Ptr, u32, u32)
+    ))
+    .common()
+    .plain(0x006e_3c90)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        e.register(0x0069_2710, |_, _| Ret::default());
+        vec![case.word(0), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// Like `array_grow`, but moving with `006e3e70`.
+#[test]
+fn array_grow_3d30() {
+    Diff::new(entry!(
+        0x006e_3d30,
+        search::array_grow_3d30(Ptr<_>, u32, u32)
+    ))
+    .common()
+    .plain(0x006e_3d30)
+    .inputs(&[
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 64]),
+        Input::Of(&[0, 2, 4]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x00ec_7230, memmove);
+        let data = u32::from(case.word(0) != 0) * e.mem.alloc(0x100);
+        let a = array(e, data, 3, case.word(1));
+        vec![a, case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn small_element_new() {
+    Diff::new(entry!(0x0069_2870, search::small_element_new(Ptr) -> Ptr))
+        .common()
+        .plain(0x0069_2870)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            let this = e.mem.alloc(8);
+            e.mem.write(this, &[0xff; 8]);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn construct_small_elements() {
+    Diff::new(entry!(
+        0x006927d0,
+        search::construct_small_elements(Ptr, u32, u32)
+    ))
+    .common()
+    .plain(0x006927d0)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        vec![case.word(0), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The 0x28-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_elements_28() {
+    Diff::new(entry!(
+        0x006928a0,
+        search::move_elements_28(Ptr, u32, u32, u32)
+    ))
+    .common()
+    .plain(0x006928a0)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0x3000, 0x4000]),
+        Input::Of(&[0x3000, 0x4000, 0x5000]),
+        Input::Of(&[0, 1, 2]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x00ec_7230, memmove);
+        for page in [0x3000u32, 0x4000, 0x5000] {
+            e.map(page, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(page + 4 * i, 0x2828_0000 + page + i);
+            }
+        }
+        vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn navmesh_delete_fwd() {
+    Diff::new(entry!(0x0069_2940, search::navmesh_delete_fwd(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x0069_2940)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0068_ed30, |_, _| ret(0x1234_5000));
+            vec![case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn element_28_delete() {
+    Diff::new(entry!(0x006a_c0b0, search::element_28_delete(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006a_c0b0)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            vec![e.mem.alloc(0x28), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn destruct_elements_28() {
+    Diff::new(entry!(
+        0x006a_c070,
+        search::destruct_elements_28(Ptr, u32, u32)
+    ))
+    .common()
+    .plain(0x006a_c070)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x004f_f7e0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![case.word(0), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The clear destructs the elements, and frees the buffer only when asked.
+#[test]
+fn array_clear_sized() {
+    Diff::new(entry!(0x006a_c010, search::array_clear_sized(Ptr<_>, u8)))
+        .common()
+        .plain(0x006a_c010)
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 0x2000])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            let a = array(e, case.word(1), 2, 4);
+            vec![a, case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn sl_point_search_new() {
+    Diff::new(entry!(0x006a_c0e0, search::sl_point_search_new(Ptr) -> Ptr))
+        .common()
+        .plain(0x006a_c0e0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            // `006dcbb0` is `location::new` already, so it is not stood in.
+            e.register(0x006a_6a40, |_, _| Ret::default());
+            let this = e.mem.alloc(0x20f0);
+            for i in 0..0x83c {
+                e.mem.set_u32(this + 4 * i, 0x6b6b_6b6b);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
 fn byte_at_40() {
     Diff::new(entry!(0x006b_05d0, search::byte_at_40(Ptr) -> u8))
         .common()
