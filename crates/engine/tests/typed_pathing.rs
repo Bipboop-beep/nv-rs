@@ -16,7 +16,9 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
-use engine_typed::pathing::{self, arrays, location, navmesh, point, pov, requests, search};
+use engine_typed::pathing::{
+    self, arrays, covered_move, location, navmesh, point, pov, requests, search,
+};
 use std::cell::Cell;
 
 /// Where the test's virtual functions are registered: past `.text`, one per vtable slot.
@@ -6185,7 +6187,6 @@ fn opt_copy_to() {
                 stand_ins(e);
                 e.register(0x006e_2750, |_, _| Ret::default());
                 e.register(0x0050_7610, |_, _| Ret::default());
-                e.register(0x006e_4ef0, |_, _| Ret::default());
                 e.register(0x006e_4320, |_, _| Ret::default());
                 let this = e.mem.alloc(0xc0);
                 e.mem.set_u32(this + 0xb0, 0x4300_0000);
@@ -6853,4 +6854,408 @@ fn move_dc6e0() {
         })
         .run()
         .assert_same();
+}
+
+/// The covered-move request's constructor: base, vtable, the two points, the two arrays, the
+/// attacker fields, the default points, the flags and the null pointers.
+#[test]
+fn cm_new() {
+    Diff::new(entry!(
+        0x006e_4a50,
+        covered_move::covered_move_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006e_4a50)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x006e_2420, |_, _| Ret::default());
+        e.register(0x0043_8660, |_, _| Ret::default());
+        e.register(0x0049_f1c0, |_, _| Ret::default());
+        e.map(0x011f_4000, 0x1000);
+        for word in 0..3 {
+            e.mem.set_u32(0x011f_426c + 4 * word, 0x4141_0000 + word);
+        }
+        vec![e.mem.alloc(0x10c)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `GetType` vtable slot: 8.
+#[test]
+fn cm_get_type() {
+    Diff::new(entry!(
+        0x006e_4ba0,
+        covered_move::get_type_4ba0(Ptr<_>) -> u32
+    ))
+    .common()
+    .plain(0x006e_4ba0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10c)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The covered-move request's scalar deleting destructor: the destructor, then the sized delete
+/// when bit 0 of the flags is set; the two pointers vary.
+#[test]
+fn cm_delete() {
+    Diff::new(entry!(
+        0x006e_4bb0,
+        covered_move::covered_move_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006e_4bb0)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 0x5000]),
+        Input::Of(&[0, 0x6000]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006d_3370, |_, _| Ret::default());
+        e.register(0x0049_f1f0, |_, _| Ret::default());
+        e.register(0x0043_8690, |_, _| Ret::default());
+        e.register(0x006e_2620, |_, _| Ret::default());
+        e.register(0x006d_ae90, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        e.register(0x00aa_1460, |_, _| Ret::default());
+        let this = e.mem.alloc(0x10c);
+        e.mem.set_u32(this + 0x104, case.word(2));
+        e.mem.set_u32(this + 0x108, case.word(3));
+        vec![this, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The covered-move request's destructor: the vtable, the two pointers deleted when set, both
+/// arrays destroyed, the base teardown.
+#[test]
+fn cm_dtor() {
+    Diff::new(entry!(0x006e_4bf0, covered_move::covered_move_dtor(Ptr<_>)))
+        .common()
+        .plain(0x006e_4bf0)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0, 0x5000]),
+            Input::Of(&[0, 0x6000]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006d_3370, |_, _| Ret::default());
+            e.register(0x0049_f1f0, |_, _| Ret::default());
+            e.register(0x0043_8690, |_, _| Ret::default());
+            e.register(0x006e_2620, |_, _| Ret::default());
+            e.register(0x006d_ae90, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            let this = e.mem.alloc(0x10c);
+            e.mem.set_u32(this + 0x104, case.word(1));
+            e.mem.set_u32(this + 0x108, case.word(2));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The cover-search-info scalar deleting destructor: `006e4d00`, then `operator delete` on bit 0.
+#[test]
+fn cm_search_info_delete() {
+    Diff::new(entry!(
+        0x006e_4cd0,
+        covered_move::search_info_delete(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006e_4cd0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006d_ae90, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x30), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The cover-search-info member teardown: `006dae90` on `this + 0x20`.
+#[test]
+fn cm_search_info_dtor() {
+    Diff::new(entry!(0x006e_4d00, covered_move::search_info_dtor(Ptr)))
+        .common()
+        .plain(0x006e_4d00)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x006d_ae90, |_, _| Ret::default());
+            vec![e.mem.alloc(0x30)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The covered-move request's copy constructor: base copy, members, then the source's `CopyTo`.
+#[test]
+fn cm_copy_new() {
+    Diff::new(entry!(
+        0x006e_4d20,
+        covered_move::covered_move_copy_new(Ptr<_>, Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    // The location-index setter `00705b10` (interface family) goes by address.
+    .goes_by_address(&[0x0070_5b10])
+    .plain(0x006e_4d20)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_26a0, |_, _| Ret::default());
+        e.register(0x0043_8660, |_, _| Ret::default());
+        e.register(0x0049_f1c0, |_, _| Ret::default());
+        e.register(0x006e_2750, |_, _| Ret::default());
+        e.register(0x0050_7610, |_, _| Ret::default());
+        e.register(0x006e_4320, |_, _| Ret::default());
+        e.register(0x0050_76c0, |_, _| Ret::default());
+        e.register(0x006d_30b0, |_, _| Ret::default());
+        e.register(0x0061_3fb0, |_, _| Ret::default());
+        e.register(0x0069_cfe0, |_, _| Ret::default());
+        e.register(0x006f_2290, |_, _| Ret::default());
+        e.map(0x011f_4000, 0x1000);
+        for word in 0..3 {
+            e.mem.set_u32(0x011f_426c + 4 * word, 0x4242_0000 + word);
+        }
+        let source = e.mem.alloc(0x10c);
+        e.mem.set_u8(source + 0xe0, case.word(2) as u8);
+        vec![e.mem.alloc(0x10c), source]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The covered-move request's `CopyTo`: the base, the five attacker floats quieted, the location
+/// index, the cover location, the target location or its reset, `bFinished`, both arrays.
+#[test]
+fn cm_copy_to() {
+    Diff::new(entry!(
+        0x006e_4dd0,
+        covered_move::covered_move_copy_to(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    // The location-index setter `00705b10` (interface family) goes by address.
+    .goes_by_address(&[0x0070_5b10])
+    .plain(0x006e_4dd0)
+    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_2750, |_, _| Ret::default());
+        e.register(0x0050_7610, |_, _| Ret::default());
+        e.register(0x006e_4320, |_, _| Ret::default());
+        e.register(0x0050_76c0, |_, _| Ret::default());
+        e.register(0x006d_30b0, |_, _| Ret::default());
+        e.register(0x0061_3fb0, |_, _| Ret::default());
+        e.register(0x0069_cfe0, |_, _| Ret::default());
+        e.register(0x006f_2290, |_, _| Ret::default());
+        e.map(0x011f_4000, 0x1000);
+        for word in 0..3 {
+            e.mem.set_u32(0x011f_426c + 4 * word, 0x4343_0000 + word);
+        }
+        e.map(0x2000, 0x1000);
+        e.map(0x3000, 0x1000);
+        let this = e.mem.alloc(0x10c);
+        for offset in [0xb0u32, 0xb4, 0xb8, 0xbc, 0xc0] {
+            e.mem.set_u32(this + offset, 0x7f80_0001);
+        }
+        e.mem.set_u32(this + 0xc4, 7);
+        e.mem.set_u8(this + 0xe0, case.word(2) as u8);
+        e.mem.set_u8(this + 0xe1, 1);
+        let unreachable = array(e, 0x2000, 2, 8);
+        e.mem.set_u32(this + 0xe4, unreachable);
+        let targets = array(e, 0x3000, 1, 4);
+        e.mem.set_u32(this + 0xf4, targets);
+        vec![this, e.mem.alloc(0x10c)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The attacker-height setter: stored through the x87 stack, so a signalling NaN is quieted.
+#[test]
+fn cm_set_height() {
+    Diff::new(entry!(
+        0x006e_4ef0,
+        covered_move::set_height_4ef0(Ptr<_>, f32)
+    ))
+    .common()
+    .plain(0x006e_4ef0)
+    .inputs(&[Input::Word, Input::Of(&[0x3f80_0000, 0x7f80_0001, 0])])
+    .setup(|e, case| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10c), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The target-location setter: three words copied, `bHasTargetLocation` set.
+#[test]
+fn cm_set_target() {
+    Diff::new(entry!(
+        0x006e_4f10,
+        covered_move::set_target_4f10(Ptr<_>, Ptr)
+    ))
+    .common()
+    .plain(0x006e_4f10)
+    .inputs(&[Input::Word, Input::Of(&[0x4000, 0x5000])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.map(case.word(1), 0x1000);
+        for word in 0..3 {
+            e.mem.set_u32(case.word(1) + 4 * word, 0x5151_0000 + word);
+        }
+        vec![e.mem.alloc(0x10c), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The target-location reset: the default point copied, `bHasTargetLocation` cleared.
+#[test]
+fn cm_reset_target() {
+    Diff::new(entry!(0x006e_4f50, covered_move::reset_target_4f50(Ptr<_>)))
+        .common()
+        .plain(0x006e_4f50)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.map(0x011f_4000, 0x1000);
+            for word in 0..3 {
+                e.mem.set_u32(0x011f_426c + 4 * word, 0x4444_0000 + word);
+            }
+            vec![e.mem.alloc(0x10c)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The address of `UnreachableCoverLocations`.
+#[test]
+fn cm_unreachable_array() {
+    Diff::new(entry!(
+        0x006e_4f90,
+        covered_move::unreachable_array_4f90(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006e_4f90)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10c)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The address of `TargetLocations`.
+#[test]
+fn cm_target_array() {
+    Diff::new(entry!(
+        0x006e_4fb0,
+        covered_move::target_array_4fb0(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006e_4fb0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10c)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The covered-move request's save: the base, the fields, both locations and the flag, then each
+/// array's size and elements.
+#[test]
+fn cm_save() {
+    Diff::new(entry!(
+        0x006e_4fd0,
+        covered_move::save_game_4fd0(Ptr<_>, Ptr)
+    ))
+    .common()
+    .plain(0x006e_4fd0)
+    .inputs(&[Input::Word, Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x006e_3230, |_, _| Ret::default());
+        e.register(0x0086_5e50, |_, _| Ret::default());
+        e.register(0x0086_5f60, |_, _| Ret::default());
+        e.map(0x2000, 0x1000);
+        e.map(0x3000, 0x1000);
+        let this = e.mem.alloc(0x10c);
+        let unreachable = array(e, 0x2000, 2, 8);
+        e.mem.set_u32(this + 0xe4, unreachable);
+        let targets = array(e, 0x3000, 1, 4);
+        e.mem.set_u32(this + 0xf4, targets);
+        vec![this, e.mem.alloc(0x40)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The covered-move request's load: the base, the fields, then each array's size and elements.
+#[test]
+fn cm_load() {
+    Diff::new(entry!(
+        0x006e_51a0,
+        covered_move::load_game_51a0(Ptr<_>, Ptr)
+    ))
+    .common()
+    .plain(0x006e_51a0)
+    .inputs(&[Input::Word, Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x006e_34f0, |_, _| Ret::default());
+        e.register(0x0086_4980, |_, _| Ret::default());
+        e.register(0x0086_4a60, |_, _| ret(2));
+        e.register(0x006f_2290, |_, _| Ret::default());
+        e.register(0x0069_cea0, |_, _| Ret::default());
+        e.map(0x2000, 0x1000);
+        e.map(0x3000, 0x1000);
+        let this = e.mem.alloc(0x10c);
+        let unreachable = array(e, 0x2000, 0, 8);
+        e.mem.set_u32(this + 0xe4, unreachable);
+        let targets = array(e, 0x3000, 0, 4);
+        e.mem.set_u32(this + 0xf4, targets);
+        vec![this, e.mem.alloc(0x40)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `BSSimpleArray<unsigned int,1024>::CopyTo`: `dest` sized, each word copied into its element.
+#[test]
+fn cm_uint_array_copy_to() {
+    Diff::new(entry!(
+        0x006e_5330,
+        covered_move::uint_array_copy_to(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .plain(0x006e_5330)
+    .inputs(&[Input::Word, Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x006f_2290, |_, _| Ret::default());
+        e.map(0x2000, 0x1000);
+        e.map(0x3000, 0x1000);
+        for i in 0..0x400 {
+            e.mem.set_u32(0x2000 + 4 * i, 0x7777_0000 + i);
+        }
+        vec![array(e, 0x2000, 3, 8), array(e, 0x3000, 0, 8)]
+    })
+    .run()
+    .assert_same();
 }

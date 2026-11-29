@@ -5,7 +5,7 @@
 
 use crate::culling::layout::{NiPoint3, NiPoint3Image};
 use crate::image;
-use engine_core::ptr::{Field, Inline};
+use engine_core::ptr::{Field, Inline, Ptr};
 
 image! {
     /// A two-float point or direction (an angle's cosine and sine, an arc's ends).
@@ -236,6 +236,27 @@ image! {
         0x00 head: [u32; 44],
         0xB0 threat_location: [u32; 10],
         0xD8 fMinHideDistance: f32,
+    }
+
+    /// `PathingRequestCoveredMove` (Xbox PDB), 0x10C bytes: a `PathingRequest` (0xB0 bytes), the
+    /// attacker fields, both locations, the flags, both arrays and the two pointers.
+    pub struct PathingRequestCoveredMove / PathingRequestCoveredMoveImage: 0x10C {
+        0x00 head: [u32; 44],
+        0xB0 attacker_radius: f32,
+        0xB4 attacker_speed: f32,
+        0xB8 attacker_height: f32,
+        0xBC attacker_sneak_height: f32,
+        0xC0 attacker_health: f32,
+        0xC4 location_index: u32,
+        0xC8 cover_location: Inline<NiPoint3> = NiPoint3Image,
+        0xD4 target_location: Inline<NiPoint3> = NiPoint3Image,
+        0xE0 has_target_location: u8,
+        0xE1 finished: u8,
+        0xE2 pad: [u8; 2],
+        0xE4 unreachable_cover_locations: Inline<SimpleArray> = SimpleArrayImage,
+        0xF4 target_locations: Inline<SimpleArray> = SimpleArrayImage,
+        0x104 combat_cover_location: Ptr,
+        0x108 combat_cover_search_info: Ptr,
     }
 
     /// A path smoother node, as far as its flag byte.

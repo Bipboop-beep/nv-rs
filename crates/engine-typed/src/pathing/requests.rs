@@ -314,7 +314,6 @@ const REQUEST_DESTRUCT_HIDE: u32 = 0x006e_2620;
 /// The getters and setters of the optimal-location request's four distances.
 const GET_B8: u32 = 0x0048_ee50;
 const GET_BC: u32 = 0x0099_e040;
-const SET_B8: u32 = 0x006e_4ef0;
 const SET_BC: u32 = 0x006e_4320;
 
 // Typed from 006e55a0
@@ -516,7 +515,11 @@ pub fn opt_copy_to(e: &mut Engine, this: Ptr<PathingRequestOptimalLocation>, oth
     let value = f32::from_bits(x87_quiet_bits(e.mem.u32(base + 0xb4)));
     typed_call!(FAMILY, 0x006e_5ee0, opt_set_max(e, other, value));
     let value = x87_quiet_bits(e.mem.u32(base + 0xb8));
-    e.call(SET_B8, &args![other, value]);
+    typed_call!(
+        FAMILY,
+        0x006e_4ef0,
+        super::covered_move::set_height_4ef0(e, other.cast(), f32::from_bits(value))
+    );
     let value = x87_quiet_bits(e.mem.u32(base + 0xbc));
     e.call(SET_BC, &args![other, value]);
 }

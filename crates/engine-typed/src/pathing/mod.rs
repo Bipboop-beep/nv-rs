@@ -32,12 +32,13 @@ use crate::native::Real;
 use engine_core::ptr::{Field, Ptr};
 use layout::{
     AStarQueue, AStarSearch, Arc, Counter, EdgeLocation, EdgePair, MeshEdge, NavMesh, NavMeshGrid,
-    NavMeshInfo, NavMeshTriangle, PathingLocation, PathingRequestClosePoint, PathingRequestFlee,
-    PathingRequestHide, PathingRequestOptimalLocation, Point2, SearchLocation, SimpleArray,
-    SortNode, Sphere,
+    NavMeshInfo, NavMeshTriangle, PathingLocation, PathingRequestClosePoint,
+    PathingRequestCoveredMove, PathingRequestFlee, PathingRequestHide,
+    PathingRequestOptimalLocation, Point2, SearchLocation, SimpleArray, SortNode, Sphere,
 };
 
 pub mod arrays;
+pub mod covered_move;
 pub mod layout;
 pub mod location;
 pub mod navmesh;
@@ -358,6 +359,62 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         ),
         entry!(0x006e_5f00, requests::opt_save(Ptr<PathingRequestOptimalLocation>, u32)),
         entry!(0x006e_5f50, requests::opt_load(Ptr<PathingRequestOptimalLocation>, u32)),
+        // The covered-move request.
+        entry!(
+            0x006e_4a50,
+            covered_move::covered_move_new(Ptr<PathingRequestCoveredMove>) -> Ptr<PathingRequestCoveredMove>
+        ),
+        entry!(
+            0x006e_4ba0,
+            covered_move::get_type_4ba0(Ptr<PathingRequestCoveredMove>) -> u32
+        ),
+        entry!(
+            0x006e_4bb0,
+            covered_move::covered_move_delete(Ptr<PathingRequestCoveredMove>, u32) -> Ptr<PathingRequestCoveredMove>
+        ),
+        entry!(
+            0x006e_4bf0,
+            covered_move::covered_move_dtor(Ptr<PathingRequestCoveredMove>)
+        ),
+        entry!(0x006e_4cd0, covered_move::search_info_delete(Ptr, u32) -> Ptr),
+        entry!(0x006e_4d00, covered_move::search_info_dtor(Ptr)),
+        entry!(
+            0x006e_4d20,
+            covered_move::covered_move_copy_new(Ptr<PathingRequestCoveredMove>, Ptr<PathingRequestCoveredMove>) -> Ptr<PathingRequestCoveredMove>
+        ),
+        entry!(
+            0x006e_4dd0,
+            covered_move::covered_move_copy_to(Ptr<PathingRequestCoveredMove>, Ptr<PathingRequestCoveredMove>)
+        ),
+        entry!(
+            0x006e_4ef0,
+            covered_move::set_height_4ef0(Ptr<PathingRequestCoveredMove>, f32)
+        ),
+        entry!(
+            0x006e_4f10,
+            covered_move::set_target_4f10(Ptr<PathingRequestCoveredMove>, Ptr)
+        ),
+        entry!(0x006e_4f50, covered_move::reset_target_4f50(Ptr<PathingRequestCoveredMove>)),
+        entry!(
+            0x006e_4f90,
+            covered_move::unreachable_array_4f90(Ptr<PathingRequestCoveredMove>) -> Ptr<SimpleArray>
+        ),
+        entry!(
+            0x006e_4fb0,
+            covered_move::target_array_4fb0(Ptr<PathingRequestCoveredMove>) -> Ptr<SimpleArray>
+        ),
+        entry!(
+            0x006e_4fd0,
+            covered_move::save_game_4fd0(Ptr<PathingRequestCoveredMove>, Ptr)
+        ),
+        entry!(
+            0x006e_51a0,
+            covered_move::load_game_51a0(Ptr<PathingRequestCoveredMove>, Ptr)
+        ),
+        entry!(
+            0x006e_5330,
+            covered_move::uint_array_copy_to(Ptr<SimpleArray>, Ptr<SimpleArray>)
+        ),
         // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
         entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
         entry!(
