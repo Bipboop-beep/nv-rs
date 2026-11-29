@@ -48,7 +48,9 @@ const EIGHT: u32 = 0x4100_0000;
 /// real (`006cb410`, `006cb4a0` and its `006abfc0` are pathing members); their array, location and
 /// array-clear callees and the delete stand in.
 fn task_data_delete_args(e: &mut Engine, case: &Case) -> Vec<u32> {
-    for callee in [0x006c_f230, 0x004f_f7e0, 0x006a_c010, 0x0040_1030] {
+    // `006ac010` (`array_clear_sized`) is a pathing member now: it runs for real, and on the
+    // zeroed array (no data) it returns at once.
+    for callee in [0x006c_f230, 0x004f_f7e0, 0x0040_1030] {
         e.register(callee, |_, _| ret(0));
     }
     vec![e.mem.alloc(0x60), case.word(0)]
@@ -628,6 +630,8 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
     ),
     (0x0068_f040, &[(0x0068_efd0, 1, 4)]),
     (0x0068_f460, &[(0x0068_f2e0, 1, 4)]),
+    // The mesh holder's temporary stack local lands in another frame than the translation's.
+    (0x006b_4e80, &HOLDER),
     (0x0068_f670, &[(0x0068_f2e0, 1, 4)]),
     (0x006b_77e0, &[(0x0085_3130, 2, 4)]),
     (0x006b_7850, &[(0x0085_3130, 2, 4)]),
@@ -858,6 +862,52 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0068_f0c0, &[0x0068_f0a0]),
     (0x0068_f230, &[0x0068_f1d0, 0x0068_f2c0]),
     (0x0068_f230, &[0x0068_f1d0, 0x0068_f2c0]),
+    // The matching-edge translations reach `0068efb0`, `0068f1d0`, `0068f200` and `0068f2c0`
+    // plainly; the typed one `typed_call!`s them.
+    (
+        0x0068_f460,
+        &[
+            0x0068_efb0,
+            0x0068_f1d0,
+            0x0068_f200,
+            0x0068_f230,
+            0x0068_f2c0,
+        ],
+    ),
+    // The edge-reference and held overloads reach `0068f460` (overload 3) plainly; the typed
+    // ones `typed_call!` it.
+    (
+        0x0068_f670,
+        &[
+            0x0068_f460,
+            0x0068_efb0,
+            0x0068_f1d0,
+            0x0068_f200,
+            0x0068_f230,
+            0x0068_f2c0,
+        ],
+    ),
+    (
+        0x0068_f3b0,
+        &[
+            0x0068_f460,
+            0x0068_efb0,
+            0x0068_f1d0,
+            0x0068_f200,
+            0x0068_f230,
+            0x0068_f2c0,
+        ],
+    ),
+    // The `NavMeshSearchSLPoint` constructor's translation reaches the node heap `006a8380`
+    // plainly (through the `NavMeshSearch` base).
+    (0x006a_c0e0, &[0x006a_8380]),
+    // The POV search's translation reaches the POV array's set-up `006b3eb0` plainly.
+    (0x006a_d4c0, &[0x006b_3eb0]),
+    // The node scrap array's base constructor `006abf60`: the translation's base calls the
+    // set-up inside it, the typed base does the work in place.
+    (0x006a_d1b0, &[0x006a_bf60]),
+    // `save_connections`'s translation reaches the mesh holder `00690890` plainly.
+    (0x006b_4e80, &[0x0069_0890]),
     (0x0069_0800, &[0x0069_0830]),
     (0x0069_0800, &[0x0069_0830]),
     (0x0069_6a50, &[0x0040_8860]),
@@ -3010,10 +3060,8 @@ fn remove_entries_12() {
                 e.mem.set_u32(args[0] + 8, 10);
                 Ret::default()
             });
-            e.register(0x006d_c6e0, |e, args| {
-                e.mem.set_u32(args[0] + 8, 3);
-                Ret::default()
-            });
+            // `006dc6e0` (`move_dc6e0`) is a pathing member now: it runs for real on the
+            // array's own memory.
         }
         vec![array(e, data, size, 8), index, count]
     })
@@ -5840,10 +5888,19 @@ fn ssl_scalar_deleting_destructor() {
 fn ssl_new() {
     Diff::new(entry!(0x006e_5fa0, request::new(Ptr<_>) -> Ptr<_>))
         .family(&pathing::PATHING)
+        // The base constructor's `typed_call!`s of the leaf family (the members' `same_word`).
+        .family(&leaf::LEAVES)
         .inputs(&[Input::Word])
         .setup(|e, case| {
-            e.register(0x006e_3f30, |_, _| Ret::default());
-            // A dirty target: the constructor clears it.
+            // `006e3f30` (`close_point_new`) is a pathing member now: it runs for real on the
+            // request; its base constructor reaches the interlocked import and reads the
+            // exe's globals and the zero point (the stand-in maps plus the radius pages).
+            interlocked_imports(e);
+            stand_ins_maps(e);
+            e.map(0x0101_8000, 0x1000);
+            e.map(0x0104_e000, 0x1000);
+            e.map(0x0119_e000, 0x1000);
+            e.map(0x011f_4000, 0x1000);
             vec![safe_straight_line(e, case.word(0))]
         })
         .run()
@@ -5857,9 +5914,19 @@ fn ssl_copy_new() {
         request::copy_new(Ptr<_>, Ptr) -> Ptr<_>
     ))
     .family(&pathing::PATHING)
+    // The base copy constructor's `typed_call!`s of the leaf family.
+    .family(&leaf::LEAVES)
     .inputs(&[Input::Word])
     .setup(|e, case| {
-        e.register(0x006e_3fb0, |_, _| Ret::default());
+        // `006e3fb0` (`close_point_copy_new`) is a pathing member now: it runs for real; its
+        // min/max getters read the other's +0xb0/+0xb4. Its base constructor reaches the
+        // interlocked import and the exe's default-radius globals.
+        interlocked_imports(e);
+        stand_ins_maps(e);
+        e.map(0x0101_8000, 0x1000);
+        e.map(0x0104_e000, 0x1000);
+        e.map(0x0119_e000, 0x1000);
+        e.map(0x011f_4000, 0x1000);
         e.register(0x0040_36b0, |e, a| e.mem.u32(a[0] + 0xb8).into_ret());
         let other = safe_straight_line(e, case.word(0));
         vec![safe_straight_line(e, 0), other]
@@ -5898,12 +5965,25 @@ fn ssl_set_target() {
 fn ssl_save_game() {
     Diff::new(entry!(0x006e_60e0, request::save_game(Ptr<_>, u32)))
         .family(&pathing::PATHING)
+        // The request save's `typed_call!`s of the leaf family (`word_at_0`).
+        .family(&leaf::LEAVES)
         .inputs(&[Input::Word])
         .setup(|e, case| {
-            e.register(0x006e_5f00, |_, _| Ret::default());
+            // `006e5f00` (`opt_save`) is a pathing member now: it runs for real; the byte-save
+            // and sized-value callees of the request's save stay stand-ins.
+            e.register(0x0086_5e50, |_, _| Ret::default());
+            e.register(0x0086_5f60, |_, _| Ret::default());
             e.register(0x0086_5df0, |_, _| Ret::default());
+            // The request's save vcall on its two locations (slot 0), so they get real
+            // vtables and the slot's stand-in.
+            e.register(VT_FN, |_, _| Ret::default());
+            let this = safe_straight_line(e, case.word(0));
+            // The two embedded locations' vtable for the save vcall (slot 0).
+            let vt = vtable(e);
+            e.mem.set_u32(this + 0xc, vt);
+            e.mem.set_u32(this + 0x34, vt);
             let buffer = e.mem.alloc(0x10);
-            vec![safe_straight_line(e, case.word(0)), buffer]
+            vec![this, buffer]
         })
         .run()
         .assert_same();
@@ -5915,15 +5995,29 @@ fn ssl_load_game() {
         .family(&pathing::PATHING)
         .inputs(&[Input::Word])
         .setup(|e, case| {
-            e.register(0x006e_5f50, |_, _| Ret::default());
-            // The form id read from the buffer's second word.
+            // `006e5f50` (`opt_load`) is a pathing member now: it runs for real; the byte-load
+            // and sized-value callees of the request's load stay stand-ins (the load of the
+            // ignore array answers a zero count).
+            e.register(0x0086_4980, |_, _| Ret::default());
+            e.register(0x0086_4a60, |_, _| ret(0));
             e.register(0x0086_48e0, |e, a| {
                 e.mem.set_u32(a[1], e.mem.u32(a[0] + 4));
                 Ret::default()
             });
+            // The request's load vcall on its two locations (slot 4) and the buffer's version
+            // read (slot 0, answered 0): real vtables and the slots' stand-ins.
+            e.register(VT_FN, |_, _| ret(0));
+            e.register(VT_FN + 4, |_, _| Ret::default());
+            let this = safe_straight_line(e, 0);
+            // The two embedded locations' vtable for the load vcall (slot 4), and the
+            // buffer's for the version read (slot 0, answered 0).
+            let vt = vtable(e);
+            e.mem.set_u32(this + 0xc, vt);
+            e.mem.set_u32(this + 0x34, vt);
             let buffer = e.mem.alloc(0x10);
+            e.mem.set_u32(buffer, vt);
             e.mem.set_u32(buffer + 4, case.word(0));
-            vec![safe_straight_line(e, 0), buffer]
+            vec![this, buffer]
         })
         .run()
         .assert_same();
@@ -11443,7 +11537,8 @@ fn location_array_delete() {
     .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3, 0xffff_ffff])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006a_bfc0, |_, _| Ret::default());
+        // `006abfc0` (`location_array_drop`) is a pathing member now: it runs for real; the
+        // clear it calls on the zeroed array returns at once.
         e.register(0x0040_1030, |_, _| Ret::default());
         vec![e.mem.alloc(0x10), case.word(1)]
     })
@@ -11650,9 +11745,18 @@ fn los_map_new() {
     ])
     .setup(|e, case| {
         stand_ins(e);
-        for callee in [0x0049_68b0, 0x006e_2080, 0x0042_f800] {
+        // `006e2080` (the map's constructor) is a pathing member now: it runs for real, so the
+        // table allocate and memset it calls get stand-ins here.
+        for callee in [0x0049_68b0, 0x0042_f800] {
             e.register(callee, |_, _| Ret::default());
         }
+        e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(0x0040_3d30, |e, a| {
+            for i in 0..a[2] {
+                e.mem.set_u8(a[0] + i, a[1] as u8);
+            }
+            ret(a[0])
+        });
         let this = e.mem.alloc(0x50);
         for i in 0..0x14 {
             e.mem.set_u32(this + 4 * i, 0x6b6b_6b6b);
@@ -11918,7 +12022,8 @@ fn sl_point_search_new() {
         .setup(|e, _| {
             stand_ins(e);
             // `006dcbb0` is `location::new` already, so it is not stood in.
-            e.register(0x006a_6a40, |_, _| Ret::default());
+            // `006a6a40` (`nav_search_new`) is a pathing member now: it runs for real on the
+            // 0x20f0-byte search.
             let this = e.mem.alloc(0x20f0);
             for i in 0..0x83c {
                 e.mem.set_u32(this + 4 * i, 0x6b6b_6b6b);
@@ -13141,8 +13246,8 @@ fn opt_copy_new() {
     .setup(|e, _| {
         stand_ins(e);
         e.register(0x006e_26a0, |_, _| Ret::default());
-        e.register(0x006d_2c20, |_, _| ret_f(1.5));
-        e.register(0x006d_2c40, |_, _| ret_f(2.5));
+        // `006d2c20`/`006d2c40` (the min/max distance getters) are pathing members now: they run
+        // for real, reading the other's +0xb0/+0xb4.
         e.register(0x0048_ee50, |_, _| ret_f(3.5));
         e.register(0x0099_e040, |_, _| ret_f(4.5));
         vec![e.mem.alloc(0xc0), e.mem.alloc(0xc0)]
@@ -14670,7 +14775,8 @@ fn tp_length() {
     .setup(|e, case| {
         stand_ins(e);
         e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
-        e.register(0x006a_1420, |e, a| ret(e.mem.u32(a[0] + 4)));
+        // `006a1420` (`first_triangle`) is a pathing member now: it runs for real, answering
+        // the doors array's first element (its data word) through `00558dd0`.
         e.register(0x006c_edb0, |e, a| {
             ret(e
                 .mem
@@ -14841,7 +14947,8 @@ fn tp_doors_init() {
         .inputs(&[Input::Word, Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006d_bcf0, |_, _| Ret::default());
+            // `006dbcf0` (`construct_16s`) is a pathing member now: it runs for real, placing
+            // the 0x10-byte elements in the reserved buffer and constructing the locations.
             vec![array(e, 0, 0, 0), case.word(1), case.word(2)]
         })
         .run()
@@ -15019,6 +15126,9 @@ fn ns_node_scrap_new() {
         navsearch::node_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
     ))
     .common()
+    // The base constructor `006abf60` runs for real; its set-up call inside the translation's
+    // base is the typed base's in-place work, so it is left out of the translation's calls.
+    .ignore_calls(&[0x006a_bf60])
     .plain(0x006a_d1b0)
     .inputs(&[
         Input::Word,
@@ -15028,7 +15138,8 @@ fn ns_node_scrap_new() {
     ])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006a_bf60, |_, _| Ret::default());
+        // `006abf60` (`search_node_array_new`) is a pathing member now: it runs for real,
+        // writing the vtable and clearing the words on the 0x14-byte array.
         e.register(0x009a_3d00, |_, _| Ret::default());
         e.register(0x0040_1020, |_, _| ret(0x4400));
         e.register(0x00aa_42e0, |_, _| ret(0x4401));
@@ -15056,7 +15167,8 @@ fn ns_link_scrap_new() {
     ])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006a_bf90, |_, _| Ret::default());
+        // `006abf90` (`search_link_array_new`) is a pathing member now: it runs for real; its
+        // set-up `006b3f40` then reserves through the vtable's slot +4 stand-in below.
         e.register(0x0040_1020, |_, _| ret(0x4400));
         e.register(0x00aa_42e0, |_, _| ret(0x4401));
         // The constructor overwrites the vtable with `0106b8b4`; the set-up's slot +4 vcall
@@ -15138,15 +15250,9 @@ fn ns_pov_search_new() {
         .inputs(&[Input::Word])
         .setup(|e, _| {
             stand_ins(e);
-            for body in [
-                0x006b_31c0u32,
-                0x006b_3570,
-                0x006b_35c0,
-                0x006b_3610,
-                0x006b_36e0,
-            ] {
-                e.register(body, |_, _| Ret::default());
-            }
+            // The array constructors `006b3570`/`006b35c0`/`006b3610`/`006b36e0` are pathing
+            // members now: they run for real on the search's embedded arrays.
+            e.register(0x006b_31c0, |_, _| Ret::default());
             e.map(0x011f_4000, 0x1000);
             for word in 0..3 {
                 e.mem.set_u32(0x011f_426c + 4 * word, 0x5a5a_0000 + word);
@@ -15473,7 +15579,9 @@ fn pb_path_case(
     e.register(0x006c_ef10, |_, _| ret(3));
     e.register(0x006e_8f40, |_, a| ret(0x9000 + a[1] * 0x30));
     e.register(0x006e_6da0, |_, a| ret(a[1]));
-    e.register(0x006f_4d00, |_, _| Ret::default());
+    // `006f4d00` (`virtual_node_from_location`) is a pathing member now: it runs for real on
+    // the placed node, so the node page is mapped.
+    e.map(0x9000, 0x1000);
     // The origin at request+0xc, the destination at request+0x34: their worldspaces (+0x1c)
     // and cells (+0x18).
     let from = request + 0xc;
@@ -15664,8 +15772,13 @@ fn pb_add_node() {
                 }
             },
         );
-        e.register(0x006f_4d00, |_, _| Ret::default());
-        vec![e.mem.alloc(0x44), case.word(0)]
+        // `006f4d00` (`virtual_node_from_location`) is a pathing member now: it runs for real on
+        // the placed node, so the node page is mapped; the location it copies from is a real
+        // one, and its `006dd6f0` resolver stays a stand-in.
+        e.map(0x9000, 0x1000);
+        e.register_double(0x006d_d6f0, |_, _| ret(0));
+        let location = e.mem.alloc(0x20);
+        vec![e.mem.alloc(0x44), location]
     })
     .run()
     .assert_same();
@@ -15693,15 +15806,12 @@ fn pb_update() {
     ])
     .setup(|e, case| {
         let (this, _, solution) = pb_builder(e);
-        let found = case.word(2);
         let count = case.word(3);
         let step = case.word(5);
         let check = case.word(6);
-        e.register_double(0x006c_9fc0, move |e, a| {
-            e.mem.set_u32(a[2], 2);
-            e.mem.set_u32(a[3], 4);
-            ret(found)
-        });
+        // `006c9fc0` (`find_virtual_node_run`) is a pathing member now: it runs for real over
+        // the solution's virtual-node buffer, so the node page is mapped.
+        e.map(0x9000, 0x1000);
         e.register_double(0x008b_6800, move |_, _| ret(count));
         e.register_double(0x006c_a0e0, move |_, _| ret(step));
         e.register_double(0x006c_a850, move |_, _| ret(check));
@@ -15824,16 +15934,11 @@ fn pb_reset_nodes() {
     ])
     .setup(|e, case| {
         let (this, _, solution) = pb_builder(e);
-        let found = case.word(1);
         let count = case.word(2);
-        let first = case.word(3);
-        let last = case.word(4);
         let step = case.word(5);
-        e.register_double(0x006c_9fc0, move |e, a| {
-            e.mem.set_u32(a[2], first);
-            e.mem.set_u32(a[3], last);
-            ret(found)
-        });
+        // `006c9fc0` (`find_virtual_node_run`) is a pathing member now: it runs for real over
+        // the solution's virtual-node buffer, so the node page is mapped.
+        e.map(0x9000, 0x1000);
         e.register_double(0x005a_4320, move |_, _| ret(count));
         e.register_double(0x006c_a0e0, move |_, _| ret(step));
         e.register(0x0071_7e50, |_, a| ret(a[0] + 4));
@@ -17262,7 +17367,6 @@ fn ls_doubles(
     save_flag: bool,
     extra_size: u32,
     alloc_fails: bool,
-    fill: bool,
     fix_swaps: bool,
 ) {
     e.register(0x0040_1460, |e, a| {
@@ -17302,10 +17406,9 @@ fn ls_doubles(
     e.register(0x0069_c8f0, |_, _| Ret::default());
     e.register_double(0x0069_c460, move |_, _| extra_size.into_ret());
     e.register(0x0069_c4c0, |_, _| Ret::default());
-    e.register_double(0x0069_0860, move |e, a| {
-        e.mem.set_u32(a[1], a[0]);
-        ret(u32::from(fill))
-    });
+    // `00690860` (`info_get_mesh`) is a pathing member now: it runs for real, reading the info's
+    // mesh word at +0x54 and holding it into the out word (the holder chain's callees are the
+    // extra-data stand-ins below). The infos it is called on carry their mesh word there.
     e.register_double(0x0042_fb00, |e, a| {
         e.mem.set_u32(a[0], 0);
         ret(a[0])
@@ -17355,15 +17458,7 @@ fn ls_load() {
     ])
     .setup(|e, case| {
         stand_ins(e);
-        ls_doubles(
-            e,
-            case.word(0) != 0,
-            false,
-            0x10,
-            case.word(2) != 0,
-            true,
-            false,
-        );
+        ls_doubles(e, case.word(0) != 0, false, 0x10, case.word(2) != 0, false);
         let this = e.mem.alloc(0x60);
         let data = e.mem.alloc(0x40);
         e.mem.set_u32(data, case.word(1));
@@ -17420,7 +17515,7 @@ fn ls_save() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            ls_doubles(e, false, case.word(0) != 0, 0x10, false, true, true);
+            ls_doubles(e, false, case.word(0) != 0, 0x10, false, true);
             let this = e.mem.alloc(0x60);
             for i in 0..8u32 {
                 e.mem.set_u32(this + 4 * i, 0x100 + i);
@@ -17492,25 +17587,23 @@ fn ls_save_connections() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            ls_doubles(
-                e,
-                false,
-                case.word(0) != 0,
-                0x10,
-                false,
-                case.word(4) != 0,
-                true,
-            );
+            ls_doubles(e, false, case.word(0) != 0, 0x10, false, true);
             let this = e.mem.alloc(0x50);
-            // The elements: objects with an id at +0xc.
-            let a = e.mem.alloc(0x10);
-            e.mem.set_u32(a + 0xc, 0xa1);
-            let b = e.mem.alloc(0x10);
-            e.mem.set_u32(b + 0xc, 0xa2);
-            let c = e.mem.alloc(0x10);
-            e.mem.set_u32(c + 0xc, 0xb1);
-            let d = e.mem.alloc(0x10);
-            e.mem.set_u32(d + 0xc, 0xc1);
+            // The elements: objects with an id at +0xc and their mesh word at +0x54 (the real
+            // `00690860` reads it and holds it; when the fill is to answer false it stays 0).
+            let fill = case.word(4) != 0;
+            let element = |e: &mut Engine, id: u32| {
+                let o = e.mem.alloc(0x58);
+                e.mem.set_u32(o + 0xc, id);
+                if fill {
+                    e.mem.set_u32(o + 0x54, o);
+                }
+                o
+            };
+            let a = element(e, 0xa1);
+            let b = element(e, 0xa2);
+            let c = element(e, 0xb1);
+            let d = element(e, 0xc1);
             let slots = e.mem.alloc(0x20);
             e.mem.set_u32(slots, a);
             e.mem.set_u32(slots + 4, b);
@@ -17580,23 +17673,19 @@ fn slp_delete_c180() {
 /// inner floats (`006d2c40`, `006d2c20`).
 fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
     stand_ins(e);
-    e.register(0x006a_bf60, |_, _| Ret::default());
+    // `006abf60`/`006abf90` (the node/link array constructors) and `006abc50` (the scrap array
+    // destructor) are pathing members now: they run for real; the min/max distance getters
+    // `006d2c40`/`006d2c20` read the request's +0xb4/+0xb0, so the request is 0xc0 bytes.
     e.register(0x009a_3d00, |_, _| Ret::default());
-    e.register(0x006a_bf90, |_, _| Ret::default());
     e.register(0x0040_1020, |_, _| ret(0x4400));
     e.register(0x00aa_42e0, |_, _| ret(0x4401));
     // The link scrap constructor's set-up allocates through its vtable's slot 1.
     e.mem.set_u32(0x0106_b8b4 + 4, VT_FN + 4);
     e.register(0x006a_bde0, |_, _| Ret::default());
-    e.register(0x006a_bc50, |_, _| Ret::default());
-    let outer = f64::from(f32::from_bits(case.word(5)));
-    let inner = f64::from(f32::from_bits(case.word(6)));
-    e.register_double(0x006d_2c40, move |_, _| ret_f(outer));
-    e.register_double(0x006d_2c20, move |_, _| ret_f(inner));
     let run = case.word(7);
     e.register_double(0x006a_6b70, move |_, _| ret(run));
     let this = e.mem.alloc(0x2110);
-    let request = e.mem.alloc(0x80);
+    let request = e.mem.alloc(0xc0);
     let goal = e.mem.alloc(0x28);
     for i in 0..10u32 {
         e.mem.set_u32(goal + 4 * i, 0x5a5a_0000 + i);
@@ -17604,6 +17693,9 @@ fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
     e.mem.set_u32(request + 0x34, goal);
     e.mem.set_u32(request + 0x68, TEN);
     e.mem.set_u32(request + 0x74, case.word(4));
+    // The max/min distances the real `006d2c40`/`006d2c20` read at +0xb4/+0xb0.
+    e.mem.set_u32(request + 0xb0, case.word(6));
+    e.mem.set_u32(request + 0xb4, case.word(5));
     (this, request)
 }
 
@@ -17614,6 +17706,9 @@ fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
 fn slp_run_c220() {
     Diff::new(entry!(0x006a_c220, slpoint::sl_point_run(Ptr, u32, u32, u32) -> bool))
         .common()
+        // The node scrap array's base constructor `006abf60` runs for real inside the run; the
+        // translation's base calls the set-up within it, the typed base does the work in place.
+        .ignore_calls(&[0x006a_bf60])
         .plain(0x006a_c220)
         .inputs(&[
             Input::Word,                             // 0: first
