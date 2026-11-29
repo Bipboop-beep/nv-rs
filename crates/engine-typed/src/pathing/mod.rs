@@ -41,6 +41,7 @@ use raycast::{PathingSearchRayCast, RayCastPath, RayCastPathRequest};
 
 pub mod arrays;
 pub mod covered_move;
+pub mod element_array;
 pub mod geometry;
 pub mod layout;
 pub mod location;
@@ -549,6 +550,29 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006d_f5f0, mark_set::mark_set_is_marked(Ptr, Ptr) -> bool),
         entry!(0x006d_f760, mark_set::index_getter_f760(Ptr) -> u16),
         entry!(0x006d_f780, mark_set::mark_set_mark(Ptr, Ptr, u8) -> bool),
+        // The 6-byte-element array, the two EdgeExtraInfo loaders and the search grid of
+        // run_0069d0f0.
+        entry!(0x0069_d0f0, element_array::construct_elements(Ptr, u32, u32)),
+        entry!(
+            0x0069_d140,
+            element_array::init_element_array(Ptr<SimpleArray>, u32, u32)
+        ),
+        entry!(0x0069_d1d0, element_array::edge_extra_info_load(Ptr, Ptr, u32)),
+        entry!(
+            0x0069_d240,
+            element_array::edge_extra_info_load_old(Ptr, Ptr, u32)
+        ),
+        entry!(0x0069_d280, element_array::grid_new(Ptr<NavMeshGrid>) -> Ptr<NavMeshGrid>),
+        entry!(0x0069_d2d0, element_array::grid_reset(Ptr<NavMeshGrid>)),
+        entry!(
+            0x0069_d4b0,
+            element_array::grid_collect_triangles(Ptr<NavMeshGrid>, Ptr, u32, Ptr)
+        ),
+        entry!(
+            0x0069_d790,
+            element_array::grid_cell_corner(Ptr<NavMeshGrid>, Ptr, u32, u32) -> Ptr
+        ),
+        entry!(0x0069_d800, element_array::grid_setup(Ptr<NavMeshGrid>, Ptr, Ptr, u32)),
         // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
         entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
         entry!(
