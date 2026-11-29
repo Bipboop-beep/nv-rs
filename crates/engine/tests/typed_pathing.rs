@@ -668,6 +668,10 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
             (0x0059_5c80, 0, 0xc),
         ],
     ),
+    // The straight-line point test and `IsGoalNode` reach the counted holder through the native
+    // `hold`, whose 4-byte frame differs from the translation's 8-byte one.
+    (0x006a_c8b0, &HOLDER),
+    (0x006a_c3f0, &HOLDER),
     (0x0068_f040, &[(0x0068_efd0, 1, 4)]),
     (0x0068_f460, &[(0x0068_f2e0, 1, 4)]),
     (0x0068_f670, &[(0x0068_f2e0, 1, 4)]),
@@ -743,6 +747,10 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0069_6cf0, &[0x0040_8860, 0x0055_82d0, 0x0055_82f0]),
     (0x0069_8620, &[0x0069_85f0]),
     (0x0069_d370, &[]),
+    // The straight-line point test and `IsGoalNode` reach `006dcf20`: its translation calls
+    // `0069_0830` and `006d_cfe0` plainly where the native `location::new_in` calls them.
+    (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
     (0x006a_0660, &[0x0069_85f0, 0x006a_06f0]),
     (0x006a_79c0, &[0x006a_6eb0]),
     (0x006a_7b10, &[0x006a_8380]),
