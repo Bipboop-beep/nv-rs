@@ -46,6 +46,7 @@ pub mod covered_move;
 pub mod element_array;
 pub mod geometry;
 pub mod layout;
+pub mod loadsave;
 pub mod location;
 pub mod mark_set;
 pub mod navmesh;
