@@ -49,6 +49,7 @@ pub mod point;
 pub mod pov;
 pub mod requests;
 pub mod search;
+pub mod slpoint;
 pub mod smoother;
 pub mod teleport;
 
@@ -260,6 +261,18 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006a_c070, search::destruct_elements_28(Ptr, u32, u32)),
         entry!(0x006a_c010, search::array_clear_sized(Ptr<SimpleArray>, u8)),
         entry!(0x006a_c0e0, search::sl_point_search_new(Ptr) -> Ptr),
+        // The navmesh search's straight-line point (navmeshsearchslpoint): its destructor and
+        // scalar deleting destructor, the two request-taking search runs, the straight-line point
+        // test and `IsGoalNode`.
+        entry!(0x006a_c1b0, slpoint::sl_point_dtor(Ptr)),
+        entry!(0x006a_c180, slpoint::sl_point_delete(Ptr, u32) -> Ptr),
+        entry!(0x006a_c220, slpoint::sl_point_run(Ptr, u32, u32, u32) -> bool),
+        entry!(
+            0x006a_c340,
+            slpoint::sl_point_run_word(Ptr, u32, u32, u32, u32, u32) -> u32
+        ),
+        entry!(0x006a_c8b0, slpoint::sl_point_test(Ptr, Ptr, Ptr, u32, Ptr) -> bool),
+        entry!(0x006a_c3f0, slpoint::sl_point_is_goal(Ptr, Ptr) -> bool),
         entry!(0x006b_05d0, search::byte_at_40(Ptr) -> u8),
         entry!(0x006d_4ca0, search::edges_equal(Ptr<MeshEdge>, Ptr<MeshEdge>) -> bool),
         entry!(0x006d_b4f0, search::append_edge(Ptr<SimpleArray>, u32) -> u32),

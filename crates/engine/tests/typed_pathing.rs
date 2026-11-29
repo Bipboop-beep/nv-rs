@@ -18,7 +18,7 @@ use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
     self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    search, slpoint, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -585,6 +585,10 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
             (0x0059_5c80, 0, 0xc),
         ],
     ),
+    // The straight-line point test and `IsGoalNode` reach the counted holder through the native
+    // `hold`, whose 4-byte frame differs from the translation's 8-byte one.
+    (0x006a_c8b0, &HOLDER),
+    (0x006a_c3f0, &HOLDER),
     (0x0068_f040, &[(0x0068_efd0, 1, 4)]),
     (0x0068_f460, &[(0x0068_f2e0, 1, 4)]),
     (0x0068_f670, &[(0x0068_f2e0, 1, 4)]),
@@ -656,6 +660,10 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0069_6cf0, &[0x0040_8860, 0x0055_82d0, 0x0055_82f0]),
     (0x0069_8620, &[0x0069_85f0]),
     (0x0069_d370, &[]),
+    // The straight-line point test and `IsGoalNode` reach `006dcf20`: its translation calls
+    // `0069_0830` and `006d_cfe0` plainly where the native `location::new_in` calls them.
+    (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
     (0x006a_0660, &[0x0069_85f0, 0x006a_06f0]),
     (0x006a_79c0, &[0x006a_6eb0]),
     (0x006a_7b10, &[0x006a_8380]),
@@ -8454,6 +8462,374 @@ fn ms_mark() {
             );
             e.mem.set_u8(this, case.word(0) as u8);
             vec![this, other, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- The navmesh search's straight-line point (navmeshsearchslpoint) ----
+
+/// The destructor body `006ac1b0`: the vtable `0106b96c`, the target location's destructor
+/// (`004ff7e0` at +0x20A4), then the `NavMeshSearch` base's (`006a6b00`).
+#[test]
+fn slp_dtor_c1b0() {
+    Diff::new(entry!(0x006a_c1b0, slpoint::sl_point_dtor(Ptr)))
+        .common()
+        .plain(0x006a_c1b0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(0x006a_6b00, |_, _| Ret::default());
+            vec![e.mem.alloc(0x2110)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The scalar deleting destructor `006ac180`: `006ac1b0`, then `operator delete` (`00401030`)
+/// when bit 0 of `flags` is set.
+#[test]
+fn slp_delete_c180() {
+    Diff::new(entry!(0x006a_c180, slpoint::sl_point_delete(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006a_c180)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(0x006a_6b00, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            vec![e.mem.alloc(0x2110), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The two request-taking search runs' environment: the search at `this`, a request whose goal
+/// (+0x34), radius (+0x68) and base float (+0x74) are set, the scrap arrays' bases and set-ups,
+/// the search run `006a6b70` answering the case, the scrap dtors, and the request's outer and
+/// inner floats (`006d2c40`, `006d2c20`).
+fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
+    stand_ins(e);
+    e.register(0x006a_bf60, |_, _| Ret::default());
+    e.register(0x009a_3d00, |_, _| Ret::default());
+    e.register(0x006a_bf90, |_, _| Ret::default());
+    e.register(0x0040_1020, |_, _| ret(0x4400));
+    e.register(0x00aa_42e0, |_, _| ret(0x4401));
+    // The link scrap constructor's set-up allocates through its vtable's slot 1.
+    e.mem.set_u32(0x0106_b8b4 + 4, VT_FN + 4);
+    e.register(0x006a_bde0, |_, _| Ret::default());
+    e.register(0x006a_bc50, |_, _| Ret::default());
+    let outer = f64::from(f32::from_bits(case.word(5)));
+    let inner = f64::from(f32::from_bits(case.word(6)));
+    e.register_double(0x006d_2c40, move |_, _| ret_f(outer));
+    e.register_double(0x006d_2c20, move |_, _| ret_f(inner));
+    let run = case.word(7);
+    e.register_double(0x006a_6b70, move |_, _| ret(run));
+    let this = e.mem.alloc(0x2110);
+    let request = e.mem.alloc(0x80);
+    let goal = e.mem.alloc(0x28);
+    for i in 0..10u32 {
+        e.mem.set_u32(goal + 4 * i, 0x5a5a_0000 + i);
+    }
+    e.mem.set_u32(request + 0x34, goal);
+    e.mem.set_u32(request + 0x68, TEN);
+    e.mem.set_u32(request + 0x74, case.word(4));
+    (this, request)
+}
+
+/// The run `006ac220` (`RET 0xC`): takes the request, builds the local node and link scrap arrays
+/// (reserve 0x20), runs `006a6b70(request, first, second, nodes, links, 0)`, destroys them and
+/// returns the run's byte.
+#[test]
+fn slp_run_c220() {
+    Diff::new(entry!(0x006a_c220, slpoint::sl_point_run(Ptr, u32, u32, u32) -> bool))
+        .common()
+        .plain(0x006a_c220)
+        .inputs(&[
+            Input::Word,                             // 0: first
+            Input::Word,                             // 1: second
+            Input::Word,                             // 2: (unused here)
+            Input::Word,                             // 3: (unused here)
+            Input::Of(&[ONE, TWO, TEN, 0]),          // 4: the request's base float (+0x74)
+            Input::Of(&[0x4000_0000, 0x3f80_0000]),  // 5: outer (006d2c40)
+            Input::Of(&[0x4120_0000, 0xc000_0000]),  // 6: inner (006d2c20)
+            Input::Of(&[0, 1, 0x1234, 0xffff_ffff]), // 7: the run's result
+        ])
+        .setup(|e, case| {
+            let (this, request) = slp_request_case(e, case);
+            vec![this, request, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The run `006ac340` (`RET 0x14`): takes the request and returns `006a6b70`'s EAX.
+#[test]
+fn slp_run_word_c340() {
+    Diff::new(entry!(
+        0x006a_c340,
+        slpoint::sl_point_run_word(Ptr, u32, u32, u32, u32, u32) -> u32
+    ))
+    .common()
+    .plain(0x006a_c340)
+    .inputs(&[
+        Input::Word,                             // 0: a
+        Input::Word,                             // 1: b
+        Input::Word,                             // 2: c
+        Input::Word,                             // 3: d
+        Input::Of(&[ONE, TWO, TEN, 0]),          // 4: the request's base float (+0x74)
+        Input::Of(&[0x4000_0000, 0x3f80_0000]),  // 5: outer (006d2c40)
+        Input::Of(&[0x4120_0000, 0xc000_0000]),  // 6: inner (006d2c20)
+        Input::Of(&[0, 1, 0x1234, 0xffff_ffff]), // 7: the run's result
+    ])
+    .setup(|e, case| {
+        let (this, request) = slp_request_case(e, case);
+        vec![
+            this,
+            request,
+            case.word(0),
+            case.word(1),
+            case.word(2),
+            case.word(3),
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The straight-line point test's and `IsGoalNode`'s environment: the world, the exe's doubles
+/// (the min length `01032980`, the nudge `01020758`, the half step `01011588`) and the up vector
+/// (`011a9484`), the by-address callees' stand-ins (the straight line `006d7350` answers `clear`,
+/// the height `00697730` stores `height`), the holder chain, the dispatch and crt callees, and the
+/// search `this` with its request floats (far 20, near 0.5, base 2, width 2) and target location.
+fn slp_case(e: &mut Engine, clear: bool, height: u32) -> (World, u32) {
+    let w = world(e);
+    e.map(0x0102_0000, 0x1000);
+    e.map(0x0103_2000, 0x1000);
+    e.map(0x011a_9000, 0x1000);
+    e.mem.set_f64(0x0103_2980, 0.01);
+    e.mem.set_f64(0x0102_0758, 1.0);
+    e.mem.set_f64(0x0101_1588, 0.5);
+    point_at(e, 0x011a_9484, [0, 0, ONE]);
+    // `004578c0`: this -= other.
+    e.register(0x0045_78c0, |e, a| {
+        for i in 0..3u32 {
+            let v = e.mem.f32(a[0] + 4 * i) - e.mem.f32(a[1] + 4 * i);
+            e.mem.set_f32(a[0] + 4 * i, v);
+        }
+        Ret::default()
+    });
+    // `0053d1a0`: the unit cross with the up vector (0, 0, 1): (y, -x, 0) unitized.
+    e.register(0x0053_d1a0, |e, a| {
+        let (x, y) = (e.mem.f32(a[0]), e.mem.f32(a[0] + 4));
+        let (cx, cy) = (y, -x);
+        let len = (cx * cx + cy * cy).sqrt();
+        let (cx, cy) = if len > 0.0 {
+            (cx / len, cy / len)
+        } else {
+            (0.0, 0.0)
+        };
+        e.mem.set_f32(a[1], cx);
+        e.mem.set_f32(a[1] + 4, cy);
+        e.mem.set_f32(a[1] + 8, 0.0);
+        ret(a[1])
+    });
+    // `006dd0d0`: the location at out, the other location's fields, the point and the triangle 1.
+    e.register(0x006d_d0d0, |e, a| {
+        for i in 0..10u32 {
+            let word = e.mem.u32(a[2] + 4 * i);
+            e.mem.set_u32(a[0] + 4 * i, word);
+        }
+        for i in 0..3u32 {
+            let word = e.mem.u32(a[1] + 4 * i);
+            e.mem.set_u32(a[0] + 4 + 4 * i, word);
+        }
+        e.mem.set_u16(a[0] + 0x24, 1);
+        ret(a[0])
+    });
+    e.register_double(0x006d_7350, move |_, _| ret(u32::from(clear)));
+    // `005c3420`: the location's position into out.
+    e.register(0x005c_3420, |e, a| {
+        for i in 0..3u32 {
+            let word = e.mem.u32(a[0] + 4 + 4 * i);
+            e.mem.set_u32(a[1] + 4 * i, word);
+        }
+        ret(a[1])
+    });
+    // `00697440`: the triangle's center into out.
+    e.register(0x0069_7440, |e, a| {
+        let tdata = e.mem.u32(a[0] + 0x38 + 4) + 0x10 * (a[1] & 0xffff);
+        let vdata = e.mem.u32(a[0] + 0x28 + 4);
+        for axis in 0..3u32 {
+            let mut sum = 0.0f32;
+            for j in 0..3u32 {
+                let v = e.mem.u16(tdata + 2 * j);
+                sum += e.mem.f32(vdata + 0xc * u32::from(v) + 4 * axis);
+            }
+            e.mem.set_f32(a[2] + 4 * axis, sum / 3.0);
+        }
+        ret(a[2])
+    });
+    // `0068f160`: the addresses of the triangle's three vertex positions.
+    e.register(0x0068_f160, |e, a| {
+        let tdata = e.mem.u32(a[0] + 0x38 + 4) + 0x10 * (a[1] & 0xffff);
+        let vdata = e.mem.u32(a[0] + 0x28 + 4);
+        for j in 0..3u32 {
+            let v = e.mem.u16(tdata + 2 * j);
+            e.mem.set_u32(a[2] + 4 * j, vdata + 0xc * u32::from(v));
+        }
+        Ret::default()
+    });
+    // `00457910`: unitize, the length as a double.
+    e.register(0x0045_7910, |e, a| {
+        let v = [e.mem.f32(a[0]), e.mem.f32(a[0] + 4), e.mem.f32(a[0] + 8)];
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if l > 0.0 {
+            for i in 0..3u32 {
+                e.mem.set_f32(a[0] + 4 * i, v[i as usize] / l);
+            }
+        }
+        ret_f(f64::from(l))
+    });
+    e.register(0x004e_4450, |_, a| {
+        ret_f(f64::from(f32::from_bits(a[0])).ceil())
+    });
+    e.register(0x004e_7560, |e, a| {
+        let (x, y) = (e.mem.f32(a[0]), e.mem.f32(a[0] + 4));
+        ret_f(f64::from((x * x + y * y).sqrt()))
+    });
+    e.register_double(0x0069_7730, move |e, a| {
+        e.mem.set_u32(a[3], height);
+        ret(1)
+    });
+    // The holder chain the navmesh lookup runs.
+    e.register(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        ret(a[0])
+    });
+    e.register(0x0042_fa40, |_, _| Ret::default());
+    e.register(0x0068_f320, |_, _| ret(0));
+    e.register(0x0046_4ff0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        ret(a[0])
+    });
+    e.register(0x0042_f4c0, |e, a| {
+        let word = e.mem.u32(a[1]);
+        e.mem.set_u32(a[0], word);
+        ret(a[0])
+    });
+    // The dispatch and crt callees the typed code reaches by address.
+    e.register(0x0045_bb20, |e, a| {
+        let s = f32::from_bits(a[2]);
+        for i in 0..3u32 {
+            let v = e.mem.f32(a[0] + 4 * i) * s;
+            e.mem.set_f32(a[1] + 4 * i, v);
+        }
+        ret(a[1])
+    });
+    e.register(0x0045_2dc0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        e.mem.set_u32(a[0] + 4, a[2]);
+        ret(a[0])
+    });
+    e.register(0x00ec_62c0, |_, a| {
+        let v = f64::from_bits(u64::from(a[0]) | u64::from(a[1]) << 32);
+        let i = v as i64;
+        Ret {
+            eax: i as u32,
+            edx: (i >> 32) as u32,
+            ..Ret::default()
+        }
+    });
+    let this = e.mem.alloc(0x2110);
+    e.mem.set_u32(this + 0x20f4, 0x41a0_0000); // far 20.0
+    e.mem.set_u32(this + 0x20f0, HALF); // near 0.5
+    e.mem.set_u32(this + 0x20f8, TWO); // base 2.0
+    e.mem.set_u32(this + 0x20fc, TWO); // width 2.0
+    let target = this + 0x20a4;
+    e.mem.set_u32(target, 0x0102_583c);
+    e.mem.set_u32(target + 0x10, w.info);
+    e.mem.set_u16(target + 0x24, 1);
+    (w, this)
+}
+
+/// The straight-line point test `006ac8b0`: the segment's ranges, the side direction, the three
+/// straight lines, the navmesh-and-triangle at the test point, and the height's raise (or the
+/// circle move when the height is negative and `to` is above the test start).
+#[test]
+fn slp_test_c8b0() {
+    Diff::new(entry!(
+        0x006a_c8b0,
+        slpoint::sl_point_test(Ptr, Ptr, Ptr, u32, Ptr) -> bool
+    ))
+    .common()
+    // The holder and the dispatch/crt `typed_call!`s go by address.
+    .goes_by_address(&[
+        0x0042_fb00,
+        0x0042_fa40,
+        0x0045_bb20,
+        0x0045_2dc0,
+        0x00ec_62c0,
+    ])
+    .plain(0x006a_c8b0)
+    .inputs(&[
+        // 0..2: from (kept moderate: denormals take the x87 helpers' exact paths); 1e-5 takes the
+        // segment's nudge path.
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        // 3..5: to
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[0, 1]),            // 6: the straight lines clear
+        Input::Of(&[HALF, MINUS_ONE]), // 7: the height
+    ])
+    .setup(|e, case| {
+        let (w, this) = slp_case(e, case.word(6) != 0, case.word(7));
+        let from = point(e, [case.word(0), case.word(1), case.word(2)]);
+        let to = point(e, [case.word(3), case.word(4), case.word(5)]);
+        let out = e.mem.alloc(0xc);
+        vec![this, from, to, w.mesh, out]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `IsGoalNode` `006ac3f0`: the range tests against the triangle's point, the node's center try
+/// (`006ac8b0`), then the sweep across the triangle's extent at half-step offsets.
+#[test]
+fn slp_is_goal_c3f0() {
+    Diff::new(entry!(0x006a_c3f0, slpoint::sl_point_is_goal(Ptr, Ptr) -> bool))
+        .common()
+        // The holder and the dispatch/crt `typed_call!`s go by address.
+        .goes_by_address(&[
+            0x0042_fb00,
+            0x0042_fa40,
+            0x0045_bb20,
+            0x0045_2dc0,
+            0x00ec_62c0,
+        ])
+        .plain(0x006a_c3f0)
+        .inputs(&inputs(&[
+            &[Input::F32Swept(ONE)],               // 0: the target's x
+            &[Input::F32Swept(TWO)],               // 1: the target's y
+            &[Input::F32Swept(HALF)],              // 2: the target's z
+            &[Input::Of(&[0, 1])],                 // 3: the straight lines clear
+            &[Input::Of(&[HALF, MINUS_ONE, TEN])], // 4: the height
+        ]))
+        // The sweep's counts stay small: the span is the triangle's extent, not the target's.
+        .float_sweep(16)
+        .setup(|e, case| {
+            let (w, this) = slp_case(e, case.word(3) != 0, case.word(4));
+            point_at(
+                e,
+                this + 0x20a4 + 4,
+                [bits(case, 0), bits(case, 1), bits(case, 2)],
+            );
+            vec![this, w.node]
         })
         .run()
         .assert_same();
