@@ -3270,17 +3270,11 @@ fn node_array_storage(e: &mut Engine, case: &Case, stride: u32) -> Vec<u32> {
     if case.word(1) == 0 {
         return vec![0, data, count];
     }
-    // Wrap the requested address through zero on the second placement. Construct the
-    // others in real storage so the comparison checks both the address and the writes.
-    e.mem.set_u32(LOG + 0x2000, data);
-    e.register(0x006e_6da0, |e, args| {
-        if args[1] == 0 {
-            return ret(0);
-        }
-        let slot = if args[1] == args[0] { 2 } else { 0 };
-        ret(e.mem.u32(LOG + 0x2000) + slot * args[0])
-    });
-    vec![0, 0u32.wrapping_sub(stride), count]
+    // The first placement lands on address 0, which the placement new (`006e6da0`, a pathing
+    // member now, running for real) answers with 0, so the constructor is skipped there; the
+    // rest construct in page 0, mapped so the comparison checks the writes.
+    e.mem.map(0, 0x1000);
+    vec![0, 0, count]
 }
 
 #[test]
@@ -3350,9 +3344,6 @@ fn static_queue_push() {
     .setup(|e, case| {
         let (queue, source) = static_queue_case(e, case.word(0), case.word(1));
         let mode = case.word(2);
-        e.register_double(0x006e_6da0, move |_, a| {
-            ret(if mode == 0 { 0 } else { a[1] })
-        });
         e.register_double(0x0055_9a40, move |e, a| {
             e.mem.set_u32(a[0], e.mem.u32(a[1]));
             if mode == 2 {
@@ -8634,11 +8625,6 @@ fn append_node() {
             log(e, 0x006e_8f80, a[1]);
             ret(a[0] + 0x100)
         });
-        e.register(0x006e_6da0, |e, a| {
-            log(e, 0x006e_6da0, a[0]);
-            let flag = e.mem.u32(e.mem.u32(0x0300_2ff8));
-            ret(if flag == 0 { a[1] } else { 0 })
-        });
         e.register(0x006e_2280, |e, a| {
             log(e, 0x006e_2280, a[0]);
             log(e, 0x006e_2280 + 1, a[1]);
@@ -10553,12 +10539,6 @@ fn builder_nodes_stubs(e: &mut Engine) {
         let data = e.mem.u32(a[0] + 4);
         ret(data + 4 * a[1])
     });
-    e.register(0x006e_6da0, |e, a| {
-        log(e, 0x006e_6da0, a[0]);
-        log(e, 0x006e_6da0 + 1, a[1]);
-        let place = e.mem.alloc(a[0]);
-        ret(place)
-    });
     e.register(0x006f_4e40, |e, a| {
         for (i, w) in a.iter().enumerate() {
             log(e, 0x006f_4e40 + i as u32, *w);
@@ -11569,7 +11549,6 @@ fn construct_zeroed_fours() {
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
         e.register(0x0041_4430, |_, _| Ret::default());
         vec![case.word(0), case.word(1), case.word(2)]
     })
@@ -11588,7 +11567,6 @@ fn placement_new_ones() {
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
         vec![case.word(0), case.word(1), case.word(2)]
     })
     .run()
@@ -11753,7 +11731,6 @@ fn construct_elements_10() {
     .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
         e.register(0x0062_40d0, |_, _| Ret::default());
         vec![case.word(0), case.word(1), case.word(2)]
     })
@@ -11773,7 +11750,6 @@ fn array_init_sized() {
     .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
         e.register(0x0062_40d0, |_, _| Ret::default());
         let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
         vec![a, case.word(0), case.word(1)]
@@ -11790,10 +11766,17 @@ fn construct_elements_24() {
     ))
     .common()
     .plain(0x006e_3c90)
-    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2])])
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 0x4000, 0x5000]),
+        Input::Of(&[0, 1, 2]),
+    ])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        // The placement new (`006e6da0`, a pathing member now) runs for real: map the pages
+        // the placed addresses land in.
+        e.mem.map(0, 0x1000);
+        e.mem.map(0x4000, 0x8000);
         vec![case.word(0), case.word(1), case.word(2)]
     })
     .run()
@@ -11833,10 +11816,17 @@ fn construct_small_elements() {
     ))
     .common()
     .plain(0x006927d0)
-    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 0x4000, 0x5000]),
+        Input::Of(&[0, 1, 2, 3]),
+    ])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        // The placement new (`006e6da0`, a pathing member now) runs for real: map the pages
+        // the placed addresses land in.
+        e.mem.map(0, 0x1000);
+        e.mem.map(0x4000, 0x8000);
         vec![case.word(0), case.word(1), case.word(2)]
     })
     .run()
@@ -11916,15 +11906,6 @@ fn sl_point_search_new() {
         .assert_same();
 }
 
-/// Placement `new` that refuses the slot at 0x4000, so the construct loops' skip branch runs too.
-fn placement_new_refusing_4000(e: &mut Engine, a: &[u32]) -> Ret {
-    ret(if a[1] == 0x4000 {
-        0
-    } else {
-        e.mem.alloc(a[0].max(1))
-    })
-}
-
 /// The 0x10-byte element move: forward, backward, equal and zero count.
 #[test]
 fn move_8bd0() {
@@ -11982,13 +11963,16 @@ fn construct_8a90() {
         .plain(0x006c_8a90)
         .inputs(&[
             Input::Word,
-            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 0x4000, 0x5000]),
             Input::Of(&[0, 1, 2, 3]),
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
             e.register(0x0063_3c90, |_, _| Ret::default());
+            // The placement new (`006e6da0`, a pathing member now) runs for real: map the pages
+            // the placed addresses land in.
+            e.mem.map(0, 0x1000);
+            e.mem.map(0x4000, 0x8000);
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -12149,7 +12133,6 @@ fn construct_05e0() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
             e.register(0x0062_40d0, |_, _| Ret::default());
             vec![case.word(0), case.word(1), case.word(2)]
         })
@@ -12244,12 +12227,15 @@ fn construct_2320() {
         .plain(0x0069_2320)
         .inputs(&[
             Input::Word,
-            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 0x4000, 0x5000]),
             Input::Of(&[0, 1, 2, 3]),
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
+            // The placement new (`006e6da0`, a pathing member now) runs for real: map the pages
+            // the placed addresses land in.
+            e.mem.map(0, 0x1000);
+            e.mem.map(0x4000, 0x8000);
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -12281,7 +12267,6 @@ fn init_23f0() {
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
             vec![a, case.word(0), case.word(1)]
         })
@@ -12326,7 +12311,6 @@ fn init_2520() {
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
             vec![a, case.word(0), case.word(1)]
         })
@@ -12380,12 +12364,15 @@ fn construct_2640() {
         .plain(0x0069_2640)
         .inputs(&[
             Input::Word,
-            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 0x4000, 0x5000]),
             Input::Of(&[0, 1, 2, 3]),
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
+            // The placement new (`006e6da0`, a pathing member now) runs for real: map the pages
+            // the placed addresses land in.
+            e.mem.map(0, 0x1000);
+            e.mem.map(0x4000, 0x8000);
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -12447,7 +12434,6 @@ fn construct_bde0() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
             e.register(0x006d_3200, |_, _| Ret::default());
             vec![case.word(0), case.word(1), case.word(2)]
         })
@@ -13214,7 +13200,6 @@ fn init_1c() {
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             e.register(0x0062_40d0, |_, _| Ret::default());
             let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
             vec![a, case.word(0), case.word(1)]
@@ -13299,7 +13284,6 @@ fn construct_1c() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
             e.register(0x0062_40d0, |_, _| Ret::default());
             vec![case.word(0), case.word(1), case.word(2)]
         })
@@ -13432,12 +13416,15 @@ fn construct_d00a0() {
         .plain(0x006d_00a0)
         .inputs(&[
             Input::Word,
-            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 0x4000, 0x5000]),
             Input::Of(&[0, 1, 2, 3]),
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
+            // The placement new (`006e6da0`, a pathing member now) runs for real: map the pages
+            // the placed addresses land in.
+            e.mem.map(0, 0x1000);
+            e.mem.map(0x4000, 0x8000);
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -13453,7 +13440,6 @@ fn init_d0140() {
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
             vec![a, case.word(0), case.word(1)]
         })
@@ -13475,7 +13461,6 @@ fn set_size_cff60() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             e.register(0x005e_fa80, |_, _| Ret::default());
             e.register(0x004f_f7e0, |_, _| Ret::default());
             e.map(0x2000, 0x1000);
@@ -13506,7 +13491,6 @@ fn set_size_d01d0() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             e.register(0x0072_ba80, |_, _| Ret::default());
             e.register(0x00ec_7230, memmove);
             e.map(0x2000, 0x1000);
@@ -13553,7 +13537,6 @@ fn construct_dc130() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
             e.register(0x006d_4550, |_, _| Ret::default());
             vec![case.word(0), case.word(1), case.word(2)]
         })
@@ -13570,7 +13553,6 @@ fn init_dc1d0() {
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             e.register(0x006d_4550, |_, _| Ret::default());
             let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
             vec![a, case.word(0), case.word(1)]
@@ -13677,7 +13659,6 @@ fn construct_dc3a0() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, placement_new_refusing_4000);
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -13693,7 +13674,6 @@ fn init_dc440() {
         .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
             vec![a, case.word(0), case.word(1)]
         })
@@ -14423,7 +14403,6 @@ fn sm_avoid_push_2d20() {
             e.register(0x0043_8b90, |e, a| {
                 ret(u32::from(e.mem.u32(a[0] + 8) == e.mem.u32(a[0] + 0xc)))
             });
-            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
             e.register(0x0062_40d0, |_, _| Ret::default());
             e.map(0x2000, 0x1000);
             for i in 0..0x100 {
@@ -15467,7 +15446,6 @@ fn pb_path_case(
     e.register(0x006c_efa0, |_, _| Ret::default());
     e.register(0x006c_ef10, |_, _| ret(3));
     e.register(0x006e_8f40, |_, a| ret(0x9000 + a[1] * 0x30));
-    e.register(0x006e_6da0, |_, a| ret(a[1]));
     e.register(0x006f_4d00, |_, _| Ret::default());
     // The origin at request+0xc, the destination at request+0x34: their worldspaces (+0x1c)
     // and cells (+0x18).
@@ -15645,20 +15623,9 @@ fn pb_add_node() {
     .inputs(&[Input::Word, Input::Of(&[3, 0]), Input::Of(&[0, 1])])
     .setup(|e, case| {
         stand_ins(e);
-        let place = case.word(2) != 0;
         let slot = case.word(1);
         e.register_double(0x006c_ef10, move |_, _| ret(slot));
         e.register(0x006e_8f40, |_, a| ret(0x9000 + a[1] * 0x30));
-        e.register_double(
-            0x006e_6da0,
-            move |_, a| {
-                if place {
-                    ret(a[1])
-                } else {
-                    ret(0)
-                }
-            },
-        );
         e.register(0x006f_4d00, |_, _| Ret::default());
         vec![e.mem.alloc(0x44), case.word(0)]
     })
@@ -15946,7 +15913,6 @@ fn rc_ins(e: &mut Engine) {
         ret(a[0])
     });
     e.register_double(0x0055_3320, |e, a| ret(e.mem.alloc(a[1])));
-    e.register(0x006e_6da0, |_, a| ret(a[1]));
     e.register(0x004a_3c20, |_, a| ret(a[0]));
     let collector_vt = e.mem.alloc(0x10);
     e.mem.set_u32(collector_vt + 4, VT_FN + 8);
@@ -16274,9 +16240,6 @@ fn rc_init_ray_casts() {
             1 => e.mem.alloc(8),
             _ => rc_cell(e, 0.0, false),
         };
-        if case.word(2) == 1 {
-            e.register_double(0x006e_6da0, |_, _| ret(0));
-        }
         let this = e.mem.alloc(0x94);
         let initial = e.mem.alloc(0xb0);
         e.mem.set_u32(initial + 0xc + 0x18, cell);
@@ -18194,4 +18157,145 @@ fn circle_test() {
         .run()
         .assert_same();
     }
+}
+
+// ---- batch 21: leftovers (the placement-new thunk, the path manager's list constructors) ----
+
+/// The placement-new thunk `006e6da0` answers its second word and reads no memory.
+#[test]
+fn pnew_placement_new() {
+    Diff::new(entry!(
+        0x006e_6da0,
+        pathing::placement_new::placement_new(u32, u32) -> u32
+    ))
+    .family(&pathing::PATHING)
+    .inputs(&[Input::Word, Input::Word])
+    .run()
+    .assert_same();
+}
+
+/// The free-list item base constructor `006ecc00` installs its vtable (`0106d6b8`) and touches
+/// nothing else.
+#[test]
+fn mlist_item_base_new() {
+    Diff::new(entry!(
+        0x006e_cc00,
+        pathing::manager_lists::item_base_new(Ptr<_>) -> Ptr<_>
+    ))
+    .family(&pathing::PATHING)
+    .inputs(&FIXED)
+    .setup(|e, _| {
+        let this = e.mem.alloc(0xc);
+        for offset in [0, 4, 8] {
+            e.mem.set_u32(this + offset, 0xabab_abab);
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The list-node base constructor `006ecc20` installs its vtable (`0106d710`).
+#[test]
+fn mlist_node_base_new() {
+    Diff::new(entry!(
+        0x006e_cc20,
+        pathing::manager_lists::node_base_new(Ptr<_>) -> Ptr<_>
+    ))
+    .family(&pathing::PATHING)
+    .inputs(&FIXED)
+    .setup(|e, _| {
+        let this = e.mem.alloc(0xc);
+        for offset in [0, 4, 8] {
+            e.mem.set_u32(this + offset, 0xabab_abab);
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The free list's constructor `006ecc40` installs the base vtable (`0106d63c`) and clears the
+/// lock word and the head.
+#[test]
+fn mlist_free_list_new() {
+    Diff::new(entry!(
+        0x006e_cc40,
+        pathing::manager_lists::free_list_new(Ptr<_>) -> Ptr<_>
+    ))
+    .family(&pathing::PATHING)
+    .inputs(&FIXED)
+    .setup(|e, _| {
+        let this = e.mem.alloc(0xc);
+        for offset in [0, 4, 8] {
+            e.mem.set_u32(this + offset, 0xabab_abab);
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The free list's prepend `006ecc70`: under the `InterlockedCompareExchange` spin lock at +4 it
+/// links the slot's item in at the head and clears the slot. The import `00fdf1bc` stands in for
+/// the real compare-and-swap; on odd cases its first acquire reports contention once, so the
+/// spin loop's retry branch runs too. The `0043b460` call goes by address.
+#[test]
+fn mlist_free_list_prepend() {
+    Diff::new(entry!(
+        0x006e_cc70,
+        pathing::manager_lists::free_list_prepend(Ptr<_>, Ptr)
+    ))
+    .family(&pathing::PATHING)
+    .family(&leaf::LEAVES)
+    .goes_by_address(&[0x0043_b460])
+    .inputs(&[Input::Word, Input::Word, Input::Word])
+    .setup(|e, case| {
+        let contend = case.word(2) & 1 == 1;
+        let first = Cell::new(true);
+        e.register_double(0x00fd_f1bc, move |e, a| {
+            let old = e.mem.u32(a[0]);
+            // An acquire (`exchange` 1, `comparand` 0) reports contention once on the cases
+            // that ask for it; every call then compare-and-swaps for real.
+            if a[1] == 1 && a[2] == 0 && contend && first.replace(false) {
+                return ret(1);
+            }
+            if old == a[2] {
+                e.mem.set_u32(a[0], a[1]);
+            }
+            ret(old)
+        });
+        let list = e.mem.alloc(0xc);
+        e.mem.set_u32(list, 0xabab_abab);
+        e.mem.set_u32(list + 4, 0);
+        e.mem.set_u32(list + 8, case.word(0));
+        let node = e.mem.alloc(0xc);
+        e.mem.set_u32(node, case.word(1));
+        e.mem.set_u32(node + 8, 0xcccc_cccc);
+        let slot = e.mem.alloc(4);
+        e.mem.set_u32(slot, node);
+        vec![list, slot]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The pathing list's thread-local data init `006ecce0` forwards to the deleting-destructor
+/// thunk `007b3fa0` with flags 0.
+#[test]
+fn mlist_tls_data_init() {
+    Diff::new(entry!(
+        0x006e_cce0,
+        pathing::manager_lists::tls_data_init(Ptr)
+    ))
+    .family(&pathing::PATHING)
+    .inputs(&FIXED)
+    .setup(|e, _| {
+        let this = e.mem.alloc(0x10);
+        e.mem.set_u32(this, 0xabab_abab);
+        e.mem.set_u32(this + 4, 0xcdcd_cdcd);
+        vec![this]
+    })
+    .run()
+    .assert_same();
 }

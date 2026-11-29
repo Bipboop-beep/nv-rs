@@ -59,6 +59,7 @@ pub mod los_grid;
 pub mod los_map;
 pub mod los_request;
 pub mod manager_events;
+pub mod manager_lists;
 pub mod manager_messages;
 pub mod manager_result;
 pub mod manager_state;
@@ -81,6 +82,7 @@ pub mod pathbuilder;
 pub mod pathfind;
 pub mod pathfind_accessors;
 pub mod pause_control;
+pub mod placement_new;
 pub mod point;
 pub mod pov;
 pub mod pov_arrays;
@@ -1116,5 +1118,21 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006b_bad0, circle::random_in_triangle(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
         entry!(0x006b_b8b0, circle::circle_test(Ptr<Sphere>, Ptr, Ptr<Sphere>) -> bool),
 
+        // ---- batch 21: leftovers ----
+        entry!(0x006e_6da0, placement_new::placement_new(u32, u32) -> u32),
+        entry!(
+            0x006e_cc00,
+            manager_lists::item_base_new(Ptr<manager_lists::ItemBase>) -> Ptr<manager_lists::ItemBase>
+        ),
+        entry!(
+            0x006e_cc20,
+            manager_lists::node_base_new(Ptr<manager_lists::NodeBase>) -> Ptr<manager_lists::NodeBase>
+        ),
+        entry!(
+            0x006e_cc40,
+            manager_lists::free_list_new(Ptr<manager_lists::FreeList>) -> Ptr<manager_lists::FreeList>
+        ),
+        entry!(0x006e_cc70, manager_lists::free_list_prepend(Ptr<manager_lists::FreeList>, Ptr)),
+        entry!(0x006e_cce0, manager_lists::tls_data_init(Ptr)),
     ]
 }
