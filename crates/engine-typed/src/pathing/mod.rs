@@ -44,6 +44,7 @@ pub mod layout;
 pub mod location;
 pub mod mark_set;
 pub mod navmesh;
+pub mod navmeshmath;
 pub mod navsearch;
 pub mod point;
 pub mod pov;
@@ -611,6 +612,13 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006b_9cf0, pov::height_in(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr, f32, f32) -> bool),
         entry!(0x006b_ab00, pov::segment_within(Ptr<NiPoint3>, f32, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
         entry!(0x006b_b570, pov::sphere_tangents(Ptr<Sphere>, Ptr<Sphere>, u32, Ptr) -> u32),
+        // The navmesh maths: the XY-plane segment and line intersections and the segment-circle test.
+        entry!(0x006b_a3d0, navmeshmath::segment_line_2d(Ptr<Point2>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<Point2>),
+        entry!(0x006b_a550, navmeshmath::segment_line(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
+        entry!(0x006b_a6e0, navmeshmath::line_hit_by_segment(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
+        entry!(0x006b_a7e0, navmeshmath::segment_hit_by_line(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
+        entry!(0x006b_a8c0, navmeshmath::circle_tangents(Ptr<NiPoint3>, f32, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
+        entry!(0x006b_a9e0, navmeshmath::segment_circle_intersection(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, f32) -> bool),
         // Pathing locations.
         entry!(0x0044_1110, location::world_space(Ptr<PathingLocation>) -> u32),
         entry!(0x006a_9520, location::is_valid(Ptr<PathingLocation>) -> bool),

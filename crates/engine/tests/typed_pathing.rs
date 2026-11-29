@@ -17,8 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    self, arrays, covered_move, location, mark_set, navmesh, navmeshmath, navsearch, point, pov,
+    requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -552,6 +552,76 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
             (0x004a_3760, 2, 0xc),
             (0x0043_9e90, 1, 0xc),
             (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_a3d0,
+        &[
+            (0x004e_8880, 1, 8),
+            (0x0053_2fd0, 0, 8),
+            (0x0053_2fd0, 2, 8),
+            (0x004d_fe30, 1, 8),
+            (0x004d_fe30, 2, 8),
+            (0x0059_5c80, 0, 8),
+        ],
+    ),
+    (
+        0x006b_a550,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+            (0x004a_7290, 0, 0xc),
+        ],
+    ),
+    (
+        0x006b_a6e0,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_a7e0,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_a8c0,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0059_5c80, 0, 0xc),
+        ],
+    ),
+    (
+        0x006b_a9e0,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x004b_6190, 0, 0xc),
+            (0x004b_6190, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+            (0x0068_15c0, 0, 0xc),
+            (0x004a_7290, 0, 0xc),
         ],
     ),
     (
@@ -8457,4 +8527,209 @@ fn ms_mark() {
         })
         .run()
         .assert_same();
+}
+
+// ---- Navmesh maths (navmeshmath) ----
+
+/// The 2D point where segment `a`-`b` meets line `c`-`d`, or the nearer end of `a`-`b`
+/// (`cdecl(result, a, b, c, d)`).
+#[test]
+fn nm_segment_line_2d() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a3d0,
+            navmeshmath::segment_line_2d(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a3d0)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let result = e.mem.alloc(8);
+            let a = point(e, [0, 0, 0]);
+            let b = case_point(e, case, 0);
+            let c = point(e, [bits(case, 3), bits(case, 4), ONE]);
+            let d = point(e, [0xc120_0000, TEN, ONE]);
+            vec![result, a, b, c, d]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The point where segment `a`-`b` meets line `c`-`d` in the XY plane, or the nearer end
+/// (`cdecl(result, a, b, c, d)`); with `a` equal to `b`, `a`.
+#[test]
+fn nm_segment_line() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a550,
+            navmeshmath::segment_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a550)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let result = e.mem.alloc(0xc);
+            let a = point(e, [0, 0, 0]);
+            let b = if case.word(5) == 1 {
+                a
+            } else {
+                case_point(e, case, 0)
+            };
+            let c = point(e, [bits(case, 3), bits(case, 4), ONE]);
+            let d = point(e, [0xc120_0000, TEN, ONE]);
+            vec![result, a, b, c, d]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Where segment `c`-`d` meets the line through `a` and `b` (`cdecl(a, b, c, d, out)`); a null
+/// `out` still answers, writing nothing.
+#[test]
+fn nm_line_hit_by_segment() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a6e0,
+            navmeshmath::line_hit_by_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a6e0)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            // The exe's `1.0` double the translation's range test compares with.
+            e.mem.set_u64(0x0101_2070, 1.0f64.to_bits());
+            let a = point(e, [0, 0, 0]);
+            let b = case_point(e, case, 0);
+            let c = point(e, [bits(case, 3), bits(case, 4), ONE]);
+            let d = point(e, [0xc120_0000, TEN, ONE]);
+            let out = if case.word(5) == 1 {
+                0
+            } else {
+                e.mem.alloc(0xc)
+            };
+            vec![a, b, c, d, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Where segment `a`-`b` meets the line through `c` and `d` (`cdecl(a, b, c, d, out)`); a null
+/// `out` still answers, writing nothing.
+#[test]
+fn nm_segment_hit_by_line() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a7e0,
+            navmeshmath::segment_hit_by_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a7e0)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            // The exe's `1.0` double the translation's range test compares with.
+            e.mem.set_u64(0x0101_2070, 1.0f64.to_bits());
+            let a = point(e, [0, 0, 0]);
+            let b = case_point(e, case, 0);
+            let c = point(e, [bits(case, 3), bits(case, 4), ONE]);
+            let d = point(e, [0xc120_0000, TEN, ONE]);
+            let out = if case.word(5) == 1 {
+                0
+            } else {
+                e.mem.alloc(0xc)
+            };
+            vec![a, b, c, d, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The two tangent points from `point` to the circle of `radius` around `center`
+/// (`cdecl(center, radius, point, first, second)`); a point inside the circle leaves the outputs
+/// untouched.
+#[test]
+fn nm_circle_tangents() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a8c0,
+            navmeshmath::circle_tangents(Ptr<_>, f32, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a8c0)
+        .inputs(&inputs(&[&P3, &[Input::F32Swept(TWO)], &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let center = case_point(e, case, 0);
+            let from = case_point(e, case, 4);
+            let first = e.mem.alloc(0xc);
+            let second = e.mem.alloc(0xc);
+            vec![center, bits(case, 3), from, first, second]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Whether segment `a`-`b` comes closer than `radius` to `center`
+/// (`cdecl(a, b, center, radius)`).
+#[test]
+fn nm_segment_circle_intersection() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a9e0,
+            navmeshmath::segment_circle_intersection(Ptr<_>, Ptr<_>, Ptr<_>, f32) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a9e0)
+        .inputs(&inputs(&[&P3, &[Input::F32Swept(TWO)]]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let a = point(e, [0, 0, 0]);
+            let b = point(e, [TEN, ONE, 0]);
+            let center = case_point(e, case, 0);
+            vec![a, b, center, bits(case, 3)]
+        })
+        .run()
+        .assert_same();
+    }
 }
