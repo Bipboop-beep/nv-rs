@@ -46,6 +46,7 @@ pub mod layout;
 pub mod location;
 pub mod mark_set;
 pub mod navmesh;
+pub mod navmeshmath;
 pub mod navsearch;
 pub mod pathbuilder;
 pub mod point;
