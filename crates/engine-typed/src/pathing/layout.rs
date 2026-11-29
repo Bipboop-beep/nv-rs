@@ -205,6 +205,21 @@ image! {
         0x68 radius: f32,
     }
 
+    /// `PathingRequestFlee` (Xbox PDB), 0xB4 bytes: a `PathingRequest` (0xB0 bytes) and the flee
+    /// distance.
+    pub struct PathingRequestFlee / PathingRequestFleeImage: 0xB4 {
+        0x00 head: [u32; 44],
+        0xB0 fMinFleeDistance: f32,
+    }
+
+    /// `PathingRequestClosePoint` (Xbox PDB), 0xB8 bytes: a `PathingRequest` (0xB0 bytes) and the
+    /// minimum and maximum distance of the point searched.
+    pub struct PathingRequestClosePoint / PathingRequestClosePointImage: 0xB8 {
+        0x00 head: [u32; 44],
+        0xB0 fMinDistance: f32,
+        0xB4 fMaxDistance: f32,
+    }
+
     /// A path smoother node, as far as its flag byte.
     pub struct SmootherNode / SmootherNodeImage: 0x44 {
         0x00 head: [u32; 16],

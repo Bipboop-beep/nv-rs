@@ -32,8 +32,8 @@ use crate::native::Real;
 use engine_core::ptr::{Field, Ptr};
 use layout::{
     AStarQueue, AStarSearch, Arc, Counter, EdgeLocation, EdgePair, MeshEdge, NavMesh, NavMeshGrid,
-    NavMeshInfo, NavMeshTriangle, PathingLocation, Point2, SearchLocation, SimpleArray, SortNode,
-    Sphere,
+    NavMeshInfo, NavMeshTriangle, PathingLocation, PathingRequestClosePoint, PathingRequestFlee,
+    Point2, SearchLocation, SimpleArray, SortNode, Sphere,
 };
 
 pub mod arrays;
@@ -42,6 +42,7 @@ pub mod location;
 pub mod navmesh;
 pub mod point;
 pub mod pov;
+pub mod requests;
 pub mod search;
 
 /// This family's bit: what each `typed_call!` of it names.
@@ -281,6 +282,51 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0069_2710, arrays::element_ctor_2710(Ptr) -> Ptr),
         entry!(0x0069_2640, arrays::construct_2640(Ptr, u32, u32)),
         entry!(0x0069_26e0, arrays::element_ctor_26e0(Ptr) -> Ptr),
+        // The 0x54-byte cover-location array's clear, construct, destruct, move and grow.
+        entry!(0x006d_bde0, arrays::clear_54(Ptr<SimpleArray>, u8)),
+        entry!(0x006d_be40, arrays::construct_bde0(Ptr, u32, u32)),
+        entry!(0x006d_bee0, arrays::destruct_bde0(Ptr, u32, u32)),
+        entry!(0x006d_bf20, arrays::move_bf20(Ptr, u32, u32, u32)),
+        entry!(0x006d_bfc0, arrays::grow_bfc0(Ptr<SimpleArray>, u32, u32)),
+        // The reference-is-set test and the POV search's constructor.
+        entry!(0x0069_e090, pov::ref_is_set(Ptr) -> bool),
+        entry!(0x0069_e110, pov::pov_search_new(Ptr) -> Ptr),
+        // The unnamed run_006e2210 object and the flee and close-point requests.
+        entry!(0x006e_22d0, requests::destruct_22d0(Ptr)),
+        entry!(0x006e_2280, requests::construct_2280(Ptr, u32, Ptr) -> Ptr),
+        entry!(0x006e_22f0, requests::activate_22f0(Ptr, u32) -> bool),
+        entry!(0x006e_2330, requests::flags_2330(Ptr) -> bool),
+        entry!(0x006e_2350, requests::save_2350(Ptr, u32)),
+        entry!(0x006e_2210, requests::default_new_2210(Ptr) -> Ptr),
+        entry!(0x006e_23b0, requests::load_23b0(Ptr, u32)),
+        entry!(
+            0x006e_3f30,
+            requests::close_point_new(Ptr<PathingRequestClosePoint>) -> Ptr<PathingRequestClosePoint>
+        ),
+        entry!(
+            0x006e_3f70,
+            requests::close_point_delete(Ptr<PathingRequestClosePoint>, u32) -> Ptr<PathingRequestClosePoint>
+        ),
+        entry!(
+            0x006e_3fb0,
+            requests::close_point_copy_new(Ptr<PathingRequestClosePoint>, Ptr<PathingRequestClosePoint>) -> Ptr<PathingRequestClosePoint>
+        ),
+        entry!(
+            0x006e_4030,
+            requests::close_point_copy_to(Ptr<PathingRequestClosePoint>, Ptr<PathingRequestClosePoint>)
+        ),
+        entry!(0x006e_53c0, requests::flee_delete(Ptr, u32) -> Ptr),
+        entry!(
+            0x006e_5390,
+            requests::flee_new(Ptr<PathingRequestFlee>) -> Ptr<PathingRequestFlee>
+        ),
+        entry!(
+            0x006e_5400,
+            requests::flee_copy_new(Ptr<PathingRequestFlee>, Ptr) -> Ptr<PathingRequestFlee>
+        ),
+        entry!(0x006e_5470, requests::flee_copy_to(Ptr<PathingRequestFlee>, Ptr)),
+        entry!(0x006e_54b0, requests::flee_save(Ptr<PathingRequestFlee>, u32)),
+        entry!(0x006e_54e0, requests::flee_load(Ptr<PathingRequestFlee>, u32)),
         // The point-of-view search.
         entry!(0x0069_85f0, pov::copy_pair(Ptr<Point2>, Ptr<Point2>) -> Ptr<Point2>),
         entry!(0x006b_c8b0, pov::queue_pair_new(Ptr) -> Ptr),

@@ -27,8 +27,6 @@ const GROW_5EFA80: u32 = 0x005e_fa80;
 const MEMBER_CTOR: u32 = 0x0063_3c90;
 /// `006c8d00` (`thiscall`; element, flags): the 0x10-byte element's destructor body.
 const ELEMENT_DESTRUCT_6C8D00: u32 = 0x006c_8d00;
-/// `006e22d0` (`thiscall`): the element destructor body of `006d0510`.
-const ELEMENT_DESTRUCT_6E22D0: u32 = 0x006e_22d0;
 /// `006dc440` (`thiscall`, `RET 8`): run with 0, 0 by `006d04e0`.
 const ARRAY_RESET: u32 = 0x006d_c440;
 /// `0069b940` (`thiscall`, `RET 8`): the empty initialisation of `006d0420`.
@@ -170,7 +168,7 @@ pub fn next_slot_0450(e: &mut Engine, this: Ptr<SimpleArray>) -> u32 {
 /// An element's scalar deleting destructor (`thiscall(this, flags) -> this`): the destructor body
 /// `006e22d0`, then `00401030` when bit 0 of `flags` is set.
 pub fn element_delete_0510(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(ELEMENT_DESTRUCT_6E22D0, &args![this]);
+    typed_call!(FAMILY, 0x006e_22d0, super::requests::destruct_22d0(e, this));
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -365,4 +363,90 @@ pub fn element_ctor_26e0(e: &mut Engine, this: Ptr) -> Ptr {
     typed_call!(FAMILY, 0x0069_2710, element_ctor_2710(e, this));
     e.mem.set_u16(this.addr().wrapping_add(0x24), 0xffff);
     this
+}
+
+/// The 0x54-byte element constructor of `006dbe40` (`006d3200`).
+const ELEMENT_CTOR_6D3200: u32 = 0x006d_3200;
+/// The 0x54-byte element destructor of `006dbee0` (`006dc4d0`).
+const ELEMENT_DESTRUCT_6DC4D0: u32 = 0x006d_c4d0;
+
+// Typed from 006dbde0
+/// Destroys the elements of the 0x54-byte array ([`destruct_bde0`]) and sets its size to 0; with
+/// `free_buffer` nonzero it also frees the buffer (`006a8500`) and clears the buffer pointer and
+/// the capacity. An array without a buffer is left alone (`thiscall(this, free_buffer)`).
+pub fn clear_54(e: &mut Engine, this: Ptr<SimpleArray>, free_buffer: u8) {
+    let buffer = e.get(this, SimpleArray::data);
+    if buffer == 0 {
+        return;
+    }
+    let size = e.get(this, SimpleArray::size);
+    typed_call!(
+        FAMILY,
+        0x006d_bee0,
+        destruct_bde0(e, this.cast(), buffer, size)
+    );
+    if free_buffer != 0 {
+        typed_call!(FAMILY, 0x006a_8500, free_data(e, this));
+        e.set(this, SimpleArray::data, 0);
+        e.set(this, SimpleArray::capacity, 0);
+    }
+    e.set(this, SimpleArray::size, 0);
+}
+
+// Typed from 006dbe40
+/// Constructs `count` 0x54-byte elements in place from `elements` on: placement `new` at each slot
+/// and, when it gives an address back, the element constructor `006d3200` (`thiscall`, `RET 8`).
+pub fn construct_bde0(e: &mut Engine, _this: Ptr, elements: u32, count: u32) {
+    for index in 0..count {
+        let slot = index.wrapping_mul(0x54).wrapping_add(elements);
+        let placed = e.call(PLACEMENT_NEW, &args![0x54, slot]).u32();
+        if placed != 0 {
+            e.call(ELEMENT_CTOR_6D3200, &args![placed]);
+        }
+    }
+}
+
+// Typed from 006dbee0
+/// Destroys `count` 0x54-byte elements from `elements` on, each through the element destructor
+/// `006dc4d0` with flags 0 (`thiscall`, `RET 8`).
+pub fn destruct_bde0(e: &mut Engine, _this: Ptr, elements: u32, count: u32) {
+    for index in 0..count {
+        let slot = index.wrapping_mul(0x54).wrapping_add(elements);
+        e.call(ELEMENT_DESTRUCT_6DC4D0, &args![slot, 0u32]);
+    }
+}
+
+// Typed from 006dbf20
+/// Moves `count` 0x54-byte elements from `source` to `destination` in the safe direction
+/// (`thiscall`, `RET 0xc`).
+pub fn move_bf20(e: &mut Engine, _this: Ptr, destination: u32, source: u32, count: u32) {
+    move_elements(e, destination, source, count, 0x54);
+}
+
+// Typed from 006dbfc0
+/// Makes room for `capacity` 0x54-byte elements: without a buffer, the allocate slot with the
+/// capacity (also stored); with a buffer and `kept` equal to the capacity, slot 0xc with the old
+/// buffer and the capacity; else a new buffer from the allocate slot, the `kept` elements moved
+/// (`006dbf20`), `006a8500` on the array and the new buffer kept (`thiscall(this, capacity, kept)`).
+pub fn grow_bfc0(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, kept: u32) {
+    let base = this.addr();
+    if e.get(this, SimpleArray::data) == 0 {
+        let buffer = e.vcall(base, SLOT_ALLOCATE, &args![capacity]).u32();
+        e.set(this, SimpleArray::data, buffer);
+        e.set(this, SimpleArray::capacity, capacity);
+    } else if kept == e.get(this, SimpleArray::capacity) {
+        let old = e.get(this, SimpleArray::data);
+        let buffer = e.vcall(base, 0xc, &args![old, capacity]).u32();
+        e.set(this, SimpleArray::data, buffer);
+    } else {
+        let buffer = e.vcall(base, SLOT_ALLOCATE, &args![capacity]).u32();
+        let old = e.get(this, SimpleArray::data);
+        typed_call!(
+            FAMILY,
+            0x006d_bf20,
+            move_bf20(e, this.cast(), buffer, old, kept)
+        );
+        typed_call!(FAMILY, 0x006a_8500, free_data(e, this));
+        e.set(this, SimpleArray::data, buffer);
+    }
 }
