@@ -45,6 +45,7 @@ pub mod location;
 pub mod mark_set;
 pub mod navmesh;
 pub mod navsearch;
+pub mod pathbuilder;
 pub mod point;
 pub mod pov;
 pub mod requests;
@@ -624,5 +625,19 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006d_cc40, location::copy(Ptr<PathingLocation>, Ptr<PathingLocation>) -> Ptr<PathingLocation>),
         entry!(0x006d_cce0, location::assign(Ptr<PathingLocation>, Ptr<PathingLocation>) -> Ptr<PathingLocation>),
         entry!(0x006d_5320, location::world_location_new(Ptr) -> Ptr),
+        // The PathBuilder of run_006c8d00.
+        entry!(0x006c_8d00, pathbuilder::builder_delete(Ptr<pathbuilder::PathBuilder>, u32) -> Ptr<pathbuilder::PathBuilder>),
+        entry!(0x006c_8d30, pathbuilder::builder_new(Ptr<pathbuilder::PathBuilder>, Ptr, Ptr<pathbuilder::PathingSolution>) -> Ptr<pathbuilder::PathBuilder>),
+        entry!(0x006c_8dd0, pathbuilder::water_filter_new(Ptr) -> Ptr),
+        entry!(0x006c_8df0, pathbuilder::filter_new(Ptr) -> Ptr),
+        entry!(0x006c_8e10, pathbuilder::prepare(Ptr<pathbuilder::PathBuilder>) -> bool),
+        entry!(0x006c_8f50, pathbuilder::build_between_infos(Ptr<pathbuilder::PathBuilder>, u32, u32) -> bool),
+        entry!(0x006c_90d0, pathbuilder::add_virtual_node(Ptr<pathbuilder::PathingSolution>, Ptr) -> u32),
+        entry!(0x006c_9170, pathbuilder::update_from_node(Ptr<pathbuilder::PathBuilder>, u32, Ptr) -> i32),
+        entry!(0x006c_9350, pathbuilder::remove_last_current_node(Ptr<pathbuilder::PathingSolution>)),
+        entry!(0x006c_9380, pathbuilder::remove_current_node_at(Ptr<pathbuilder::PathingSolution>, u32)),
+        entry!(0x006c_93a0, pathbuilder::clear_loaded_range(Ptr<pathbuilder::PathingSolution>)),
+        entry!(0x006c_93d0, pathbuilder::reset_loaded_range(Ptr<pathbuilder::PathBuilder>) -> u32),
+        entry!(0x006c_93f0, pathbuilder::reset_nodes(Ptr<pathbuilder::PathBuilder>, u32) -> i32),
     ]
 }
