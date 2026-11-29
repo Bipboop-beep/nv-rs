@@ -4,7 +4,7 @@
 //! current-node array helpers.
 
 use super::layout::{PathingLocation, SimpleArray, SimpleArrayImage};
-use super::{location, search, FAMILY};
+use super::{location, obstacle, search, FAMILY};
 use crate::image;
 use engine_core::ptr::{Inline, Ptr};
 use engine_core::typed::leaf;
@@ -48,17 +48,13 @@ const WATER_FILTER_VTABLE: u32 = 0x0106_c92c;
 const FILTER_VTABLE: u32 = 0x0106_c934;
 
 /// Callees.
-const BUILDER_DESTRUCTOR: u32 = 0x006c_7e00;
 const OPERATOR_DELETE: u32 = 0x0040_1030;
 const INFOS_CONSTRUCT: u32 = 0x005e_0510;
 const MEMORY_MANAGER: u32 = 0x0040_1020;
 const GET_THREAD_SCRAP_HEAP: u32 = 0x00aa_42e0;
 const REQUEST_ORIGIN: u32 = 0x0048_d150;
-const CLEAR_TRIANGLE_DATA: u32 = 0x006d_dbe0;
 const VIRTUAL_NODE_COUNT: u32 = 0x005a_4320;
 const SOLUTION_NODE_COUNT: u32 = 0x008b_6800;
-const RESOLVE_INFO: u32 = 0x006d_d6f0;
-const BEST_INFO: u32 = 0x006d_d540;
 const BUILDER_STEP: u32 = 0x006c_a0e0;
 const BUILD_INFO_PATH: u32 = 0x006c_94c0;
 const BUILD_TELEPORT_PATH: u32 = 0x006c_9b20;
@@ -70,7 +66,6 @@ const PLACEMENT_NEW: u32 = 0x006e_6da0;
 const VIRTUAL_NODE_CONSTRUCT: u32 = 0x006f_4d00;
 const BUILDER_FIND_RANGE: u32 = 0x006c_9fc0;
 const NODE_LOCATION: u32 = 0x0071_7e50;
-const LOCATION_CONSTRUCT: u32 = 0x006d_d0d0;
 const VIRTUAL_NODE_SET_LOCATION: u32 = 0x006f_5060;
 const BUILDER_CHECK: u32 = 0x006c_a850;
 const LOCATION_DESTROY: u32 = 0x004f_f7e0;
@@ -98,18 +93,22 @@ fn destination(e: &mut Engine, this: Ptr<PathBuilder>) -> Ptr<PathingLocation> {
 /// Both ends have a best navmesh info.
 fn both_have_nav_mesh_info(e: &mut Engine, this: Ptr<PathBuilder>) -> bool {
     let from = origin(e, this);
-    if e.call(BEST_INFO, &args![from]).u32() == 0 {
+    if typed_call!(FAMILY, 0x006d_d540, location::best_info(e, from)) == 0 {
         return false;
     }
     let to = destination(e, this);
-    e.call(BEST_INFO, &args![to]).u32() != 0
+    typed_call!(FAMILY, 0x006d_d540, location::best_info(e, to)) != 0
 }
 
 // Typed from 006c8d00
 /// A scalar deleting destructor: runs `006c7e00` on `this` and frees it with `operator delete`
 /// when bit 0 of `flags` is set. Returns `this` (`thiscall(this, flags) -> this`).
 pub fn builder_delete(e: &mut Engine, this: Ptr<PathBuilder>, flags: u32) -> Ptr<PathBuilder> {
-    e.call(BUILDER_DESTRUCTOR, &args![this]);
+    typed_call!(
+        FAMILY,
+        0x006c_7e00,
+        obstacle::operation_dtor(e, this.cast())
+    );
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -179,23 +178,31 @@ pub fn filter_new(e: &mut Engine, this: Ptr) -> Ptr {
 /// `006ca0e0(this, 0, 0)` (`thiscall(this) -> bool`).
 pub fn prepare(e: &mut Engine, this: Ptr<PathBuilder>) -> bool {
     let from = origin(e, this);
-    e.call(CLEAR_TRIANGLE_DATA, &args![from]);
+    typed_call!(FAMILY, 0x006d_dbe0, location::clear_triangle(e, from));
     let to = destination(e, this);
-    e.call(CLEAR_TRIANGLE_DATA, &args![to]);
+    typed_call!(FAMILY, 0x006d_dbe0, location::clear_triangle(e, to));
     let filter = this.at(PathBuilder::water_filter);
     let solution = e.get(this, PathBuilder::solution);
     if e.call(VIRTUAL_NODE_COUNT, &args![solution]).u32() == 0 {
         let mut from_info = 0u32;
         let mut to_info = 0u32;
         let from = origin(e, this);
-        if e.call(RESOLVE_INFO, &args![from, filter]).bool() {
+        if typed_call!(
+            FAMILY,
+            0x006d_d6f0,
+            location::resolve_info(e, from, filter.addr())
+        ) {
             let from = origin(e, this);
-            from_info = e.call(BEST_INFO, &args![from]).u32();
+            from_info = typed_call!(FAMILY, 0x006d_d540, location::best_info(e, from));
         }
         let to = destination(e, this);
-        if e.call(RESOLVE_INFO, &args![to, filter]).bool() {
+        if typed_call!(
+            FAMILY,
+            0x006d_d6f0,
+            location::resolve_info(e, to, filter.addr())
+        ) {
             let to = destination(e, this);
-            to_info = e.call(BEST_INFO, &args![to]).u32();
+            to_info = typed_call!(FAMILY, 0x006d_d540, location::best_info(e, to));
         }
         if !typed_call!(
             FAMILY,
@@ -209,9 +216,17 @@ pub fn prepare(e: &mut Engine, this: Ptr<PathBuilder>) -> bool {
         }
     } else {
         let from = origin(e, this);
-        e.call(RESOLVE_INFO, &args![from, filter]);
+        typed_call!(
+            FAMILY,
+            0x006d_d6f0,
+            location::resolve_info(e, from, filter.addr())
+        );
         let to = destination(e, this);
-        e.call(RESOLVE_INFO, &args![to, filter]);
+        typed_call!(
+            FAMILY,
+            0x006d_d6f0,
+            location::resolve_info(e, to, filter.addr())
+        );
     }
     e.call(BUILDER_STEP, &args![this, 0u32, 0u32]).bool()
 }
@@ -354,7 +369,16 @@ pub fn update_from_node(e: &mut Engine, this: Ptr<PathBuilder>, index: u32, poin
                 search::solution_node(e, solution.cast(), index)
             );
             let info = e.call(NODE_LOCATION, &args![node]).u32();
-            e.call(LOCATION_CONSTRUCT, &args![location, point, info]);
+            typed_call!(
+                FAMILY,
+                0x006d_d0d0,
+                location::new_from_location(
+                    e,
+                    location.cast(),
+                    point.addr(),
+                    Ptr::<PathingLocation>::new(info)
+                )
+            );
             let node = typed_call!(
                 FAMILY,
                 0x006e_78b0,
@@ -453,7 +477,11 @@ pub fn reset_nodes(e: &mut Engine, this: Ptr<PathBuilder>, index: u32) -> i32 {
                 search::solution_node(e, solution.cast(), i)
             );
             let location = e.call(NODE_LOCATION, &args![node]).u32();
-            e.call(CLEAR_TRIANGLE_DATA, &args![location]);
+            typed_call!(
+                FAMILY,
+                0x006d_dbe0,
+                location::clear_triangle(e, Ptr::<PathingLocation>::new(location))
+            );
             i = i.wrapping_add(1);
         }
         let mut j = e.mem.u32(first) as i32;

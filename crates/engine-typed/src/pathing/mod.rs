@@ -1116,5 +1116,77 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006b_bad0, circle::random_in_triangle(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
         entry!(0x006b_b8b0, circle::circle_test(Ptr<Sphere>, Ptr, Ptr<Sphere>) -> bool),
 
+        // ---- batch 23: pathing location and obstacle task ----
+        // The pathing locations: the constructors from a reference, a cell, a world space, a world
+        // location, a position plus a location, and a position plus an info and triangle; the
+        // setters; the queries; the resolvers; the debug text, validity, comparison, save and load;
+        // and the scrap-array constructor.
+        entry!(
+            0x006d_cd70,
+            location::new_from_reference(Ptr<PathingLocation>, Ptr) -> Ptr<PathingLocation>
+        ),
+        entry!(
+            0x006d_ce10,
+            location::new_at_reference(Ptr<PathingLocation>, u32, Ptr) -> Ptr<PathingLocation>
+        ),
+        entry!(
+            0x006d_ce60,
+            location::new_at_cell(Ptr<PathingLocation>, u32, u32) -> Ptr<PathingLocation>
+        ),
+        entry!(
+            0x006d_cea0,
+            location::new_at_world_space(Ptr<PathingLocation>, u32, u32) -> Ptr<PathingLocation>
+        ),
+        entry!(0x006d_cfe0, location::set_chosen_by_position(Ptr<PathingLocation>, u32)),
+        entry!(
+            0x006d_d010,
+            location::new_in_triangle(Ptr<PathingLocation>, u32, u32, u16) -> Ptr<PathingLocation>
+        ),
+        entry!(
+            0x006d_d0d0,
+            location::new_from_location(Ptr<PathingLocation>, u32, Ptr<PathingLocation>) -> Ptr<PathingLocation>
+        ),
+        entry!(
+            0x006d_d220,
+            location::new_from_world_location(Ptr<PathingLocation>, u32) -> Ptr<PathingLocation>
+        ),
+        entry!(0x006d_d280, location::setup_data(Ptr<PathingLocation>, u32, u32, u32)),
+        entry!(0x006d_d3e0, location::set_info(Ptr<PathingLocation>, u32)),
+        entry!(0x006d_d460, location::set_location(Ptr<PathingLocation>, u32)),
+        entry!(0x006d_d4d0, location::set_triangle(Ptr<PathingLocation>, u16)),
+        entry!(0x006d_d540, location::best_info(Ptr<PathingLocation>) -> u32),
+        entry!(0x006d_d5a0, location::chosen_by_position(Ptr<PathingLocation>) -> u32),
+        entry!(0x006d_d5c0, location::nav_mesh_infos(Ptr<PathingLocation>, u32) -> bool),
+        entry!(0x006d_d6f0, location::resolve_info(Ptr<PathingLocation>, u32) -> bool),
+        entry!(0x006d_dbe0, location::clear_triangle(Ptr<PathingLocation>)),
+        entry!(0x006d_dc00, location::resolve_closest(Ptr<PathingLocation>) -> bool),
+        entry!(0x006d_e250, location::resolve_by_position(Ptr<PathingLocation>) -> bool),
+        entry!(0x006d_e490, location::neighbours_reach_all(Ptr<PathingLocation>) -> bool),
+        entry!(0x006d_e790, location::print_debug_text(Ptr<PathingLocation>, u32, u32)),
+        entry!(0x006d_ed70, location::is_valid_location(Ptr<PathingLocation>, f32) -> bool),
+        entry!(
+            0x006d_eeb0,
+            location::within(Ptr<PathingLocation>, Ptr<PathingLocation>, f32) -> bool
+        ),
+        entry!(0x006d_ef40, location::save_game(Ptr<PathingLocation>, u32)),
+        entry!(0x006d_f010, location::load_game(Ptr<PathingLocation>, u32)),
+        entry!(0x006d_f180, location::scrap_array_new(Ptr) -> Ptr),
+        // The navmesh obstacle task: `ObstacleTaskData::AddOperation`, the operation record's
+        // constructor, destructor and copy assignment, the sort comparison and sort, `Process`,
+        // the finishing step, and the operations array's grow, remove, sort, clear and constructor.
+        entry!(0x006c_7a30, obstacle::add_operation(Ptr, u32, u32) -> bool),
+        entry!(0x006c_7d70, obstacle::operation_new(Ptr, u32, u32, u32) -> Ptr),
+        entry!(0x006c_7e00, obstacle::operation_dtor(Ptr)),
+        entry!(0x006c_7e60, obstacle::compare_operations(u32, u32) -> i32),
+        entry!(0x006c_8150, obstacle::sort_operations(Ptr)),
+        entry!(0x006c_8170, obstacle::process(Ptr)),
+        entry!(0x006c_85e0, obstacle::finish(Ptr) -> bool),
+        entry!(0x006c_8810, obstacle::array_push_operation(Ptr, Ptr) -> u32),
+        entry!(0x006c_8860, obstacle::array_remove(Ptr, u32, bool)),
+        entry!(0x006c_8980, obstacle::array_sort(Ptr, u32)),
+        entry!(0x006c_89e0, obstacle::operation_assign(Ptr, Ptr) -> Ptr),
+        entry!(0x006c_8a30, obstacle::array_clear(Ptr, bool)),
+        entry!(0x006c_8c70, obstacle::array_init(Ptr, u32, u32)),
+
     ]
 }

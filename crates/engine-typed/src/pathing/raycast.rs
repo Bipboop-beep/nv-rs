@@ -117,12 +117,10 @@ const WATER_HEIGHT: u32 = 0x0054_71e0;
 const CELL_HAVOK_WORLD: u32 = 0x0045_43c0;
 const NODES_ADD: u32 = 0x006c_f1b0;
 const NODES_LAST: u32 = 0x006c_edd0;
-const RESOLVE_NAV_MESH_INFO: u32 = 0x006d_d6f0;
 const IS_EMPTY: u32 = 0x0076_b610;
 const FIRST_EDGE: u32 = 0x006c_edf0;
 const EDGE_AT: u32 = 0x006c_ee10;
 const EDGE_COPY: u32 = 0x006c_b900;
-const LOCATION_FROM_POINT: u32 = 0x006d_d010;
 const RAY_CAST_STEP: u32 = 0x006e_6f90;
 const FILTER_MARK_26: u32 = 0x004a_39f0;
 const FILTER_MARK_3: u32 = 0x0059_ce80;
@@ -467,9 +465,16 @@ fn add_edge_nodes(
     );
     let triangle = e.mem.u16(l(0x4c));
     let info = e.mem.u32(l(0x50));
-    e.call(
-        LOCATION_FROM_POINT,
-        &args![l(0x90), l(0x68), info, u32::from(triangle)],
+    typed_call!(
+        FAMILY,
+        0x006d_d010,
+        location::new_in_triangle(
+            e,
+            Ptr::<PathingLocation>::new(l(0x90)),
+            l(0x68),
+            info,
+            triangle
+        )
     );
     let nodes = path.at(RayCastPath::nodes);
     e.call(
@@ -478,7 +483,11 @@ fn add_edge_nodes(
     );
     e.call(NODES_ADD, &args![nodes, l(0x90)]);
     let last = e.call(NODES_LAST, &args![nodes]).u32();
-    e.call(RESOLVE_NAV_MESH_INFO, &args![last, 0u32]);
+    typed_call!(
+        FAMILY,
+        0x006d_d6f0,
+        location::resolve_info(e, Ptr::<PathingLocation>::new(last), 0)
+    );
     e.set(path, RayCastPath::result, RCP_SUCCESS);
     e.call(LOCATION_DESTROY, &args![l(0x90)]);
     typed_call!(
