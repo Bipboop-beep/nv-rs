@@ -16,9 +16,10 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
+use engine_typed::pathing::layout::SimpleArray;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, raycast,
+    requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -479,6 +480,18 @@ const HOLDER: [LocalAt; 6] = [
     (0x0042_fda0, 0, 4),
 ];
 
+/// The ray-cast `BuildPath`'s locals beside the holders': the triangle-center ones.
+const RC_LOCALS: [LocalAt; 8] = [
+    (0x0042_fdc0, 1, 4),
+    (0x0042_fd70, 0, 4),
+    (0x0046_4ff0, 0, 4),
+    (0x0042_f4c0, 1, 4),
+    (0x0042_fa40, 0, 4),
+    (0x0042_fda0, 0, 4),
+    (0x0063_c8a0, 0, 0xc),
+    (0x0043_9180, 0, 0xc),
+];
+
 /// Stack locals the typed version places in other frames than the translation, by function under
 /// test: `(callee, word, size)`.
 /// `(callee, word, size)` of a `local_at`.
@@ -604,6 +617,7 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
     (0x0069_8620, &[(0x0069_85f0, 1, 8)]),
     (0x006a_0e90, &[(0x0069_85f0, 1, 8)]),
     (0x0069_8060, &[(0x006b_9e90, 0, 8), (0x006b_9e90, 1, 8)]),
+    (0x006e_6320, &RC_LOCALS),
 ];
 
 /// The callees the translations a test reaches call plainly (a Rust call, not logged), by the
@@ -614,6 +628,9 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0045_7990, &[0x0040_19d0]),
     (0x0045_79e0, &[0x0040_19d0]),
     (0x0055_8220, &[0x0055_82d0, 0x0055_82f0]),
+    // The ray-cast `BuildPath` reaches `NavMesh::GetCenter`, whose translation calls the
+    // triangle getter and vertex reader plainly.
+    (0x006e_6320, &[0x0055_82d0, 0x0055_82f0]),
     (0x0058_9850, &[0x0040_19d0]),
     (0x0068_f040, &[0x0068_efd0, 0x0068_f0a0]),
     (0x0068_f0c0, &[0x0068_f0a0]),
@@ -8457,4 +8474,622 @@ fn ms_mark() {
         })
         .run()
         .assert_same();
+}
+
+// ---- The ray-cast search (PathingSearchRayCast, pathingsearchraycast) ----
+
+/// Stand-ins for the ray-cast unit's callees outside the named families, mirroring their bodies,
+/// the `typed_call!`ed helpers of other families, and the exe constants the unit reads.
+fn rc_ins(e: &mut Engine) {
+    stand_ins(e);
+    for addr in [
+        0x004f_f7e0, // the location destructor
+        0x0040_1030, // operator delete
+        0x006d_d6f0, // the location's navmesh-info resolve
+        0x004a_39f0, // the filter's mark with 0x26
+        0x0059_ce80, // the filter's mark with 3
+        0x0055_3380, // the aligned free
+        0x004a_3f70, // the pick data's filter
+        0x0050_0a20, // the pick data's cache
+        0x0059_ceb0, // the pick data's collector
+        0x0062_a2b0, // the pick result's reset
+        0x0062_a290, // the collector's reset
+        0x004a_3da0, // the cast's from
+        0x004a_3eb0, // the cast's to
+        0x0043_7c10, // the AABB constructor
+        0x0055_33c0, // the world's lock
+        0x005e_0b60, // the cache's free
+        0x0072_ba80, // the edges' destroy
+    ] {
+        e.register(addr, |_, _| Ret::default());
+    }
+    // The exe's constants the unit reads.
+    e.mem.set_u32(0x0101_e340, 0x4200_0000); // 32.0
+    e.mem.set_u32(0x0101_6248, HALF); // 0.5
+    e.mem.set_u64(0x0101_1588, 0.5f64.to_bits());
+    e.mem.set_u32(0x0101_e2bc, 0x3dcc_cccd); // 0.1
+    e.map(0x4000, 0x1000);
+    // The thread heap behind the cache's allocation.
+    e.register(0x00c8_5750, |_, _| ret(0x4000));
+    e.register(0x005e_0ad0, |_, a| ret(0x9000u32.wrapping_add(a[1])));
+    e.register(0x00ec_7230, memmove);
+    // The Havok world's vtable slots: +0x60 the cache size, +0x68 the cache build, +0xC8 the cast.
+    e.register(VT_FN + 0x60, |_, _| ret(0x40));
+    e.register(VT_FN + 0x68, |_, _| Ret::default());
+    e.register(VT_FN + 0xc8, |e, a| ret(u32::from(e.mem.u8(a[0] + 8))));
+    // The unit's callees by address.
+    e.register(0x0040_3e20, |_, a| ret(a[0] + 4));
+    e.register_double(0x005c_3420, |e, a| {
+        for k in 0..3u32 {
+            let w = e.mem.u32(a[0] + 4 + 4 * k);
+            e.mem.set_u32(a[1] + 4 * k, w);
+        }
+        ret(a[1])
+    });
+    e.register_double(0x0045_7910, |e, a| {
+        let p = [e.mem.f32(a[0]), e.mem.f32(a[0] + 4), e.mem.f32(a[0] + 8)];
+        let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        for (k, v) in p.iter().enumerate() {
+            e.mem.set_f32(a[0] + 4 * k as u32, v / length);
+        }
+        ret_f(f64::from(length))
+    });
+    e.register(0x0048_d150, |_, a| ret(a[0] + 0xc));
+    e.register_double(0x0054_71e0, |e, a| ret_f(f64::from(e.mem.f32(a[0] + 4))));
+    e.register(0x0045_43c0, |e, a| ret(e.mem.u32(a[0])));
+    e.register_double(0x006c_f1b0, |e, a| {
+        let buffer = e.mem.u32(a[0] + 4);
+        let size = e.mem.u32(a[0] + 8);
+        let bytes = e.mem.bytes(a[1], 0x28);
+        e.mem.write(buffer + 0x28 * size, &bytes);
+        e.mem.set_u32(a[0] + 8, size + 1);
+        ret(a[0])
+    });
+    e.register_double(0x006c_edd0, |e, a| {
+        let buffer = e.mem.u32(a[0] + 4);
+        let size = e.mem.u32(a[0] + 8);
+        ret(buffer + 0x28 * (size - 1))
+    });
+    e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
+    e.register(0x006c_edf0, |e, a| ret(e.mem.u32(a[0] + 4)));
+    e.register(0x006c_ee10, |e, a| ret(e.mem.u32(a[0] + 4) + a[1] * 0x18));
+    e.register_double(0x006c_b900, |e, a| {
+        let bytes = e.mem.bytes(a[1], 0x18);
+        e.mem.write(a[0], &bytes);
+        ret(a[0])
+    });
+    e.register_double(0x006d_d010, |e, a| {
+        for k in 0..3u32 {
+            let w = e.mem.u32(a[1] + 4 * k);
+            e.mem.set_u32(a[0] + 4 + 4 * k, w);
+        }
+        e.mem.set_u32(a[0] + 0x10, a[2]);
+        e.mem.set_u16(a[0] + 0x24, a[3] as u16);
+        ret(a[0])
+    });
+    e.register_double(0x0055_3320, |e, a| ret(e.mem.alloc(a[1])));
+    e.register(0x006e_6da0, |_, a| ret(a[1]));
+    e.register(0x004a_3c20, |_, a| ret(a[0]));
+    let collector_vt = e.mem.alloc(0x10);
+    e.mem.set_u32(collector_vt + 4, VT_FN + 8);
+    e.register_double(0x0062_a220, move |e, a| {
+        e.mem.set_u32(a[0], collector_vt);
+        ret(a[0])
+    });
+    e.register(0x0054_1c80, |_, a| ret(a[0]));
+    e.register(0x0062_86d0, |e, a| ret(e.mem.u32(a[0] + 0x58)));
+    e.register(0x0086_9600, |e, a| ret(e.mem.u32(a[0] + 0xc) >> 1));
+    // The `typed_call!`ed helpers of the families the tests do not name, by address.
+    e.register_double(0x0040_4010, |_, a| {
+        let (x, y) = (f32::from_bits(a[0]), f32::from_bits(a[1]));
+        ret((if y < x { x } else { y }).to_bits())
+    });
+    e.register_double(0x0040_ebd0, |_, a| {
+        let (x, y) = (f32::from_bits(a[0]), f32::from_bits(a[1]));
+        ret((if y > x { x } else { y }).to_bits())
+    });
+    e.register_double(0x0045_bb20, |e, a| {
+        let s = f32::from_bits(a[2]);
+        for k in 0..3u32 {
+            let v = e.mem.f32(a[0] + 4 * k) * s;
+            e.mem.set_f32(a[1] + 4 * k, v);
+        }
+        ret(a[1])
+    });
+    e.register_double(0x004a_3e00, |e, a| {
+        for k in 0..3u32 {
+            let w = e.mem.u32(a[1] + 4 * k);
+            e.mem.set_u32(a[0] + 4 * k, w);
+        }
+        e.mem.set_u32(a[0] + 0xc, 0);
+        ret(a[0])
+    });
+    e.register_double(0x008c_71b0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        ret(a[0])
+    });
+    e.register_double(0x0084_54f0, |e, a| {
+        let buffer = e.mem.u32(a[0] + 4);
+        if buffer != 0 {
+            let count = e.mem.u32(a[0] + 8);
+            e.call(0x0072_ba80, &[a[0], buffer, count]);
+            if a[1] != 0 {
+                e.vcall(a[0], 8, &[buffer]);
+                e.mem.set_u32(a[0] + 4, 0);
+                e.mem.set_u32(a[0] + 0xc, 0);
+            }
+            e.mem.set_u32(a[0] + 8, 0);
+        }
+        Ret::default()
+    });
+    e.register_double(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        ret(a[0])
+    });
+    e.register_double(0x0042_fa40, |_, _| Ret::default());
+    e.register_double(0x00ec_62c0, |_, a| {
+        let v = f64::from_bits(u64::from(a[0]) | u64::from(a[1]) << 32);
+        Ret {
+            eax: engine_core::x87::fistp_chop(v) as u32,
+            ..Ret::default()
+        }
+    });
+}
+
+/// A cell whose Havok world reports `hit` on a cast (the virtual +0xC8) and whose water is `water`.
+fn rc_cell(e: &mut Engine, water: f32, hit: bool) -> u32 {
+    let wvt = e.mem.alloc(0xd0);
+    for slot in (0..0xd0u32).step_by(4) {
+        e.mem.set_u32(wvt + slot, VT_FN + slot);
+    }
+    let world = e.mem.alloc(0x60);
+    e.mem.set_u32(world, wvt);
+    e.mem.set_u32(world + 0x58, world);
+    e.mem.set_u8(world + 8, hit as u8);
+    let cell = e.mem.alloc(8);
+    e.mem.set_u32(cell, world);
+    e.mem.set_f32(cell + 4, water);
+    cell
+}
+
+/// The constructor: the vtable, the two locations and bounds constructed, the Havok pointers and
+/// the count cleared (the cache left), `max_drop` from the `Setting` and `max_step` 32.0.
+#[test]
+fn rc_construct() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006e_61a0,
+            raycast::construct(
+                Ptr<raycast::PathingSearchRayCast>,
+            ) -> Ptr<raycast::PathingSearchRayCast>
+        ))
+        .common()
+        .by(base)
+        .plain(0x006e_61a0)
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            rc_ins(e);
+            e.map(0x011c_f000, 0x1000);
+            e.mem.set_u32(0x011c_ff98, case.word(0));
+            let this = e.mem.alloc(0x94);
+            for off in [0x78u32, 0x7c, 0x80, 0x84, 0x88, 0x8c, 0x90] {
+                e.mem.set_u32(this + off, 0x99);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The scalar deleting destructor: the destructor, then `operator delete` with bit 0 of `flags`.
+#[test]
+fn rc_scalar_delete() {
+    Diff::new(entry!(
+        0x006e_6280,
+        raycast::scalar_delete(
+            Ptr<raycast::PathingSearchRayCast>,
+            u32,
+        ) -> Ptr<raycast::PathingSearchRayCast>
+    ))
+    .common()
+    .plain(0x006e_6280)
+    .inputs(&[Input::Word, Input::Flag])
+    .setup(|e, case| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        e.mem.set_u32(this + 4, 0x77);
+        e.mem.set_u32(this + 0x2c, 0x88);
+        vec![this, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The destructor: the vtable, the goal then the start location destroyed.
+#[test]
+fn rc_destruct() {
+    Diff::new(entry!(
+        0x006e_62b0,
+        raycast::destruct(Ptr<raycast::PathingSearchRayCast>)
+    ))
+    .common()
+    .plain(0x006e_62b0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        e.mem.set_u32(this + 4, 0x77);
+        e.mem.set_u32(this + 0x2c, 0x88);
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `BuildPath`: the type and the actor radius taken, the goal copied and the bounds set from the
+/// edges for `RCRT_START`/`RCRT_GOAL`; the casts between the goal and the first edge, the hit
+/// adding the goal and a point near the edge as the nodes, the miss removing the edge; the no-mesh
+/// case with its bounds square and the under-water single cast or the stepped casts.
+#[test]
+fn rc_build_path() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006e_6320,
+            raycast::build_path(
+                Ptr<raycast::PathingSearchRayCast>,
+                Ptr<raycast::RayCastPathRequest>,
+                Ptr<raycast::RayCastPath>,
+            ) -> u32
+        ))
+        .common()
+        .by(base)
+        // The min/max, scale, Havok vector, filter store, array clear, holder, ftol: by address.
+        .goes_by_address(&[
+            0x0040_4010,
+            0x0040_ebd0,
+            0x0045_bb20,
+            0x004a_3e00,
+            0x008c_71b0,
+            0x0084_54f0,
+            0x0042_fb00,
+            0x0042_fa40,
+            0x00ec_62c0,
+        ])
+        .plain(0x006e_6320)
+        .inputs(&[
+            Input::Of(&[0, 1, 2, 3]),                               // the request's type
+            Input::Of(&[0, 1]),                                     // a cast hits
+            Input::Of(&[0, 0xc248_0000, 0x4248_0000]),              // the water height
+            Input::Of(&[0, 0x4200_0000, 0x4280_0000, 0x7fc0_0000]), // the hit point's z offset
+            Input::Of(&[0, 1, 2]),                                  // the edge count
+            Input::Of(&[0x4120_0000, 0x4248_0000]),                 // the request's radius
+            Input::Of(&[0, 1]),                                     // the origin has a cell
+            Input::Of(&[0, 1]), // the edge's info resolves a mesh
+        ])
+        .max_cases(128)
+        .setup(|e, case| {
+            let w = world(e);
+            rc_ins(e);
+            let cell = if case.word(6) == 1 {
+                rc_cell(e, f32::from_bits(case.word(2)), case.word(1) == 1)
+            } else {
+                0
+            };
+            let initial = e.mem.alloc(0xb0);
+            e.mem.set_f32(initial + 0x68, f32::from_bits(case.word(5)));
+            e.mem.set_u32(initial + 0xc + 0x18, cell);
+            let request = e.mem.alloc(0x68);
+            e.mem.set_u32(request, case.word(0));
+            e.mem.set_u32(request + 4, initial);
+            point_at(e, request + 0x08 + 4, [0, 0, 0x4120_0000]);
+            e.mem.set_u32(request + 0x08 + 0x18, cell);
+            point_at(
+                e,
+                request + 0x30 + 4,
+                [0x41f0_0000, 0x4220_0000, 0x4140_0000],
+            );
+            e.mem.set_u32(request + 0x30 + 0x18, cell);
+            let n = case.word(4);
+            // The edge's info always resolves, or not when its navmesh is null.
+            e.mem
+                .set_u32(w.info + 0x54, if case.word(7) == 1 { w.mesh } else { 0 });
+            let ebuf = e.mem.alloc(0x30);
+            for i in 0..n {
+                let edge = ebuf + 0x18 * i;
+                e.mem.set_u32(edge, w.info);
+                e.mem.set_u16(edge + 4, 1);
+                point_at(e, edge + 0xc, [0x42c8_0000 + 0x4248_0000 * i, 0, 0]);
+            }
+            let vt = vtable(e);
+            e.mem.set_u32(request + 0x58, vt);
+            e.mem.set_u32(request + 0x58 + 4, ebuf);
+            e.mem.set_u32(request + 0x58 + 8, n);
+            e.mem.set_u32(request + 0x58 + 0xc, 2);
+            let hit = case.word(1) == 1;
+            let dz = f32::from_bits(case.word(3));
+            e.register_double(0x006e_6f90, move |e, a| {
+                let bytes = e.mem.bytes(a[2], 0xc);
+                e.mem.write(a[3], &bytes);
+                e.mem.set_f32(a[3] + 8, e.mem.f32(a[3] + 8) + dz);
+                ret(u32::from(hit))
+            });
+            let this = e.mem.alloc(0x94);
+            let path = e.mem.alloc(0x18);
+            e.mem.set_u32(path + 4, 0x55);
+            let nodes = e.mem.alloc(0xa0);
+            e.mem.set_u32(path + 8 + 4, nodes);
+            e.mem.set_u32(path + 8 + 8, 0);
+            vec![this, request, path]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The cache built over the bounds' AABB on the request's origin cell's Havok world.
+#[test]
+fn rc_build_cache() {
+    Diff::new(entry!(
+        0x006e_6ae0,
+        raycast::build_cache(Ptr<raycast::PathingSearchRayCast>)
+    ))
+    .common()
+    .goes_by_address(&[0x004a_3e00])
+    .plain(0x006e_6ae0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        let initial = e.mem.alloc(0xb0);
+        let cell = rc_cell(e, 0.0, false);
+        e.mem.set_u32(initial + 0xc + 0x18, cell);
+        e.mem.set_u32(this + 0x54, initial);
+        point_at(e, this + 0x5c, [ONE, TWO, HALF]);
+        point_at(e, this + 0x68, [TEN, TEN, TEN]);
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The cache freed and cleared.
+#[test]
+fn rc_free_cache() {
+    Diff::new(entry!(
+        0x006e_6bd0,
+        raycast::free_cache(Ptr<raycast::PathingSearchRayCast>)
+    ))
+    .common()
+    .plain(0x006e_6bd0)
+    .inputs(&[Input::Word, Input::Of(&[0, 0xcac0])])
+    .setup(|e, case| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        e.mem.set_u32(this + 0x78, case.word(1));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `InitRayCasts`: false without a cell or without its Havok world; else the filter, the cache,
+/// the pick data and the collector built, true.
+#[test]
+fn rc_init_ray_casts() {
+    Diff::new(entry!(
+        0x006e_6c00,
+        raycast::init_ray_casts(Ptr<raycast::PathingSearchRayCast>) -> bool
+    ))
+    .common()
+    .goes_by_address(&[0x008c_71b0, 0x004a_3e00])
+    .plain(0x006e_6c00)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2]), // the origin's cell: none, without a world, with one
+        Input::Of(&[0, 1]),    // the placement returns 0
+    ])
+    .setup(|e, case| {
+        rc_ins(e);
+        let cell = match case.word(1) {
+            0 => 0,
+            1 => e.mem.alloc(8),
+            _ => rc_cell(e, 0.0, false),
+        };
+        if case.word(2) == 1 {
+            e.register_double(0x006e_6da0, |_, _| ret(0));
+        }
+        let this = e.mem.alloc(0x94);
+        let initial = e.mem.alloc(0xb0);
+        e.mem.set_u32(initial + 0xc + 0x18, cell);
+        e.mem.set_u32(this + 0x54, initial);
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The ray cast data released: the cache, the collector (virtual +4 then the aligned free) and
+/// the pick data.
+#[test]
+fn rc_release() {
+    Diff::new(entry!(
+        0x006e_6db0,
+        raycast::release_ray_casts(Ptr<raycast::PathingSearchRayCast>)
+    ))
+    .common()
+    .plain(0x006e_6db0)
+    .inputs(&[Input::Word, Input::Flag])
+    .setup(|e, case| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        e.mem.set_u32(this + 0x78, 0xcac0);
+        if case.word(1) == 1 {
+            let cvt = e.mem.alloc(0x10);
+            e.mem.set_u32(cvt + 4, VT_FN + 8);
+            let collector = e.mem.alloc(0x70);
+            e.mem.set_u32(collector, cvt);
+            e.mem.set_u32(this + 0x84, collector);
+            e.mem.set_u32(this + 0x80, 0x5150);
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The stepped cast: the direction unitized, the step count its length over the actor radius
+/// truncated at the thread's precision, each step cast, the last to the end, succeeding when the
+/// hit point is less than 64.0 above or below the end.
+#[test]
+fn rc_stepped_cast() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006e_6e40,
+            raycast::stepped_cast(Ptr<raycast::PathingSearchRayCast>, Ptr, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .goes_by_address(&[0x0045_bb20, 0x00ec_62c0])
+        .plain(0x006e_6e40)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0, 1]), // a fixed quotient near the rounding boundary
+            // The hit point's z offset: 65 puts the height difference exactly at the limit 64.
+            Input::Of(&[0, 0x4200_0000, 0x4280_0000, 0x4281_0000, 0x7fc0_0000]),
+            Input::Of(&[0, 1]), // a cast hits (a nonzero offset or the fixed quotient does too)
+            Input::Of(&[0x4200_0000, 0x4248_0000, 0x42c8_0000]), // the actor radius
+        ])
+        .setup(|e, case| {
+            rc_ins(e);
+            let this = e.mem.alloc(0x94);
+            if case.word(1) == 1 {
+                // The quotient 3 - 1/16777215: 3.0 in 24 bits, below 3 in 53.
+                e.mem
+                    .set_u32(this + 0x74, (16777215.0f32 / 262144.0).to_bits());
+                e.register_double(0x0045_7910, |_, _| {
+                    ret_f(f64::from(50331644.0f32 / 262144.0))
+                });
+            } else {
+                e.mem.set_u32(this + 0x74, case.word(4));
+            }
+            let dz = f32::from_bits(case.word(2));
+            let hit = case.word(1) == 1 || case.word(2) != 0 || case.word(3) == 1;
+            e.register_double(0x006e_6f90, move |e, a| {
+                let bytes = e.mem.bytes(a[2], 0xc);
+                e.mem.write(a[3], &bytes);
+                e.mem.set_f32(a[3] + 8, e.mem.f32(a[3] + 8) + dz);
+                ret(u32::from(hit))
+            });
+            let start = point(e, [0, 0, 0]);
+            let end = point(e, [0x4348_0000, 0, 0x3f80_0000]);
+            vec![this, start, end]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The single cast: the pick result and collector reset, the cast counted, both points set, the
+/// cast through the world's virtual +0xC8, succeeding on no hit.
+#[test]
+fn rc_single_cast() {
+    Diff::new(entry!(
+        0x006e_7190,
+        raycast::single_cast(Ptr<raycast::PathingSearchRayCast>, Ptr, Ptr) -> bool
+    ))
+    .common()
+    .plain(0x006e_7190)
+    .inputs(&[Input::Word, Input::Flag])
+    .setup(|e, case| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        let cell = rc_cell(e, 0.0, case.word(1) == 1);
+        e.mem.set_u32(this + 0x7c, e.mem.u32(cell));
+        e.mem.set_u32(this + 0x80, 0x5100);
+        e.mem.set_u32(this + 0x84, 0x5200);
+        e.mem.set_u32(this + 0x88, 4);
+        vec![this, 0x10, 0x20]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The bounds set around the edges' points and the goal: from FLT_MAX/-FLT_MAX through the
+/// min/max of each component.
+#[test]
+fn rc_edge_bounds() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006e_7230,
+            raycast::edge_bounds(Ptr<raycast::PathingSearchRayCast>, Ptr<SimpleArray>)
+        ))
+        .common()
+        .by(base)
+        .goes_by_address(&[0x0040_4010, 0x0040_ebd0])
+        .plain(0x006e_7230)
+        .inputs(&[
+            Input::Word,
+            Input::F32,
+            Input::F32Swept(ONE),
+            Input::F32Swept(MINUS_ONE),
+            Input::Of(&[0, 1, 2]),
+            Input::F32,
+            Input::F32Swept(TEN),
+            Input::F32Swept(TWO),
+        ])
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            rc_ins(e);
+            let this = e.mem.alloc(0x94);
+            point_at(
+                e,
+                this + 0x2c + 4,
+                [bits(case, 1), bits(case, 2), bits(case, 3)],
+            );
+            let buffer = e.mem.alloc(0x30);
+            point_at(
+                e,
+                buffer + 0xc,
+                [bits(case, 5), bits(case, 6), bits(case, 7)],
+            );
+            point_at(e, buffer + 0x18 + 0xc, [TEN, 0x4348_0000, 0x4348_0000]);
+            let edges = array(e, buffer, case.word(4), 2);
+            vec![this, edges]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The edge removal: in place, or into a new buffer of the shrunk capacity when the array should
+/// shrink.
+#[test]
+fn rc_remove_edge() {
+    Diff::new(entry!(
+        0x006e_7500,
+        raycast::remove_edge(Ptr<SimpleArray>, u32, bool)
+    ))
+    .common()
+    .plain(0x006e_7500)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2, 4]),
+        Input::Flag,
+        Input::Of(&[0x20, 0x10]),
+    ])
+    .setup(|e, case| {
+        rc_ins(e);
+        // The vtable's allocate slot makes room for 0x18-byte elements.
+        e.register(VT_FN + 4, |e, a| ret(e.mem.alloc(a[1].max(1) * 0x18)));
+        let buffer = e.mem.alloc(0x18 * 5);
+        for i in 0..5u32 {
+            e.mem.set_u32(buffer + 0x18 * i, 0x1000 + i);
+        }
+        let array = array(e, buffer, 5, case.word(3));
+        vec![array, case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
 }

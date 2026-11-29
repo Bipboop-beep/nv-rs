@@ -37,6 +37,7 @@ use layout::{
     PathingRequestOptimalLocation, Point2, SearchLocation, SimpleArray, SortNode, Sphere,
     TeleportPath,
 };
+use raycast::{PathingSearchRayCast, RayCastPath, RayCastPathRequest};
 
 pub mod arrays;
 pub mod covered_move;
@@ -47,6 +48,7 @@ pub mod navmesh;
 pub mod navsearch;
 pub mod point;
 pub mod pov;
+pub mod raycast;
 pub mod requests;
 pub mod search;
 pub mod smoother;
@@ -624,5 +626,38 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006d_cc40, location::copy(Ptr<PathingLocation>, Ptr<PathingLocation>) -> Ptr<PathingLocation>),
         entry!(0x006d_cce0, location::assign(Ptr<PathingLocation>, Ptr<PathingLocation>) -> Ptr<PathingLocation>),
         entry!(0x006d_5320, location::world_location_new(Ptr) -> Ptr),
+        // The ray-cast search (`PathingSearchRayCast`) of pathingsearchraycast: the constructor
+        // and destructors, `BuildPath`, the cache's build and release, `InitRayCasts`, the
+        // stepped and single casts, the edges' bounds and the edge removal.
+        entry!(
+            0x006e_61a0,
+            raycast::construct(Ptr<PathingSearchRayCast>) -> Ptr<PathingSearchRayCast>
+        ),
+        entry!(
+            0x006e_6280,
+            raycast::scalar_delete(Ptr<PathingSearchRayCast>, u32) -> Ptr<PathingSearchRayCast>
+        ),
+        entry!(0x006e_62b0, raycast::destruct(Ptr<PathingSearchRayCast>)),
+        entry!(
+            0x006e_6320,
+            raycast::build_path(Ptr<PathingSearchRayCast>, Ptr<RayCastPathRequest>, Ptr<RayCastPath>) -> u32
+        ),
+        entry!(0x006e_6ae0, raycast::build_cache(Ptr<PathingSearchRayCast>)),
+        entry!(0x006e_6bd0, raycast::free_cache(Ptr<PathingSearchRayCast>)),
+        entry!(0x006e_6c00, raycast::init_ray_casts(Ptr<PathingSearchRayCast>) -> bool),
+        entry!(0x006e_6db0, raycast::release_ray_casts(Ptr<PathingSearchRayCast>)),
+        entry!(
+            0x006e_6e40,
+            raycast::stepped_cast(Ptr<PathingSearchRayCast>, Ptr, Ptr) -> bool
+        ),
+        entry!(
+            0x006e_7190,
+            raycast::single_cast(Ptr<PathingSearchRayCast>, Ptr, Ptr) -> bool
+        ),
+        entry!(
+            0x006e_7230,
+            raycast::edge_bounds(Ptr<PathingSearchRayCast>, Ptr<SimpleArray>)
+        ),
+        entry!(0x006e_7500, raycast::remove_edge(Ptr<SimpleArray>, u32, bool)),
     ]
 }
