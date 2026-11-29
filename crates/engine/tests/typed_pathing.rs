@@ -18,8 +18,9 @@ use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::layout::SimpleArray;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, pathbuilder, point, pov,
-    requests, search, smoother, teleport,
+    self, activation_listener, arrays, circle, covered_move, element_array, geometry, loadsave,
+    location, mark_set, navmesh, navmeshmath, navsearch, pathbuilder, point, pov, raycast,
+    requests, search, slpoint, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -456,8 +457,7 @@ fn world(e: &mut Engine) -> World {
 /// - the goal test `006a79c0`: FMUL float (006a7a37), FMUL double 0.25 (006a7a4b) and FMUL double
 ///   (006a7a62) before the FCOMPP (006a7a68);
 /// - the crossed edge `00698320`: the side tests' FSUB/FMULP/FSUBP and FSTP float (00698409..00698440,
-///   00698450..00698487), found by `crossed_edge_rounding`;
-/// - the circle test `006bb8b0`: through `006a0660`.
+///   00698450..00698487), found by `crossed_edge_rounding`.
 const MAIN_WORD_DIFFERS: &[u32] = &[
     0x006b_9e90,
     0x0069_8060,
@@ -465,7 +465,6 @@ const MAIN_WORD_DIFFERS: &[u32] = &[
     0x006a_0660,
     0x006a_79c0,
     0x0069_8320,
-    0x006b_b8b0,
 ];
 
 /// Functions whose translations pick another NaN than the exe's x87 (a signalling one passed on
@@ -480,18 +479,6 @@ const HOLDER: [LocalAt; 6] = [
     (0x0042_f4c0, 1, 4),
     (0x0042_fa40, 0, 4),
     (0x0042_fda0, 0, 4),
-];
-
-/// The ray-cast `BuildPath`'s locals beside the holders': the triangle-center ones.
-const RC_LOCALS: [LocalAt; 8] = [
-    (0x0042_fdc0, 1, 4),
-    (0x0042_fd70, 0, 4),
-    (0x0046_4ff0, 0, 4),
-    (0x0042_f4c0, 1, 4),
-    (0x0042_fa40, 0, 4),
-    (0x0042_fda0, 0, 4),
-    (0x0063_c8a0, 0, 0xc),
-    (0x0043_9180, 0, 0xc),
 ];
 
 /// Stack locals the typed version places in other frames than the translation, by function under
@@ -560,6 +547,122 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
     ),
     (
         0x006b_a240,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_9e90,
+        &[
+            (0x004e_8880, 1, 8),
+            (0x0053_2fd0, 0, 8),
+            (0x0053_2fd0, 2, 8),
+            (0x004d_fe30, 1, 8),
+            (0x004d_fe30, 2, 8),
+        ],
+    ),
+    (0x0055_8220, &[(0x0063_c8a0, 0, 0xc), (0x0043_9180, 0, 0xc)]),
+    (
+        0x0069_71e0,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0053_d1a0, 0, 0xc),
+            (0x0053_d1a0, 2, 0xc),
+        ],
+    ),
+    (
+        0x006a_79c0,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x006a_6eb0, 1, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x0059_5c80, 0, 0xc),
+        ],
+    ),
+    (0x0068_f040, &[(0x0068_efd0, 1, 4)]),
+    (0x0068_f460, &[(0x0068_f2e0, 1, 4)]),
+    (0x0068_f670, &[(0x0068_f2e0, 1, 4)]),
+    (0x006b_77e0, &[(0x0085_3130, 2, 4)]),
+    (0x006b_7850, &[(0x0085_3130, 2, 4)]),
+    (0x006d_6f40, &[(0x0085_3130, 2, 4)]),
+    (0x006d_6f60, &[(0x0085_3130, 2, 4)]),
+    (0x0069_3d70, &[(0x0085_3130, 2, 4)]),
+    (
+        0x006a_0660,
+        &[
+            (0x0069_8620, 1, 8),
+            (0x006a_06f0, 0, 8),
+            (0x006a_06f0, 1, 8),
+        ],
+    ),
+    (0x0069_8620, &[(0x0069_85f0, 1, 8)]),
+    (0x006a_0e90, &[(0x0069_85f0, 1, 8)]),
+    (0x0069_8060, &[(0x006b_9e90, 0, 8), (0x006b_9e90, 1, 8)]),
+    (0x006e_6320, &RC_LOCALS),
+    (
+        0x006b_9790,
+        &[
+            (0x0045_2dc0, 0, 8),
+            (0x006b_9820, 0, 8),
+            (0x006b_9820, 1, 8),
+            (0x006b_9820, 2, 8),
+            (0x006b_9820, 3, 8),
+        ],
+    ),
+    (
+        0x006b_9940,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x004b_6190, 0, 0xc),
+            (0x004b_6190, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_9a10,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x004b_6190, 0, 0xc),
+            (0x004b_6190, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_9c20,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x004b_6190, 0, 0xc),
+            (0x004b_6190, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_a100,
         &[
             (0x0041_6870, 0, 0xc),
             (0x0043_9ef0, 1, 0xc),
@@ -639,61 +742,60 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
             (0x004a_7290, 0, 0xc),
         ],
     ),
-    (
-        0x006b_9e90,
-        &[
-            (0x004e_8880, 1, 8),
-            (0x0053_2fd0, 0, 8),
-            (0x0053_2fd0, 2, 8),
-            (0x004d_fe30, 1, 8),
-            (0x004d_fe30, 2, 8),
-        ],
-    ),
-    (0x0055_8220, &[(0x0063_c8a0, 0, 0xc), (0x0043_9180, 0, 0xc)]),
-    (
-        0x0069_71e0,
-        &[
-            (0x0041_6870, 0, 0xc),
-            (0x0043_9ef0, 1, 0xc),
-            (0x0053_d1a0, 0, 0xc),
-            (0x0053_d1a0, 2, 0xc),
-        ],
-    ),
-    (
-        0x006a_79c0,
-        &[
-            (0x0041_6870, 0, 0xc),
-            (0x006a_6eb0, 1, 0xc),
-            (0x0043_9ef0, 0, 0xc),
-            (0x0043_9ef0, 1, 0xc),
-            (0x0043_9ef0, 2, 0xc),
-            (0x0059_5c80, 0, 0xc),
-        ],
-    ),
     // The straight-line point test and `IsGoalNode` reach the counted holder through the native
     // `hold`, whose 4-byte frame differs from the translation's 8-byte one.
     (0x006a_c8b0, &HOLDER),
     (0x006a_c3f0, &HOLDER),
-    (0x0068_f040, &[(0x0068_efd0, 1, 4)]),
-    (0x0068_f460, &[(0x0068_f2e0, 1, 4)]),
-    (0x0068_f670, &[(0x0068_f2e0, 1, 4)]),
-    (0x006b_77e0, &[(0x0085_3130, 2, 4)]),
-    (0x006b_7850, &[(0x0085_3130, 2, 4)]),
-    (0x006d_6f40, &[(0x0085_3130, 2, 4)]),
-    (0x006d_6f60, &[(0x0085_3130, 2, 4)]),
-    (0x0069_3d70, &[(0x0085_3130, 2, 4)]),
+    // The segment-circle test's stack locals.
     (
-        0x006a_0660,
+        0x006b_ac20,
         &[
+            (0x006e_7d10, 0, 0x18),
+            (0x004a_0bd0, 1, 0xc),
+            (0x0041_6870, 0, 0xc),
+            (0x006b_b510, 0, 0x18),
+            (0x006b_b510, 1, 0xc),
+            (0x0063_c8a0, 0, 0xc),
+            (0x0063_c8a0, 1, 0xc),
+            (0x0049_41c0, 0, 0xc),
+            (0x006b_b540, 0, 0x18),
+            (0x006b_b540, 1, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x0069_85f0, 1, 8),
+            (0x0068_15c0, 0, 0xc),
+            (0x0059_5c80, 0, 0xc),
+        ],
+    ),
+    // The random-point-in-a-triangle test's stack locals.
+    (
+        0x006b_bad0,
+        &[
+            (0x0043_9ef0, 1, 0xc),
+            (0x0041_6870, 0, 0xc),
+            (0x0045_bb20, 0, 0xc),
+            (0x0045_bb20, 1, 0xc),
+            (0x0043_9e90, 0, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    // The circle test's stack locals, through `006a0660` (`arc_contains`) too.
+    (
+        0x006b_b8b0,
+        &[
+            (0x0043_9ef0, 1, 0xc),
+            (0x0041_6870, 0, 0xc),
+            (0x004a_7290, 0, 0xc),
+            (0x0059_5c80, 0, 0xc),
+            (0x0068_15c0, 0, 0xc),
+            (0x006a_0660, 1, 8),
             (0x0069_8620, 1, 8),
             (0x006a_06f0, 0, 8),
             (0x006a_06f0, 1, 8),
         ],
     ),
-    (0x0069_8620, &[(0x0069_85f0, 1, 8)]),
-    (0x006a_0e90, &[(0x0069_85f0, 1, 8)]),
-    (0x0069_8060, &[(0x006b_9e90, 0, 8), (0x006b_9e90, 1, 8)]),
-    (0x006e_6320, &RC_LOCALS),
 ];
 
 /// The callees the translations a test reaches call plainly (a Rust call, not logged), by the
@@ -704,9 +806,6 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0045_7990, &[0x0040_19d0]),
     (0x0045_79e0, &[0x0040_19d0]),
     (0x0055_8220, &[0x0055_82d0, 0x0055_82f0]),
-    // The ray-cast `BuildPath` reaches `NavMesh::GetCenter`, whose translation calls the
-    // triangle getter and vertex reader plainly.
-    (0x006e_6320, &[0x0055_82d0, 0x0055_82f0]),
     (0x0058_9850, &[0x0040_19d0]),
     (0x0068_f040, &[0x0068_efd0, 0x0068_f0a0]),
     (0x0068_f0c0, &[0x0068_f0a0]),
@@ -749,10 +848,6 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0069_6cf0, &[0x0040_8860, 0x0055_82d0, 0x0055_82f0]),
     (0x0069_8620, &[0x0069_85f0]),
     (0x0069_d370, &[]),
-    // The straight-line point test and `IsGoalNode` reach `006dcf20`: its translation calls
-    // `0069_0830` and `006d_cfe0` plainly where the native `location::new_in` calls them.
-    (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
-    (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
     (0x006a_0660, &[0x0069_85f0, 0x006a_06f0]),
     (0x006a_79c0, &[0x006a_6eb0]),
     (0x006a_7b10, &[0x006a_8380]),
@@ -761,7 +856,6 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006b_9b10, &[0x0040_19d0]),
     (0x006b_9e90, &[0x0040_8860]),
     (0x006b_b570, &[0x0040_19d0]),
-    (0x006b_b8b0, &[0x0069_85f0, 0x006a_06f0]),
     (0x006d_6f40, &[0x006b_7850, 0x006b_78b0]),
     (0x006d_b4f0, &[0x006d_bbb0]),
     (0x006d_cf20, &[0x0069_0830, 0x006d_cfe0]),
@@ -770,6 +864,14 @@ const PLAIN: &[(u32, &[u32])] = &[
     // calls the element accessor `006e8f40` plainly.
     (0x006c_9170, &[0x006e_8f40]),
     (0x006c_93f0, &[0x006e_8f40]),
+    // The ray-cast `BuildPath` reaches `NavMesh::GetCenter`, whose translation calls the
+    // triangle getter and vertex reader plainly.
+    (0x006e_6320, &[0x0055_82d0, 0x0055_82f0]),
+    // The straight-line point test and `IsGoalNode` reach `006dcf20`: its translation calls
+    // `0069_0830` and `006d_cfe0` plainly where the native `location::new_in` calls them.
+    (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006b_b8b0, &[0x0069_85f0, 0x006a_06f0]),
 ];
 
 trait Common {
@@ -8980,4 +9082,2358 @@ fn pb_reset_nodes() {
     })
     .run()
     .assert_same();
+}
+
+/// The ray-cast `BuildPath`'s locals beside the holders': the triangle-center ones.
+const RC_LOCALS: [LocalAt; 8] = [
+    (0x0042_fdc0, 1, 4),
+    (0x0042_fd70, 0, 4),
+    (0x0046_4ff0, 0, 4),
+    (0x0042_f4c0, 1, 4),
+    (0x0042_fa40, 0, 4),
+    (0x0042_fda0, 0, 4),
+    (0x0063_c8a0, 0, 0xc),
+    (0x0043_9180, 0, 0xc),
+];
+
+// ---- The ray-cast search (PathingSearchRayCast, pathingsearchraycast) ----
+
+/// Stand-ins for the ray-cast unit's callees outside the named families, mirroring their bodies,
+/// the `typed_call!`ed helpers of other families, and the exe constants the unit reads.
+fn rc_ins(e: &mut Engine) {
+    stand_ins(e);
+    for addr in [
+        0x004f_f7e0, // the location destructor
+        0x0040_1030, // operator delete
+        0x006d_d6f0, // the location's navmesh-info resolve
+        0x004a_39f0, // the filter's mark with 0x26
+        0x0059_ce80, // the filter's mark with 3
+        0x0055_3380, // the aligned free
+        0x004a_3f70, // the pick data's filter
+        0x0050_0a20, // the pick data's cache
+        0x0059_ceb0, // the pick data's collector
+        0x0062_a2b0, // the pick result's reset
+        0x0062_a290, // the collector's reset
+        0x004a_3da0, // the cast's from
+        0x004a_3eb0, // the cast's to
+        0x0043_7c10, // the AABB constructor
+        0x0055_33c0, // the world's lock
+        0x005e_0b60, // the cache's free
+        0x0072_ba80, // the edges' destroy
+    ] {
+        e.register(addr, |_, _| Ret::default());
+    }
+    // The exe's constants the unit reads.
+    e.mem.set_u32(0x0101_e340, 0x4200_0000); // 32.0
+    e.mem.set_u32(0x0101_6248, HALF); // 0.5
+    e.mem.set_u64(0x0101_1588, 0.5f64.to_bits());
+    e.mem.set_u32(0x0101_e2bc, 0x3dcc_cccd); // 0.1
+    e.map(0x4000, 0x1000);
+    // The thread heap behind the cache's allocation.
+    e.register(0x00c8_5750, |_, _| ret(0x4000));
+    e.register(0x005e_0ad0, |_, a| ret(0x9000u32.wrapping_add(a[1])));
+    e.register(0x00ec_7230, memmove);
+    // The Havok world's vtable slots: +0x60 the cache size, +0x68 the cache build, +0xC8 the cast.
+    e.register(VT_FN + 0x60, |_, _| ret(0x40));
+    e.register(VT_FN + 0x68, |_, _| Ret::default());
+    e.register(VT_FN + 0xc8, |e, a| ret(u32::from(e.mem.u8(a[0] + 8))));
+    // The unit's callees by address.
+    e.register(0x0040_3e20, |_, a| ret(a[0] + 4));
+    e.register_double(0x005c_3420, |e, a| {
+        for k in 0..3u32 {
+            let w = e.mem.u32(a[0] + 4 + 4 * k);
+            e.mem.set_u32(a[1] + 4 * k, w);
+        }
+        ret(a[1])
+    });
+    e.register_double(0x0045_7910, |e, a| {
+        let p = [e.mem.f32(a[0]), e.mem.f32(a[0] + 4), e.mem.f32(a[0] + 8)];
+        let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        for (k, v) in p.iter().enumerate() {
+            e.mem.set_f32(a[0] + 4 * k as u32, v / length);
+        }
+        ret_f(f64::from(length))
+    });
+    e.register(0x0048_d150, |_, a| ret(a[0] + 0xc));
+    e.register_double(0x0054_71e0, |e, a| ret_f(f64::from(e.mem.f32(a[0] + 4))));
+    e.register(0x0045_43c0, |e, a| ret(e.mem.u32(a[0])));
+    e.register_double(0x006c_f1b0, |e, a| {
+        let buffer = e.mem.u32(a[0] + 4);
+        let size = e.mem.u32(a[0] + 8);
+        let bytes = e.mem.bytes(a[1], 0x28);
+        e.mem.write(buffer + 0x28 * size, &bytes);
+        e.mem.set_u32(a[0] + 8, size + 1);
+        ret(a[0])
+    });
+    e.register_double(0x006c_edd0, |e, a| {
+        let buffer = e.mem.u32(a[0] + 4);
+        let size = e.mem.u32(a[0] + 8);
+        ret(buffer + 0x28 * (size - 1))
+    });
+    e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
+    e.register(0x006c_edf0, |e, a| ret(e.mem.u32(a[0] + 4)));
+    e.register(0x006c_ee10, |e, a| ret(e.mem.u32(a[0] + 4) + a[1] * 0x18));
+    e.register_double(0x006c_b900, |e, a| {
+        let bytes = e.mem.bytes(a[1], 0x18);
+        e.mem.write(a[0], &bytes);
+        ret(a[0])
+    });
+    e.register_double(0x006d_d010, |e, a| {
+        for k in 0..3u32 {
+            let w = e.mem.u32(a[1] + 4 * k);
+            e.mem.set_u32(a[0] + 4 + 4 * k, w);
+        }
+        e.mem.set_u32(a[0] + 0x10, a[2]);
+        e.mem.set_u16(a[0] + 0x24, a[3] as u16);
+        ret(a[0])
+    });
+    e.register_double(0x0055_3320, |e, a| ret(e.mem.alloc(a[1])));
+    e.register(0x006e_6da0, |_, a| ret(a[1]));
+    e.register(0x004a_3c20, |_, a| ret(a[0]));
+    let collector_vt = e.mem.alloc(0x10);
+    e.mem.set_u32(collector_vt + 4, VT_FN + 8);
+    e.register_double(0x0062_a220, move |e, a| {
+        e.mem.set_u32(a[0], collector_vt);
+        ret(a[0])
+    });
+    e.register(0x0054_1c80, |_, a| ret(a[0]));
+    e.register(0x0062_86d0, |e, a| ret(e.mem.u32(a[0] + 0x58)));
+    e.register(0x0086_9600, |e, a| ret(e.mem.u32(a[0] + 0xc) >> 1));
+    // The `typed_call!`ed helpers of the families the tests do not name, by address.
+    e.register_double(0x0040_4010, |_, a| {
+        let (x, y) = (f32::from_bits(a[0]), f32::from_bits(a[1]));
+        ret((if y < x { x } else { y }).to_bits())
+    });
+    e.register_double(0x0040_ebd0, |_, a| {
+        let (x, y) = (f32::from_bits(a[0]), f32::from_bits(a[1]));
+        ret((if y > x { x } else { y }).to_bits())
+    });
+    e.register_double(0x0045_bb20, |e, a| {
+        let s = f32::from_bits(a[2]);
+        for k in 0..3u32 {
+            let v = e.mem.f32(a[0] + 4 * k) * s;
+            e.mem.set_f32(a[1] + 4 * k, v);
+        }
+        ret(a[1])
+    });
+    e.register_double(0x004a_3e00, |e, a| {
+        for k in 0..3u32 {
+            let w = e.mem.u32(a[1] + 4 * k);
+            e.mem.set_u32(a[0] + 4 * k, w);
+        }
+        e.mem.set_u32(a[0] + 0xc, 0);
+        ret(a[0])
+    });
+    e.register_double(0x008c_71b0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        ret(a[0])
+    });
+    e.register_double(0x0084_54f0, |e, a| {
+        let buffer = e.mem.u32(a[0] + 4);
+        if buffer != 0 {
+            let count = e.mem.u32(a[0] + 8);
+            e.call(0x0072_ba80, &[a[0], buffer, count]);
+            if a[1] != 0 {
+                e.vcall(a[0], 8, &[buffer]);
+                e.mem.set_u32(a[0] + 4, 0);
+                e.mem.set_u32(a[0] + 0xc, 0);
+            }
+            e.mem.set_u32(a[0] + 8, 0);
+        }
+        Ret::default()
+    });
+    e.register_double(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        ret(a[0])
+    });
+    e.register_double(0x0042_fa40, |_, _| Ret::default());
+    e.register_double(0x00ec_62c0, |_, a| {
+        let v = f64::from_bits(u64::from(a[0]) | u64::from(a[1]) << 32);
+        Ret {
+            eax: engine_core::x87::fistp_chop(v) as u32,
+            ..Ret::default()
+        }
+    });
+}
+
+/// A cell whose Havok world reports `hit` on a cast (the virtual +0xC8) and whose water is `water`.
+fn rc_cell(e: &mut Engine, water: f32, hit: bool) -> u32 {
+    let wvt = e.mem.alloc(0xd0);
+    for slot in (0..0xd0u32).step_by(4) {
+        e.mem.set_u32(wvt + slot, VT_FN + slot);
+    }
+    let world = e.mem.alloc(0x60);
+    e.mem.set_u32(world, wvt);
+    e.mem.set_u32(world + 0x58, world);
+    e.mem.set_u8(world + 8, hit as u8);
+    let cell = e.mem.alloc(8);
+    e.mem.set_u32(cell, world);
+    e.mem.set_f32(cell + 4, water);
+    cell
+}
+
+/// The constructor: the vtable, the two locations and bounds constructed, the Havok pointers and
+/// the count cleared (the cache left), `max_drop` from the `Setting` and `max_step` 32.0.
+#[test]
+fn rc_construct() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006e_61a0,
+            raycast::construct(
+                Ptr<raycast::PathingSearchRayCast>,
+            ) -> Ptr<raycast::PathingSearchRayCast>
+        ))
+        .common()
+        .by(base)
+        .plain(0x006e_61a0)
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            rc_ins(e);
+            e.map(0x011c_f000, 0x1000);
+            e.mem.set_u32(0x011c_ff98, case.word(0));
+            let this = e.mem.alloc(0x94);
+            for off in [0x78u32, 0x7c, 0x80, 0x84, 0x88, 0x8c, 0x90] {
+                e.mem.set_u32(this + off, 0x99);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The scalar deleting destructor: the destructor, then `operator delete` with bit 0 of `flags`.
+#[test]
+fn rc_scalar_delete() {
+    Diff::new(entry!(
+        0x006e_6280,
+        raycast::scalar_delete(
+            Ptr<raycast::PathingSearchRayCast>,
+            u32,
+        ) -> Ptr<raycast::PathingSearchRayCast>
+    ))
+    .common()
+    .plain(0x006e_6280)
+    .inputs(&[Input::Word, Input::Flag])
+    .setup(|e, case| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        e.mem.set_u32(this + 4, 0x77);
+        e.mem.set_u32(this + 0x2c, 0x88);
+        vec![this, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The destructor: the vtable, the goal then the start location destroyed.
+#[test]
+fn rc_destruct() {
+    Diff::new(entry!(
+        0x006e_62b0,
+        raycast::destruct(Ptr<raycast::PathingSearchRayCast>)
+    ))
+    .common()
+    .plain(0x006e_62b0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        e.mem.set_u32(this + 4, 0x77);
+        e.mem.set_u32(this + 0x2c, 0x88);
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `BuildPath`: the type and the actor radius taken, the goal copied and the bounds set from the
+/// edges for `RCRT_START`/`RCRT_GOAL`; the casts between the goal and the first edge, the hit
+/// adding the goal and a point near the edge as the nodes, the miss removing the edge; the no-mesh
+/// case with its bounds square and the under-water single cast or the stepped casts.
+#[test]
+fn rc_build_path() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006e_6320,
+            raycast::build_path(
+                Ptr<raycast::PathingSearchRayCast>,
+                Ptr<raycast::RayCastPathRequest>,
+                Ptr<raycast::RayCastPath>,
+            ) -> u32
+        ))
+        .common()
+        .by(base)
+        // The min/max, scale, Havok vector, filter store, array clear, holder, ftol: by address.
+        .goes_by_address(&[
+            0x0040_4010,
+            0x0040_ebd0,
+            0x0045_bb20,
+            0x004a_3e00,
+            0x008c_71b0,
+            0x0084_54f0,
+            0x0042_fb00,
+            0x0042_fa40,
+            0x00ec_62c0,
+        ])
+        .plain(0x006e_6320)
+        .inputs(&[
+            Input::Of(&[0, 1, 2, 3]),                               // the request's type
+            Input::Of(&[0, 1]),                                     // a cast hits
+            Input::Of(&[0, 0xc248_0000, 0x4248_0000]),              // the water height
+            Input::Of(&[0, 0x4200_0000, 0x4280_0000, 0x7fc0_0000]), // the hit point's z offset
+            Input::Of(&[0, 1, 2]),                                  // the edge count
+            Input::Of(&[0x4120_0000, 0x4248_0000]),                 // the request's radius
+            Input::Of(&[0, 1]),                                     // the origin has a cell
+            Input::Of(&[0, 1]), // the edge's info resolves a mesh
+        ])
+        .max_cases(128)
+        .setup(|e, case| {
+            let w = world(e);
+            rc_ins(e);
+            let cell = if case.word(6) == 1 {
+                rc_cell(e, f32::from_bits(case.word(2)), case.word(1) == 1)
+            } else {
+                0
+            };
+            let initial = e.mem.alloc(0xb0);
+            e.mem.set_f32(initial + 0x68, f32::from_bits(case.word(5)));
+            e.mem.set_u32(initial + 0xc + 0x18, cell);
+            let request = e.mem.alloc(0x68);
+            e.mem.set_u32(request, case.word(0));
+            e.mem.set_u32(request + 4, initial);
+            point_at(e, request + 0x08 + 4, [0, 0, 0x4120_0000]);
+            e.mem.set_u32(request + 0x08 + 0x18, cell);
+            point_at(
+                e,
+                request + 0x30 + 4,
+                [0x41f0_0000, 0x4220_0000, 0x4140_0000],
+            );
+            e.mem.set_u32(request + 0x30 + 0x18, cell);
+            let n = case.word(4);
+            // The edge's info always resolves, or not when its navmesh is null.
+            e.mem
+                .set_u32(w.info + 0x54, if case.word(7) == 1 { w.mesh } else { 0 });
+            let ebuf = e.mem.alloc(0x30);
+            for i in 0..n {
+                let edge = ebuf + 0x18 * i;
+                e.mem.set_u32(edge, w.info);
+                e.mem.set_u16(edge + 4, 1);
+                point_at(e, edge + 0xc, [0x42c8_0000 + 0x4248_0000 * i, 0, 0]);
+            }
+            let vt = vtable(e);
+            e.mem.set_u32(request + 0x58, vt);
+            e.mem.set_u32(request + 0x58 + 4, ebuf);
+            e.mem.set_u32(request + 0x58 + 8, n);
+            e.mem.set_u32(request + 0x58 + 0xc, 2);
+            let hit = case.word(1) == 1;
+            let dz = f32::from_bits(case.word(3));
+            e.register_double(0x006e_6f90, move |e, a| {
+                let bytes = e.mem.bytes(a[2], 0xc);
+                e.mem.write(a[3], &bytes);
+                e.mem.set_f32(a[3] + 8, e.mem.f32(a[3] + 8) + dz);
+                ret(u32::from(hit))
+            });
+            let this = e.mem.alloc(0x94);
+            let path = e.mem.alloc(0x18);
+            e.mem.set_u32(path + 4, 0x55);
+            let nodes = e.mem.alloc(0xa0);
+            e.mem.set_u32(path + 8 + 4, nodes);
+            e.mem.set_u32(path + 8 + 8, 0);
+            vec![this, request, path]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The cache built over the bounds' AABB on the request's origin cell's Havok world.
+#[test]
+fn rc_build_cache() {
+    Diff::new(entry!(
+        0x006e_6ae0,
+        raycast::build_cache(Ptr<raycast::PathingSearchRayCast>)
+    ))
+    .common()
+    .goes_by_address(&[0x004a_3e00])
+    .plain(0x006e_6ae0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        let initial = e.mem.alloc(0xb0);
+        let cell = rc_cell(e, 0.0, false);
+        e.mem.set_u32(initial + 0xc + 0x18, cell);
+        e.mem.set_u32(this + 0x54, initial);
+        point_at(e, this + 0x5c, [ONE, TWO, HALF]);
+        point_at(e, this + 0x68, [TEN, TEN, TEN]);
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The cache freed and cleared.
+#[test]
+fn rc_free_cache() {
+    Diff::new(entry!(
+        0x006e_6bd0,
+        raycast::free_cache(Ptr<raycast::PathingSearchRayCast>)
+    ))
+    .common()
+    .plain(0x006e_6bd0)
+    .inputs(&[Input::Word, Input::Of(&[0, 0xcac0])])
+    .setup(|e, case| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        e.mem.set_u32(this + 0x78, case.word(1));
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `InitRayCasts`: false without a cell or without its Havok world; else the filter, the cache,
+/// the pick data and the collector built, true.
+#[test]
+fn rc_init_ray_casts() {
+    Diff::new(entry!(
+        0x006e_6c00,
+        raycast::init_ray_casts(Ptr<raycast::PathingSearchRayCast>) -> bool
+    ))
+    .common()
+    .goes_by_address(&[0x008c_71b0, 0x004a_3e00])
+    .plain(0x006e_6c00)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2]), // the origin's cell: none, without a world, with one
+        Input::Of(&[0, 1]),    // the placement returns 0
+    ])
+    .setup(|e, case| {
+        rc_ins(e);
+        let cell = match case.word(1) {
+            0 => 0,
+            1 => e.mem.alloc(8),
+            _ => rc_cell(e, 0.0, false),
+        };
+        if case.word(2) == 1 {
+            e.register_double(0x006e_6da0, |_, _| ret(0));
+        }
+        let this = e.mem.alloc(0x94);
+        let initial = e.mem.alloc(0xb0);
+        e.mem.set_u32(initial + 0xc + 0x18, cell);
+        e.mem.set_u32(this + 0x54, initial);
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The ray cast data released: the cache, the collector (virtual +4 then the aligned free) and
+/// the pick data.
+#[test]
+fn rc_release() {
+    Diff::new(entry!(
+        0x006e_6db0,
+        raycast::release_ray_casts(Ptr<raycast::PathingSearchRayCast>)
+    ))
+    .common()
+    .plain(0x006e_6db0)
+    .inputs(&[Input::Word, Input::Flag])
+    .setup(|e, case| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        e.mem.set_u32(this + 0x78, 0xcac0);
+        if case.word(1) == 1 {
+            let cvt = e.mem.alloc(0x10);
+            e.mem.set_u32(cvt + 4, VT_FN + 8);
+            let collector = e.mem.alloc(0x70);
+            e.mem.set_u32(collector, cvt);
+            e.mem.set_u32(this + 0x84, collector);
+            e.mem.set_u32(this + 0x80, 0x5150);
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The stepped cast: the direction unitized, the step count its length over the actor radius
+/// truncated at the thread's precision, each step cast, the last to the end, succeeding when the
+/// hit point is less than 64.0 above or below the end.
+#[test]
+fn rc_stepped_cast() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006e_6e40,
+            raycast::stepped_cast(Ptr<raycast::PathingSearchRayCast>, Ptr, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .goes_by_address(&[0x0045_bb20, 0x00ec_62c0])
+        .plain(0x006e_6e40)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0, 1]), // a fixed quotient near the rounding boundary
+            // The hit point's z offset: 65 puts the height difference exactly at the limit 64.
+            Input::Of(&[0, 0x4200_0000, 0x4280_0000, 0x4281_0000, 0x7fc0_0000]),
+            Input::Of(&[0, 1]), // a cast hits (a nonzero offset or the fixed quotient does too)
+            Input::Of(&[0x4200_0000, 0x4248_0000, 0x42c8_0000]), // the actor radius
+        ])
+        .setup(|e, case| {
+            rc_ins(e);
+            let this = e.mem.alloc(0x94);
+            if case.word(1) == 1 {
+                // The quotient 3 - 1/16777215: 3.0 in 24 bits, below 3 in 53.
+                e.mem
+                    .set_u32(this + 0x74, (16777215.0f32 / 262144.0).to_bits());
+                e.register_double(0x0045_7910, |_, _| {
+                    ret_f(f64::from(50331644.0f32 / 262144.0))
+                });
+            } else {
+                e.mem.set_u32(this + 0x74, case.word(4));
+            }
+            let dz = f32::from_bits(case.word(2));
+            let hit = case.word(1) == 1 || case.word(2) != 0 || case.word(3) == 1;
+            e.register_double(0x006e_6f90, move |e, a| {
+                let bytes = e.mem.bytes(a[2], 0xc);
+                e.mem.write(a[3], &bytes);
+                e.mem.set_f32(a[3] + 8, e.mem.f32(a[3] + 8) + dz);
+                ret(u32::from(hit))
+            });
+            let start = point(e, [0, 0, 0]);
+            let end = point(e, [0x4348_0000, 0, 0x3f80_0000]);
+            vec![this, start, end]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The single cast: the pick result and collector reset, the cast counted, both points set, the
+/// cast through the world's virtual +0xC8, succeeding on no hit.
+#[test]
+fn rc_single_cast() {
+    Diff::new(entry!(
+        0x006e_7190,
+        raycast::single_cast(Ptr<raycast::PathingSearchRayCast>, Ptr, Ptr) -> bool
+    ))
+    .common()
+    .plain(0x006e_7190)
+    .inputs(&[Input::Word, Input::Flag])
+    .setup(|e, case| {
+        rc_ins(e);
+        let this = e.mem.alloc(0x94);
+        let cell = rc_cell(e, 0.0, case.word(1) == 1);
+        e.mem.set_u32(this + 0x7c, e.mem.u32(cell));
+        e.mem.set_u32(this + 0x80, 0x5100);
+        e.mem.set_u32(this + 0x84, 0x5200);
+        e.mem.set_u32(this + 0x88, 4);
+        vec![this, 0x10, 0x20]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The bounds set around the edges' points and the goal: from FLT_MAX/-FLT_MAX through the
+/// min/max of each component.
+#[test]
+fn rc_edge_bounds() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006e_7230,
+            raycast::edge_bounds(Ptr<raycast::PathingSearchRayCast>, Ptr<SimpleArray>)
+        ))
+        .common()
+        .by(base)
+        .goes_by_address(&[0x0040_4010, 0x0040_ebd0])
+        .plain(0x006e_7230)
+        .inputs(&[
+            Input::Word,
+            Input::F32,
+            Input::F32Swept(ONE),
+            Input::F32Swept(MINUS_ONE),
+            Input::Of(&[0, 1, 2]),
+            Input::F32,
+            Input::F32Swept(TEN),
+            Input::F32Swept(TWO),
+        ])
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            rc_ins(e);
+            let this = e.mem.alloc(0x94);
+            point_at(
+                e,
+                this + 0x2c + 4,
+                [bits(case, 1), bits(case, 2), bits(case, 3)],
+            );
+            let buffer = e.mem.alloc(0x30);
+            point_at(
+                e,
+                buffer + 0xc,
+                [bits(case, 5), bits(case, 6), bits(case, 7)],
+            );
+            point_at(e, buffer + 0x18 + 0xc, [TEN, 0x4348_0000, 0x4348_0000]);
+            let edges = array(e, buffer, case.word(4), 2);
+            vec![this, edges]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The edge removal: in place, or into a new buffer of the shrunk capacity when the array should
+/// shrink.
+#[test]
+fn rc_remove_edge() {
+    Diff::new(entry!(
+        0x006e_7500,
+        raycast::remove_edge(Ptr<SimpleArray>, u32, bool)
+    ))
+    .common()
+    .plain(0x006e_7500)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2, 4]),
+        Input::Flag,
+        Input::Of(&[0x20, 0x10]),
+    ])
+    .setup(|e, case| {
+        rc_ins(e);
+        // The vtable's allocate slot makes room for 0x18-byte elements.
+        e.register(VT_FN + 4, |e, a| ret(e.mem.alloc(a[1].max(1) * 0x18)));
+        let buffer = e.mem.alloc(0x18 * 5);
+        for i in 0..5u32 {
+            e.mem.set_u32(buffer + 0x18 * i, 0x1000 + i);
+        }
+        let array = array(e, buffer, 5, case.word(3));
+        vec![array, case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+// ---- Unnamed cdecl geometry helpers (run_006b9790) ----
+
+/// Two float inputs: one from the operand classes, one swept.
+const P2: [Input; 2] = [Input::F32, Input::F32Swept(ONE)];
+
+/// A 2D point of two case floats from argument `i`.
+fn case_point2(e: &mut Engine, case: &Case, i: usize) -> u32 {
+    let a = e.mem.alloc(8);
+    e.mem.set_u32(a, bits(case, i));
+    e.mem.set_u32(a + 4, bits(case, i + 1));
+    a
+}
+
+/// The barycentric weights through local 2D copies of the four points: `00452dc0` builds each
+/// local (the dispatch family's `point2_new`), then `006b9820` runs on them.
+#[test]
+fn geo_barycentric_copied() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9790,
+            geometry::barycentric_copied(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        // The 2D point constructor `00452dc0` (dispatch family) goes by address.
+        .goes_by_address(&[0x0045_2dc0])
+        .plain(0x006b_9790)
+        .inputs(&inputs(&[&P3, &P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0045_2dc0, |e, a| {
+                e.mem.set_u32(a[0], a[1]);
+                e.mem.set_u32(a[0] + 4, a[2]);
+                ret(a[0])
+            });
+            let out = e.mem.alloc(0xc);
+            vec![
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+                case_point(e, case, 9),
+                out,
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The barycentric coordinates of a 2D point in a 2D triangle: three weights times `1 / d`, or
+/// false on an ordered zero area.
+#[test]
+fn geo_barycentric_2d() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9820,
+            geometry::barycentric_2d(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_9820)
+        .inputs(&inputs(&[&P2, &P2, &P2, &P2]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let out = e.mem.alloc(0xc);
+            vec![
+                case_point2(e, case, 0),
+                case_point2(e, case, 2),
+                case_point2(e, case, 4),
+                case_point2(e, case, 6),
+                out,
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The distance from a point to a line: the foot of the perpendicular, then the root of the
+/// squared distance.
+#[test]
+fn geo_distance_to_line() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9940,
+            geometry::distance_to_line(Ptr<_>, Ptr<_>, Ptr<_>) -> f32
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_9940)
+        .inputs(&inputs(&[&P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            vec![
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The 2D dot product, stored to a float.
+#[test]
+fn geo_dot_2d() {
+    for base in BY_THREAD {
+        Diff::new(entry!(0x006b_99e0, geometry::dot_2d(Ptr<_>, Ptr<_>) -> f32))
+            .common()
+            .by(base)
+            .plain(0x006b_99e0)
+            .inputs(&inputs(&[&P2, &P2]))
+            .max_cases(256)
+            .float_sweep(FLOAT_SWEEP)
+            .setup(|e, case| {
+                stand_ins(e);
+                vec![case_point2(e, case, 0), case_point2(e, case, 2)]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// Where a segment crosses a plane: -1 parallel in the plane, 0 parallel off it or outside the
+/// segment, else 1 with the crossing point written.
+#[test]
+fn geo_segment_plane() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9a10,
+            geometry::segment_plane(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> i32
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_9a10)
+        .inputs(&inputs(&[&P3, &P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            // The float `1e-7` at `0106c288` and the double `1.0` at `01012070`.
+            e.map(0x0106_c000, 0x1000);
+            e.mem.set_u32(0x0106_c288, 1e-7f32.to_bits());
+            e.mem.set_u64(0x0101_2070, 1.0f64.to_bits());
+            let out = e.mem.alloc(0xc);
+            vec![
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+                case_point(e, case, 9),
+                out,
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The closest point on a segment: an endpoint or `start + ratio * (end - start)`.
+#[test]
+fn geo_closest_on_segment() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9c20,
+            geometry::closest_on_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_9c20)
+        .inputs(&inputs(&[&P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let out = e.mem.alloc(0xc);
+            vec![
+                out,
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Whether two 2D segments cross: `a * b <= 0` and `c * (c + b - a) < 0`.
+#[test]
+fn geo_segments_cross() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a010,
+            geometry::segments_cross(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a010)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let p1 = point(e, [0, 0, 0]);
+            let p2 = case_point(e, case, 0);
+            let p3 = point(e, [bits(case, 3), bits(case, 4), 0]);
+            let p4 = point(e, [0xc120_0000, TEN, 0]);
+            vec![p1, p2, p3, p4]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The crossing test with the crossing point `p1 + t * (p2 - p1)` written to `out`.
+#[test]
+fn geo_crossing_at() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a100,
+            geometry::crossing_at(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a100)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let p1 = point(e, [0, 0, 0]);
+            let p2 = case_point(e, case, 0);
+            let p3 = point(e, [bits(case, 3), bits(case, 4), 0]);
+            let p4 = point(e, [0xc120_0000, TEN, 0]);
+            let out = e.mem.alloc(0xc);
+            vec![p1, p2, p3, p4, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+// ---- Navmesh maths (navmeshmath) ----
+
+/// The 2D point where segment `a`-`b` meets line `c`-`d`, or the nearer end of `a`-`b`
+/// (`cdecl(result, a, b, c, d)`).
+#[test]
+fn nm_segment_line_2d() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a3d0,
+            navmeshmath::segment_line_2d(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a3d0)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let result = e.mem.alloc(8);
+            let a = point(e, [0, 0, 0]);
+            let b = case_point(e, case, 0);
+            let c = point(e, [bits(case, 3), bits(case, 4), ONE]);
+            let d = point(e, [0xc120_0000, TEN, ONE]);
+            vec![result, a, b, c, d]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The point where segment `a`-`b` meets line `c`-`d` in the XY plane, or the nearer end
+/// (`cdecl(result, a, b, c, d)`); with `a` equal to `b`, `a`.
+#[test]
+fn nm_segment_line() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a550,
+            navmeshmath::segment_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a550)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let result = e.mem.alloc(0xc);
+            let a = point(e, [0, 0, 0]);
+            let b = if case.word(5) == 1 {
+                a
+            } else {
+                case_point(e, case, 0)
+            };
+            let c = point(e, [bits(case, 3), bits(case, 4), ONE]);
+            let d = point(e, [0xc120_0000, TEN, ONE]);
+            vec![result, a, b, c, d]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Where segment `c`-`d` meets the line through `a` and `b` (`cdecl(a, b, c, d, out)`); a null
+/// `out` still answers, writing nothing.
+#[test]
+fn nm_line_hit_by_segment() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a6e0,
+            navmeshmath::line_hit_by_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a6e0)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            // The exe's `1.0` double the translation's range test compares with.
+            e.mem.set_u64(0x0101_2070, 1.0f64.to_bits());
+            let a = point(e, [0, 0, 0]);
+            let b = case_point(e, case, 0);
+            let c = point(e, [bits(case, 3), bits(case, 4), ONE]);
+            let d = point(e, [0xc120_0000, TEN, ONE]);
+            let out = if case.word(5) == 1 {
+                0
+            } else {
+                e.mem.alloc(0xc)
+            };
+            vec![a, b, c, d, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Where segment `a`-`b` meets the line through `c` and `d` (`cdecl(a, b, c, d, out)`); a null
+/// `out` still answers, writing nothing.
+#[test]
+fn nm_segment_hit_by_line() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a7e0,
+            navmeshmath::segment_hit_by_line(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a7e0)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            // The exe's `1.0` double the translation's range test compares with.
+            e.mem.set_u64(0x0101_2070, 1.0f64.to_bits());
+            let a = point(e, [0, 0, 0]);
+            let b = case_point(e, case, 0);
+            let c = point(e, [bits(case, 3), bits(case, 4), ONE]);
+            let d = point(e, [0xc120_0000, TEN, ONE]);
+            let out = if case.word(5) == 1 {
+                0
+            } else {
+                e.mem.alloc(0xc)
+            };
+            vec![a, b, c, d, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The two tangent points from `point` to the circle of `radius` around `center`
+/// (`cdecl(center, radius, point, first, second)`); a point inside the circle leaves the outputs
+/// untouched.
+#[test]
+fn nm_circle_tangents() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a8c0,
+            navmeshmath::circle_tangents(Ptr<_>, f32, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a8c0)
+        .inputs(&inputs(&[&P3, &[Input::F32Swept(TWO)], &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let center = case_point(e, case, 0);
+            let from = case_point(e, case, 4);
+            let first = e.mem.alloc(0xc);
+            let second = e.mem.alloc(0xc);
+            vec![center, bits(case, 3), from, first, second]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Whether segment `a`-`b` comes closer than `radius` to `center`
+/// (`cdecl(a, b, center, radius)`).
+#[test]
+fn nm_segment_circle_intersection() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a9e0,
+            navmeshmath::segment_circle_intersection(Ptr<_>, Ptr<_>, Ptr<_>, f32) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a9e0)
+        .inputs(&inputs(&[&P3, &[Input::F32Swept(TWO)]]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let a = point(e, [0, 0, 0]);
+            let b = point(e, [TEN, ONE, 0]);
+            let center = case_point(e, case, 0);
+            vec![a, b, center, bits(case, 3)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+// ---- The 6-byte element array, the EdgeExtraInfo loaders and the grid (run_0069d0f0) ----
+
+/// The element loop: the placement `operator new` (`006e6da0(6, element)`) on each of the `count`
+/// 6-byte elements from `data`.
+#[test]
+fn ea_construct() {
+    Diff::new(entry!(
+        0x0069_d0f0,
+        element_array::construct_elements(Ptr, u32, u32)
+    ))
+    .common()
+    .plain(0x0069_d0f0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3, 7])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let this = e.mem.alloc(8);
+        let data = e.mem.alloc(0x40);
+        vec![this, data, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The array initializer: clears buffer, size and capacity; reserves `max(reserve, size)` through
+/// the vtable's allocate slot when that is not 0, setting the capacity; constructs `size`
+/// elements (`0069d0f0`) when `size` is not 0, setting the size.
+#[test]
+fn ea_init() {
+    Diff::new(entry!(
+        0x0069_d140,
+        element_array::init_element_array(Ptr<_>, u32, u32)
+    ))
+    .common()
+    .plain(0x0069_d140)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 5]), Input::Of(&[0, 1, 3, 4, 6])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let a = array(e, 0, 0, 0);
+        vec![a, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `EdgeExtraInfo` loader: `eType` from the first word of the chunk (byte-reversed in place
+/// when the file has the other byte order), then the portal load at `+4` with the `TES`
+/// singleton's navmesh info map.
+#[test]
+fn ea_load() {
+    Diff::new(entry!(
+        0x0069_d1d0,
+        element_array::edge_extra_info_load(Ptr, Ptr, u32)
+    ))
+    .common()
+    .plain(0x0069_d1d0)
+    .inputs(&[Input::Of(&[0, 1]), Input::Of(&[2, 0x11223344, 0x0a0b0c0d])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let swaps = case.word(0) != 0;
+        e.register_double(0x0040_1680, move |_, _| ret(u32::from(swaps)));
+        e.register(0x0040_1080, |e, a| {
+            let v = e.mem.u32(a[0]);
+            e.mem.set_u32(a[0], v.swap_bytes());
+            ret(0)
+        });
+        e.register(0x0069_dfd0, |_, _| Ret::default());
+        let info = e.mem.alloc(0xc);
+        e.mem.set_u32(info, 9);
+        let file = e.mem.alloc(8);
+        e.mem.set_u32(file, 0x5a5a_5a5a);
+        let data = e.mem.alloc(0x10);
+        e.mem.set_u32(data, case.word(1));
+        vec![info, file, data]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The other `EdgeExtraInfo` loader: `eType` set to 0, the portal loaded from `data` itself.
+#[test]
+fn ea_load_old() {
+    Diff::new(entry!(
+        0x0069_d240,
+        element_array::edge_extra_info_load_old(Ptr, Ptr, u32)
+    ))
+    .common()
+    .plain(0x0069_d240)
+    .inputs(&[Input::Of(&[0, 0x11223344, 0x7f800001])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0069_dfd0, |_, _| Ret::default());
+        let info = e.mem.alloc(0xc);
+        e.mem.set_u32(info, 9);
+        let file = e.mem.alloc(8);
+        let data = e.mem.alloc(0x10);
+        e.mem.set_u32(data, case.word(0));
+        vec![info, file, data]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The grid constructor: `side` 0, the point constructor on both bounds, the cells null, the
+/// minimum x bound the `float` at `01016970` copied through the x87 (a signalling NaN quieted).
+#[test]
+fn ea_grid_new() {
+    Diff::new(entry!(
+        0x0069_d280,
+        element_array::grid_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x0069_d280)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.mem.set_u32(0x0101_6970, 0x7f80_0001);
+        let g = e.mem.alloc(0x28);
+        e.mem.set_u32(g, 4);
+        e.mem.set_u32(g + 0xc, 0x1234_5678);
+        e.mem.set_u32(g + 0x24, 0x1234);
+        vec![g]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The grid reset: no cells, cells with no count word (operator delete on it), cells counted
+/// (their vtable's slot 0 with flags 3); then `side` 0 and the minimum x bound `FLT_MAX`.
+#[test]
+fn ea_grid_reset() {
+    Diff::new(entry!(0x0069_d2d0, element_array::grid_reset(Ptr<_>)))
+        .common()
+        .plain(0x0069_d2d0)
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0040_1030, |_, _| Ret::default());
+            e.register(VT_FN, |_, _| Ret::default());
+            let g = e.mem.alloc(0x28);
+            e.mem.set_u32(g, 4);
+            e.mem.set_u32(g + 0xc, 0);
+            let block = e.mem.alloc(0x40);
+            match case.word(0) {
+                0 => e.mem.set_u32(g + 0x24, 0),
+                1 => {
+                    e.mem.set_u32(block, 0);
+                    e.mem.set_u32(g + 0x24, block + 4);
+                }
+                _ => {
+                    e.mem.set_u32(block, 2);
+                    let vt = vtable(e);
+                    e.mem.set_u32(block + 4, vt);
+                    e.mem.set_u32(g + 0x24, block + 4);
+                }
+            }
+            vec![g]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The cell collection: the triangles of the cell of `point` appended to the list (`00691820`),
+/// the list sorted (`0069aeb0`), the indexes equal to the one before gathered in a local word
+/// array and removed from the last to the first (`0069add0`).
+#[test]
+fn ea_collect() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_d4b0,
+            element_array::grid_collect_triangles(Ptr<_>, Ptr<_>, u32, Ptr<_>)
+        ))
+        .common()
+        // The `_ftol2` `typed_call!` (crt family) goes by address.
+        .goes_by_address(&[0x00ec_62c0])
+        .by(base)
+        .plain(0x0069_d4b0)
+        .inputs(&inputs(&[
+            &[Input::F32, Input::F32Swept(0x40a0_0000)],
+            &[Input::Of(&[0, 1])],
+        ]))
+        // Each case runs the collect loop's calls, so the sweep is narrower than most.
+        .float_sweep(8)
+        .setup(|e, case| {
+            let w = world(e);
+            // The cell list's element slot, and the sort, duplicate-index and remove doubles.
+            e.register(0x005e_eda0, |e, a| {
+                (e.mem.u32(a[0] + 4) + 2 * a[1]).into_ret()
+            });
+            e.register(0x0069_aeb0, |e, a| {
+                let size = e.mem.u32(a[0] + 8);
+                let buffer = e.mem.u32(a[0] + 4);
+                let mut items: Vec<u16> = (0..size).map(|i| e.mem.u16(buffer + 2 * i)).collect();
+                items.sort_unstable();
+                for (i, v) in items.iter().enumerate() {
+                    e.mem.set_u16(buffer + 2 * i as u32, *v);
+                }
+                Ret::default()
+            });
+            e.register(0x0043_8660, |e, a| {
+                let buffer = e.mem.alloc(0x20);
+                e.mem.set_u32(a[0] + 4, buffer);
+                e.mem.set_u32(a[0] + 8, 0);
+                ret(a[0])
+            });
+            e.register(0x007c_b2e0, |e, a| {
+                let size = e.mem.u32(a[0] + 8);
+                let value = e.mem.u32(a[1]);
+                let buffer = e.mem.u32(a[0] + 4);
+                e.mem.set_u32(buffer + 4 * size, value);
+                e.mem.set_u32(a[0] + 8, size + 1);
+                ret(0)
+            });
+            e.register(0x0043_8690, |_, _| Ret::default());
+            e.register(0x0069_add0, |e, a| {
+                let size = e.mem.u32(a[0] + 8);
+                let buffer = e.mem.u32(a[0] + 4);
+                for i in a[1]..size.saturating_sub(1) {
+                    let v = e.mem.u16(buffer + 2 * (i + 1));
+                    e.mem.set_u16(buffer + 2 * i, v);
+                }
+                e.mem.set_u32(a[0] + 8, size.saturating_sub(1));
+                Ret::default()
+            });
+            let grid = w.mesh + 0xa8;
+            let p = point(e, [bits(case, 0), bits(case, 1), ONE]);
+            let data = e.mem.alloc(0x80);
+            let list = array(e, data, 0, 0x40);
+            vec![grid, p, case.word(2), list]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The cell corner: `column * cell_x + min.x`, `row * cell_y + min.y` and the minimum z bound
+/// written to `out` by `00416870`.
+#[test]
+fn ea_corner() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_d790,
+            element_array::grid_cell_corner(Ptr<_>, Ptr<_>, u32, u32) -> Ptr
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_d790)
+        .inputs(&inputs(&[
+            &[Input::Of(&[0, 1, 2, 3, 12])],
+            &[Input::Of(&[0, 1, 3])],
+            &[Input::F32, Input::F32Swept(TEN)],
+        ]))
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            let g = w.mesh + 0xa8;
+            e.mem.set_u32(g + 4, bits(case, 2)); // cell_x
+            e.mem.set_u32(g + 0xc, bits(case, 3)); // min_x
+            e.mem.set_u32(g + 8, bits(case, 2)); // cell_y, as cell_x
+            e.mem.set_u32(g + 0x10, bits(case, 3)); // min_y, as min_x
+            e.mem.set_u32(g + 0x14, TEN); // min_z
+            let out = e.mem.alloc(0xc);
+            e.mem.set_u32(out, 0xdead_beef);
+            e.mem.set_u32(out + 4, 0x7f80_0001);
+            vec![g, out, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The grid set-up: both bounds copied, the side sized from the triangle count (1 up to 16, else
+/// `count / 50 + 2` clamped to 2..12 by `00647bd0`), the box's size divided by the side
+/// (`004941c0`) with the absolute x and y stored as the cell lengths, then the `side * side`
+/// cells allocated behind a count word (`operator new`, `00ec782f`) — or no cells when the
+/// allocation fails.
+#[test]
+fn ea_setup() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_d800,
+            element_array::grid_setup(Ptr<_>, Ptr, Ptr, u32)
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_d800)
+        .inputs(&inputs(&[
+            &[Input::Of(&[0, 1, 16, 17, 100, 150, 2000, 0xffff_ffff])],
+            &[Input::Of(&[0, 1])],
+            &[Input::F32, Input::F32Swept(0x41a0_0000), Input::F32Swept(0)],
+        ]))
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let fail = case.word(1) != 0;
+            e.register_double(0x0040_1000, move |e, a| {
+                if fail {
+                    ret(0)
+                } else {
+                    e.mem.alloc(a[0].max(1)).into_ret()
+                }
+            });
+            e.register(0x00ec_782f, |_, _| Ret::default());
+            let g = e.mem.alloc(0x28);
+            e.mem.set_u32(g, 9);
+            let min = point(e, [ONE, TWO, HALF]);
+            let max = case_point(e, case, 2);
+            vec![g, min, max, case.word(0)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The doubles the load/save helpers of run_006b4850 call: a real `00401460` copy, the file's
+/// byte `00401680` and the save flag `00401500`, the word fix-up `00401080` (byte-swapping when
+/// `fix_swaps`), the allocation `00401000` (failing when `alloc_fails`), the extra object's
+/// constructor `0069bcf0`, load `0069c8f0`, size `0069c460` and save `0069c4c0`, the element's
+/// fill `00690860`, the local's constructor `0042fb00` and destructor `0042fa40`, and the compile
+/// index `00485d50`.
+fn ls_doubles(
+    e: &mut Engine,
+    file_flag: bool,
+    save_flag: bool,
+    extra_size: u32,
+    alloc_fails: bool,
+    fill: bool,
+    fix_swaps: bool,
+) {
+    e.register(0x0040_1460, |e, a| {
+        let bytes = e.mem.bytes(a[1], a[2]);
+        e.mem.write(a[0], &bytes);
+        Ret::default()
+    });
+    e.register_double(0x0040_1680, move |_, _| {
+        if file_flag {
+            1u32.into_ret()
+        } else {
+            Ret::default()
+        }
+    });
+    e.register_double(0x0040_1500, move |_, _| {
+        if save_flag {
+            0x101u32.into_ret()
+        } else {
+            0x100u32.into_ret()
+        }
+    });
+    e.register_double(0x0040_1080, move |e, a| {
+        if fix_swaps {
+            let word = e.mem.u32(a[0]);
+            e.mem.set_u32(a[0], word.swap_bytes());
+        }
+        Ret::default()
+    });
+    e.register_double(0x0040_1000, move |e, a| {
+        if alloc_fails {
+            Ret::default()
+        } else {
+            e.mem.alloc(a[0]).into_ret()
+        }
+    });
+    e.register(0x0069_bcf0, |_, a| a[0].into_ret());
+    e.register(0x0069_c8f0, |_, _| Ret::default());
+    e.register_double(0x0069_c460, move |_, _| extra_size.into_ret());
+    e.register(0x0069_c4c0, |_, _| Ret::default());
+    e.register_double(0x0069_0860, move |e, a| {
+        e.mem.set_u32(a[1], a[0]);
+        ret(u32::from(fill))
+    });
+    e.register_double(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        ret(a[0])
+    });
+    e.register(0x0042_fa40, |_, _| Ret::default());
+    e.register(0x0048_5d50, |_, _| Ret::default());
+}
+
+/// The scalar deleting destructor: the body `0069bda0` runs on `this`, `this` is freed with
+/// `00401030` when bit 0 of `flags` is set, and `this` comes back.
+#[test]
+fn ls_delete() {
+    Diff::new(entry!(0x006b_4850, loadsave::scalar_delete(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006b_4850)
+        .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff_ffff])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0069_bda0, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            let this = e.mem.alloc(0x60);
+            vec![this, case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The fixed-part load: each field copied from the record and, when the file's byte is set,
+/// fixed up word by word; the compile index `00485d50` given for +0 and +4; the 0x38-byte object
+/// at +0x58 made (null when the allocation fails) and read when bit 0x20 of +8 is set, the data
+/// moving on by its size; the version word read with `version` 10 or more.
+#[test]
+fn ls_load() {
+    Diff::new(entry!(
+        0x006b_4b50,
+        loadsave::load_fixed_part(Ptr, u32, Ptr, i32)
+    ))
+    .common()
+    // The compile index `00485d50` (forms family) goes by address.
+    .goes_by_address(&[0x0048_5d50])
+    .plain(0x006b_4b50)
+    .inputs(&[
+        Input::Of(&[0, 1]),                 // the file's byte
+        Input::Of(&[0x1, 0x20, 0x21, 0x0]), // the flags word read to +8
+        Input::Of(&[0, 1]),                 // the allocation fails
+        Input::Of(&[9, 10, 11]),            // version
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        ls_doubles(
+            e,
+            case.word(0) != 0,
+            false,
+            0x10,
+            case.word(2) != 0,
+            true,
+            false,
+        );
+        let this = e.mem.alloc(0x60);
+        let data = e.mem.alloc(0x40);
+        e.mem.set_u32(data, case.word(1));
+        for i in 1..16u32 {
+            e.mem.set_u32(data + 4 * i, 0x100 + i);
+        }
+        let file = e.mem.alloc(0x300);
+        vec![this, data, file, case.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The fixed part's byte count: 0x1c plus 4, plus the extra object's size when there is one.
+#[test]
+fn ls_fixed_size() {
+    Diff::new(entry!(0x006b_4880, loadsave::fixed_part_size(Ptr) -> u32))
+        .common()
+        .plain(0x006b_4880)
+        .inputs(&[
+            Input::Of(&[0, 1]),                 // an object at +0x58
+            Input::Of(&[0, 0x10, 0xffff_ffff]), // its size
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            let extra_size = case.word(1);
+            e.register_double(0x0069_c460, move |_, _| extra_size.into_ret());
+            let this = e.mem.alloc(0x60);
+            if case.word(0) != 0 {
+                e.mem.set_u32(this + 0x58, 0x5000);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The fixed-part save: each field put in a local, fixed up there when the save flag is set and
+/// copied out; the word at +0 replaced by `0084e3a0` of the object at +0x54 when there is one
+/// and its answer differs (asked twice); the word at +4 set to `0084e3a0` of the object at
+/// +0x1c; the extra object at +0x58 writing itself and moving the data on by its size; last the
+/// float at +0x20, quieted through the x87.
+#[test]
+fn ls_save() {
+    Diff::new(entry!(0x006b_48f0, loadsave::save_fixed_part(Ptr, u32)))
+        .common()
+        .plain(0x006b_48f0)
+        .inputs(&[
+            Input::Of(&[0, 1]), // the save flag
+            Input::Of(&[0, 1]), // an owner at +0x54
+            Input::Of(&[0, 1]), // the owner's id differs from +0
+            Input::Of(&[0, 1]), // the extra object at +0x58
+            Input::Of(&[0, 0x7f80_0001, 0x7fc0_0001, 0x3f80_0000, 0xffc0_0001]), // the float at +0x20
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            ls_doubles(e, false, case.word(0) != 0, 0x10, false, true, true);
+            let this = e.mem.alloc(0x60);
+            for i in 0..8u32 {
+                e.mem.set_u32(this + 4 * i, 0x100 + i);
+            }
+            e.mem.set_u32(this + 0x20, case.word(4));
+            if case.word(1) != 0 {
+                let owner_id = if case.word(2) != 0 { 0x555 } else { 0x100 };
+                let owner = e.mem.alloc(0x10);
+                e.mem.set_u32(owner + 0xc, owner_id);
+                e.mem.set_u32(this + 0x54, owner);
+            }
+            let object = e.mem.alloc(0x10);
+            e.mem.set_u32(object + 0xc, 0x777);
+            e.mem.set_u32(this + 0x1c, object);
+            if case.word(3) != 0 {
+                e.mem.set_u32(this + 0x58, 0x6000);
+            }
+            let data = e.mem.alloc(0x40);
+            vec![this, data]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The connection arrays' byte count: a count word and 4 bytes per element for each of the
+/// arrays at +0x24, +0x34 and +0x44.
+#[test]
+fn ls_connections_size() {
+    Diff::new(entry!(0x006b_4e10, loadsave::connections_size(Ptr) -> u32))
+        .common()
+        .plain(0x006b_4e10)
+        .inputs(&[
+            Input::Of(&[0, 1, 4]),           // the first array's count
+            Input::Of(&[0, 2]),              // the second array's count
+            Input::Of(&[0, 3, 0x3fff_ffff]), // the third array's count
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            let this = e.mem.alloc(0x50);
+            e.mem.set_u32(this + 0x24 + 8, case.word(0));
+            e.mem.set_u32(this + 0x34 + 8, case.word(1));
+            e.mem.set_u32(this + 0x44 + 8, case.word(2));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The connection arrays' save: each array's count first, then for the first two one word per
+/// element through the constructed local, filled by the element's `00690860` (the slot left as
+/// it is when that answers false), the word `0084e3a0` of the local's object; for the third, 0
+/// for a null element and the element's `0084e3a0` otherwise; every word fixed up in the local
+/// when the save flag is set.
+#[test]
+fn ls_save_connections() {
+    Diff::new(entry!(0x006b_4e80, loadsave::save_connections(Ptr, u32)))
+        .common()
+        // The local's constructor and destructor (`0042fb00` / `0042fa40`, extra-data family) go
+        // by address.
+        .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
+        .plain(0x006b_4e80)
+        .inputs(&[
+            Input::Of(&[0, 1]),    // the save flag
+            Input::Of(&[0, 1, 2]), // the first array's count
+            Input::Of(&[0, 1]),    // the second array's count
+            Input::Of(&[0, 1, 2]), // the third array's count
+            Input::Of(&[0, 1]),    // the element's fill answers true
+            Input::Of(&[0, 1]),    // the third array's first element is null
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            ls_doubles(
+                e,
+                false,
+                case.word(0) != 0,
+                0x10,
+                false,
+                case.word(4) != 0,
+                true,
+            );
+            let this = e.mem.alloc(0x50);
+            // The elements: objects with an id at +0xc.
+            let a = e.mem.alloc(0x10);
+            e.mem.set_u32(a + 0xc, 0xa1);
+            let b = e.mem.alloc(0x10);
+            e.mem.set_u32(b + 0xc, 0xa2);
+            let c = e.mem.alloc(0x10);
+            e.mem.set_u32(c + 0xc, 0xb1);
+            let d = e.mem.alloc(0x10);
+            e.mem.set_u32(d + 0xc, 0xc1);
+            let slots = e.mem.alloc(0x20);
+            e.mem.set_u32(slots, a);
+            e.mem.set_u32(slots + 4, b);
+            e.mem.set_u32(slots + 8, c);
+            e.mem
+                .set_u32(slots + 0xc, if case.word(5) != 0 { 0 } else { d });
+            e.mem.set_u32(slots + 0x10, d);
+            // The arrays at +0x24, +0x34 and +0x44: data at +4, count at +8.
+            e.mem.set_u32(this + 0x24 + 4, slots);
+            e.mem.set_u32(this + 0x24 + 8, case.word(1));
+            e.mem.set_u32(this + 0x34 + 4, slots + 8);
+            e.mem.set_u32(this + 0x34 + 8, case.word(2));
+            e.mem.set_u32(this + 0x44 + 4, slots + 0xc);
+            e.mem.set_u32(this + 0x44 + 8, case.word(3));
+            let out = e.mem.alloc(0x40);
+            for i in 0..16u32 {
+                e.mem.set_u32(out + 4 * i, 0xeeee);
+            }
+            vec![this, out]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- The navmesh search's straight-line point (navmeshsearchslpoint) ----
+
+/// The destructor body `006ac1b0`: the vtable `0106b96c`, the target location's destructor
+/// (`004ff7e0` at +0x20A4), then the `NavMeshSearch` base's (`006a6b00`).
+#[test]
+fn slp_dtor_c1b0() {
+    Diff::new(entry!(0x006a_c1b0, slpoint::sl_point_dtor(Ptr)))
+        .common()
+        .plain(0x006a_c1b0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(0x006a_6b00, |_, _| Ret::default());
+            vec![e.mem.alloc(0x2110)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The scalar deleting destructor `006ac180`: `006ac1b0`, then `operator delete` (`00401030`)
+/// when bit 0 of `flags` is set.
+#[test]
+fn slp_delete_c180() {
+    Diff::new(entry!(0x006a_c180, slpoint::sl_point_delete(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006a_c180)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(0x006a_6b00, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            vec![e.mem.alloc(0x2110), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The two request-taking search runs' environment: the search at `this`, a request whose goal
+/// (+0x34), radius (+0x68) and base float (+0x74) are set, the scrap arrays' bases and set-ups,
+/// the search run `006a6b70` answering the case, the scrap dtors, and the request's outer and
+/// inner floats (`006d2c40`, `006d2c20`).
+fn slp_request_case(e: &mut Engine, case: &Case) -> (u32, u32) {
+    stand_ins(e);
+    e.register(0x006a_bf60, |_, _| Ret::default());
+    e.register(0x009a_3d00, |_, _| Ret::default());
+    e.register(0x006a_bf90, |_, _| Ret::default());
+    e.register(0x0040_1020, |_, _| ret(0x4400));
+    e.register(0x00aa_42e0, |_, _| ret(0x4401));
+    // The link scrap constructor's set-up allocates through its vtable's slot 1.
+    e.mem.set_u32(0x0106_b8b4 + 4, VT_FN + 4);
+    e.register(0x006a_bde0, |_, _| Ret::default());
+    e.register(0x006a_bc50, |_, _| Ret::default());
+    let outer = f64::from(f32::from_bits(case.word(5)));
+    let inner = f64::from(f32::from_bits(case.word(6)));
+    e.register_double(0x006d_2c40, move |_, _| ret_f(outer));
+    e.register_double(0x006d_2c20, move |_, _| ret_f(inner));
+    let run = case.word(7);
+    e.register_double(0x006a_6b70, move |_, _| ret(run));
+    let this = e.mem.alloc(0x2110);
+    let request = e.mem.alloc(0x80);
+    let goal = e.mem.alloc(0x28);
+    for i in 0..10u32 {
+        e.mem.set_u32(goal + 4 * i, 0x5a5a_0000 + i);
+    }
+    e.mem.set_u32(request + 0x34, goal);
+    e.mem.set_u32(request + 0x68, TEN);
+    e.mem.set_u32(request + 0x74, case.word(4));
+    (this, request)
+}
+
+/// The run `006ac220` (`RET 0xC`): takes the request, builds the local node and link scrap arrays
+/// (reserve 0x20), runs `006a6b70(request, first, second, nodes, links, 0)`, destroys them and
+/// returns the run's byte.
+#[test]
+fn slp_run_c220() {
+    Diff::new(entry!(0x006a_c220, slpoint::sl_point_run(Ptr, u32, u32, u32) -> bool))
+        .common()
+        .plain(0x006a_c220)
+        .inputs(&[
+            Input::Word,                             // 0: first
+            Input::Word,                             // 1: second
+            Input::Word,                             // 2: (unused here)
+            Input::Word,                             // 3: (unused here)
+            Input::Of(&[ONE, TWO, TEN, 0]),          // 4: the request's base float (+0x74)
+            Input::Of(&[0x4000_0000, 0x3f80_0000]),  // 5: outer (006d2c40)
+            Input::Of(&[0x4120_0000, 0xc000_0000]),  // 6: inner (006d2c20)
+            Input::Of(&[0, 1, 0x1234, 0xffff_ffff]), // 7: the run's result
+        ])
+        .setup(|e, case| {
+            let (this, request) = slp_request_case(e, case);
+            vec![this, request, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The run `006ac340` (`RET 0x14`): takes the request and returns `006a6b70`'s EAX.
+#[test]
+fn slp_run_word_c340() {
+    Diff::new(entry!(
+        0x006a_c340,
+        slpoint::sl_point_run_word(Ptr, u32, u32, u32, u32, u32) -> u32
+    ))
+    .common()
+    .plain(0x006a_c340)
+    .inputs(&[
+        Input::Word,                             // 0: a
+        Input::Word,                             // 1: b
+        Input::Word,                             // 2: c
+        Input::Word,                             // 3: d
+        Input::Of(&[ONE, TWO, TEN, 0]),          // 4: the request's base float (+0x74)
+        Input::Of(&[0x4000_0000, 0x3f80_0000]),  // 5: outer (006d2c40)
+        Input::Of(&[0x4120_0000, 0xc000_0000]),  // 6: inner (006d2c20)
+        Input::Of(&[0, 1, 0x1234, 0xffff_ffff]), // 7: the run's result
+    ])
+    .setup(|e, case| {
+        let (this, request) = slp_request_case(e, case);
+        vec![
+            this,
+            request,
+            case.word(0),
+            case.word(1),
+            case.word(2),
+            case.word(3),
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The straight-line point test's and `IsGoalNode`'s environment: the world, the exe's doubles
+/// (the min length `01032980`, the nudge `01020758`, the half step `01011588`) and the up vector
+/// (`011a9484`), the by-address callees' stand-ins (the straight line `006d7350` answers `clear`,
+/// the height `00697730` stores `height`), the holder chain, the dispatch and crt callees, and the
+/// search `this` with its request floats (far 20, near 0.5, base 2, width 2) and target location.
+fn slp_case(e: &mut Engine, clear: bool, height: u32) -> (World, u32) {
+    let w = world(e);
+    e.map(0x0102_0000, 0x1000);
+    e.map(0x0103_2000, 0x1000);
+    e.map(0x011a_9000, 0x1000);
+    e.mem.set_f64(0x0103_2980, 0.01);
+    e.mem.set_f64(0x0102_0758, 1.0);
+    e.mem.set_f64(0x0101_1588, 0.5);
+    point_at(e, 0x011a_9484, [0, 0, ONE]);
+    // `004578c0`: this -= other.
+    e.register(0x0045_78c0, |e, a| {
+        for i in 0..3u32 {
+            let v = e.mem.f32(a[0] + 4 * i) - e.mem.f32(a[1] + 4 * i);
+            e.mem.set_f32(a[0] + 4 * i, v);
+        }
+        Ret::default()
+    });
+    // `0053d1a0`: the unit cross with the up vector (0, 0, 1): (y, -x, 0) unitized.
+    e.register(0x0053_d1a0, |e, a| {
+        let (x, y) = (e.mem.f32(a[0]), e.mem.f32(a[0] + 4));
+        let (cx, cy) = (y, -x);
+        let len = (cx * cx + cy * cy).sqrt();
+        let (cx, cy) = if len > 0.0 {
+            (cx / len, cy / len)
+        } else {
+            (0.0, 0.0)
+        };
+        e.mem.set_f32(a[1], cx);
+        e.mem.set_f32(a[1] + 4, cy);
+        e.mem.set_f32(a[1] + 8, 0.0);
+        ret(a[1])
+    });
+    // `006dd0d0`: the location at out, the other location's fields, the point and the triangle 1.
+    e.register(0x006d_d0d0, |e, a| {
+        for i in 0..10u32 {
+            let word = e.mem.u32(a[2] + 4 * i);
+            e.mem.set_u32(a[0] + 4 * i, word);
+        }
+        for i in 0..3u32 {
+            let word = e.mem.u32(a[1] + 4 * i);
+            e.mem.set_u32(a[0] + 4 + 4 * i, word);
+        }
+        e.mem.set_u16(a[0] + 0x24, 1);
+        ret(a[0])
+    });
+    e.register_double(0x006d_7350, move |_, _| ret(u32::from(clear)));
+    // `005c3420`: the location's position into out.
+    e.register(0x005c_3420, |e, a| {
+        for i in 0..3u32 {
+            let word = e.mem.u32(a[0] + 4 + 4 * i);
+            e.mem.set_u32(a[1] + 4 * i, word);
+        }
+        ret(a[1])
+    });
+    // `00697440`: the triangle's center into out.
+    e.register(0x0069_7440, |e, a| {
+        let tdata = e.mem.u32(a[0] + 0x38 + 4) + 0x10 * (a[1] & 0xffff);
+        let vdata = e.mem.u32(a[0] + 0x28 + 4);
+        for axis in 0..3u32 {
+            let mut sum = 0.0f32;
+            for j in 0..3u32 {
+                let v = e.mem.u16(tdata + 2 * j);
+                sum += e.mem.f32(vdata + 0xc * u32::from(v) + 4 * axis);
+            }
+            e.mem.set_f32(a[2] + 4 * axis, sum / 3.0);
+        }
+        ret(a[2])
+    });
+    // `0068f160`: the addresses of the triangle's three vertex positions.
+    e.register(0x0068_f160, |e, a| {
+        let tdata = e.mem.u32(a[0] + 0x38 + 4) + 0x10 * (a[1] & 0xffff);
+        let vdata = e.mem.u32(a[0] + 0x28 + 4);
+        for j in 0..3u32 {
+            let v = e.mem.u16(tdata + 2 * j);
+            e.mem.set_u32(a[2] + 4 * j, vdata + 0xc * u32::from(v));
+        }
+        Ret::default()
+    });
+    // `00457910`: unitize, the length as a double.
+    e.register(0x0045_7910, |e, a| {
+        let v = [e.mem.f32(a[0]), e.mem.f32(a[0] + 4), e.mem.f32(a[0] + 8)];
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if l > 0.0 {
+            for i in 0..3u32 {
+                e.mem.set_f32(a[0] + 4 * i, v[i as usize] / l);
+            }
+        }
+        ret_f(f64::from(l))
+    });
+    e.register(0x004e_4450, |_, a| {
+        ret_f(f64::from(f32::from_bits(a[0])).ceil())
+    });
+    e.register(0x004e_7560, |e, a| {
+        let (x, y) = (e.mem.f32(a[0]), e.mem.f32(a[0] + 4));
+        ret_f(f64::from((x * x + y * y).sqrt()))
+    });
+    e.register_double(0x0069_7730, move |e, a| {
+        e.mem.set_u32(a[3], height);
+        ret(1)
+    });
+    // The holder chain the navmesh lookup runs.
+    e.register(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        ret(a[0])
+    });
+    e.register(0x0042_fa40, |_, _| Ret::default());
+    e.register(0x0068_f320, |_, _| ret(0));
+    e.register(0x0046_4ff0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        ret(a[0])
+    });
+    e.register(0x0042_f4c0, |e, a| {
+        let word = e.mem.u32(a[1]);
+        e.mem.set_u32(a[0], word);
+        ret(a[0])
+    });
+    // The dispatch and crt callees the typed code reaches by address.
+    e.register(0x0045_bb20, |e, a| {
+        let s = f32::from_bits(a[2]);
+        for i in 0..3u32 {
+            let v = e.mem.f32(a[0] + 4 * i) * s;
+            e.mem.set_f32(a[1] + 4 * i, v);
+        }
+        ret(a[1])
+    });
+    e.register(0x0045_2dc0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        e.mem.set_u32(a[0] + 4, a[2]);
+        ret(a[0])
+    });
+    e.register(0x00ec_62c0, |_, a| {
+        let v = f64::from_bits(u64::from(a[0]) | u64::from(a[1]) << 32);
+        let i = v as i64;
+        Ret {
+            eax: i as u32,
+            edx: (i >> 32) as u32,
+            ..Ret::default()
+        }
+    });
+    let this = e.mem.alloc(0x2110);
+    e.mem.set_u32(this + 0x20f4, 0x41a0_0000); // far 20.0
+    e.mem.set_u32(this + 0x20f0, HALF); // near 0.5
+    e.mem.set_u32(this + 0x20f8, TWO); // base 2.0
+    e.mem.set_u32(this + 0x20fc, TWO); // width 2.0
+    let target = this + 0x20a4;
+    e.mem.set_u32(target, 0x0102_583c);
+    e.mem.set_u32(target + 0x10, w.info);
+    e.mem.set_u16(target + 0x24, 1);
+    (w, this)
+}
+
+/// The straight-line point test `006ac8b0`: the segment's ranges, the side direction, the three
+/// straight lines, the navmesh-and-triangle at the test point, and the height's raise (or the
+/// circle move when the height is negative and `to` is above the test start).
+#[test]
+fn slp_test_c8b0() {
+    Diff::new(entry!(
+        0x006a_c8b0,
+        slpoint::sl_point_test(Ptr, Ptr, Ptr, u32, Ptr) -> bool
+    ))
+    .common()
+    // The holder and the dispatch/crt `typed_call!`s go by address.
+    .goes_by_address(&[
+        0x0042_fb00,
+        0x0042_fa40,
+        0x0045_bb20,
+        0x0045_2dc0,
+        0x00ec_62c0,
+    ])
+    .plain(0x006a_c8b0)
+    .inputs(&[
+        // 0..2: from (kept moderate: denormals take the x87 helpers' exact paths); 1e-5 takes the
+        // segment's nudge path.
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        // 3..5: to
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[ONE, TWO, 0xc000_0000, 0x3727_c5ac]),
+        Input::Of(&[0, 1]),            // 6: the straight lines clear
+        Input::Of(&[HALF, MINUS_ONE]), // 7: the height
+    ])
+    .setup(|e, case| {
+        let (w, this) = slp_case(e, case.word(6) != 0, case.word(7));
+        let from = point(e, [case.word(0), case.word(1), case.word(2)]);
+        let to = point(e, [case.word(3), case.word(4), case.word(5)]);
+        let out = e.mem.alloc(0xc);
+        vec![this, from, to, w.mesh, out]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `IsGoalNode` `006ac3f0`: the range tests against the triangle's point, the node's center try
+/// (`006ac8b0`), then the sweep across the triangle's extent at half-step offsets.
+#[test]
+fn slp_is_goal_c3f0() {
+    Diff::new(entry!(0x006a_c3f0, slpoint::sl_point_is_goal(Ptr, Ptr) -> bool))
+        .common()
+        // The holder and the dispatch/crt `typed_call!`s go by address.
+        .goes_by_address(&[
+            0x0042_fb00,
+            0x0042_fa40,
+            0x0045_bb20,
+            0x0045_2dc0,
+            0x00ec_62c0,
+        ])
+        .plain(0x006a_c3f0)
+        .inputs(&inputs(&[
+            &[Input::F32Swept(ONE)],               // 0: the target's x
+            &[Input::F32Swept(TWO)],               // 1: the target's y
+            &[Input::F32Swept(HALF)],              // 2: the target's z
+            &[Input::Of(&[0, 1])],                 // 3: the straight lines clear
+            &[Input::Of(&[HALF, MINUS_ONE, TEN])], // 4: the height
+        ]))
+        // The sweep's counts stay small: the span is the triangle's extent, not the target's.
+        .float_sweep(16)
+        .setup(|e, case| {
+            let (w, this) = slp_case(e, case.word(3) != 0, case.word(4));
+            point_at(
+                e,
+                this + 0x20a4 + 4,
+                [bits(case, 0), bits(case, 1), bits(case, 2)],
+            );
+            vec![this, w.node]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- The hkpEntityActivationListener interface (run_006c00d0) ----
+
+/// The interface object: `this` allocated with a garbage first word, so the vtable store is
+/// seen. `operator delete` stands in as a no-op: the call's words compare in the call log.
+fn al_case(e: &mut Engine, word: u32) -> u32 {
+    e.register(0x0040_1030, |_, _| Ret::default());
+    let this = e.mem.alloc(8);
+    e.mem.set_u32(this, word);
+    this
+}
+
+/// The constructor: the vtable `0106c3c4` stored at `+0`, `this` answered.
+#[test]
+fn al_new() {
+    Diff::new(entry!(
+        0x006c_0100,
+        activation_listener::activation_listener_new(Ptr) -> Ptr
+    ))
+    .common()
+    .plain(0x006c_0100)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![al_case(e, 0xdead_beef)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The destructor body: the vtable `0106c3c4` re-stored at `+0`.
+#[test]
+fn al_destructor() {
+    Diff::new(entry!(
+        0x006c_0150,
+        activation_listener::activation_listener_destructor(Ptr)
+    ))
+    .common()
+    .plain(0x006c_0150)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![al_case(e, 0x1234_5678)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The forwarder: hands `this` to the destructor body `006c0150`, which stores the vtable.
+#[test]
+fn al_forwarder() {
+    Diff::new(entry!(
+        0x006c_0170,
+        activation_listener::activation_listener_forwarder(Ptr)
+    ))
+    .common()
+    .plain(0x006c_0170)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![al_case(e, 0x1234_5678)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The scalar deleting destructor (plain `RET`): the forwarder `006c0170` (the vtable through
+/// `006c0150`), the object freed (`00401030`) when bit 0 of `flags` is set, `this` answered.
+#[test]
+fn al_delete_00d0() {
+    Diff::new(entry!(
+        0x006c_00d0,
+        activation_listener::deleting_destructor_00d0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006c_00d0)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2, 3, 0xffff_fffe, 0xffff_ffff]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        vec![al_case(e, 0x1234_5678), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The scalar deleting destructor (`thiscall`, `RET 4`): the destructor body `006c0150`
+/// directly (the vtable), the object freed (`00401030`) when bit 0 of `flags` is set, `this`
+/// answered.
+#[test]
+fn al_delete_0120() {
+    Diff::new(entry!(
+        0x006c_0120,
+        activation_listener::deleting_destructor_0120(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006c_0120)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2, 3, 0xffff_fffe, 0xffff_ffff]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        vec![al_case(e, 0x1234_5678), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+// ---- Circle geometry (run_006bab00) ----
+
+/// The exe's constants the `run_006bab00` translations read: `1.0` at `01012070`, `0.001` at
+/// `01017d00` and `0.5` at `01011588` (`0.0` at `01012060` is `stand_ins`'s).
+fn circle_globals(e: &mut Engine) {
+    e.set_global(0x0101_2070, 1.0f64);
+    e.mem.set_f32(0x0101_7d00, 0.001);
+    e.set_global(0x0101_1588, 0.5f64);
+}
+
+/// A circle (centre at the case's `i`, radius at `i + 3`).
+fn circle_at(e: &mut Engine, case: &Case, i: usize) -> u32 {
+    let c = e.mem.alloc(0x10);
+    point_at(e, c, [bits(case, i), bits(case, i + 1), bits(case, i + 2)]);
+    e.mem.set_u32(c + 0xc, bits(case, i + 3));
+    c
+}
+
+/// A segment from the case at `i`.
+fn segment_at(e: &mut Engine, case: &Case, i: usize) -> u32 {
+    let s = e.mem.alloc(0x18);
+    point_at(e, s, [bits(case, i), bits(case, i + 1), bits(case, i + 2)]);
+    point_at(
+        e,
+        s + 0xc,
+        [bits(case, i + 3), bits(case, i + 4), bits(case, i + 5)],
+    );
+    s
+}
+
+/// Adds the offset to both of the segment's points.
+#[test]
+fn circle_add_offset() {
+    for base in BY_THREAD {
+        Diff::new(entry!(0x006b_b510, circle::add_offset(Ptr<_>, Ptr<_>)))
+            .common()
+            .by(base)
+            .plain(0x006b_b510)
+            .inputs(&inputs(&[&P3, &P3, &P3]))
+            .max_cases(256)
+            .float_sweep(FLOAT_SWEEP)
+            .setup(|e, case| {
+                stand_ins(e);
+                let segment = segment_at(e, case, 0);
+                let offset = point(e, [bits(case, 6), bits(case, 7), bits(case, 8)]);
+                vec![segment, offset]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// The segment's direction (end minus start) into `out`.
+#[test]
+fn circle_direction() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_b540,
+            circle::direction(Ptr<_>, Ptr<_>) -> Ptr
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_b540)
+        .inputs(&inputs(&[&P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let segment = segment_at(e, case, 0);
+            let out = e.mem.alloc(0xc);
+            vec![segment, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Where the segment crosses the circle's unit circle: the kind and per crossing its end flag,
+/// point and parameter.
+#[test]
+fn segment_circle() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_ac20,
+            circle::segment_circle(Ptr<_>, Ptr<_>, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_ac20)
+        .inputs(&inputs(&[&P3, &[Input::F32], &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            circle_globals(e);
+            let circle = circle_at(e, case, 0);
+            let segment = segment_at(e, case, 4);
+            let out = e.mem.alloc(0x24);
+            vec![circle, segment, out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// A random point in a triangle: the draws come from a stand-in at `005c5420`, one of four
+/// sequences by the case (some redraw while the sum is above 1).
+#[test]
+fn circle_random_in_triangle() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_bad0,
+            circle::random_in_triangle(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr
+        ))
+        .common()
+        .by(base)
+        // The `0045bb20` scaler's `typed_call!` (dispatch family) goes by address.
+        .goes_by_address(&[0x0045_bb20])
+        .plain(0x006b_bad0)
+        .inputs(&inputs(&[&P3, &P3, &P3, &[Input::Of(&[0, 1, 2, 3])]]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            circle_globals(e);
+            let sequences: [[f64; 6]; 4] = [
+                [0.8, 0.7, 0.25, 0.5, 0.1, 0.2],
+                [0.25, 0.5, 0.3, 0.4, 0.1, 0.2],
+                [0.9, 0.9, 0.9, 0.9, 0.2, 0.3],
+                [0.5, 0.5, 0.1, 0.1, 0.6, 0.6],
+            ];
+            let seq = sequences[case.word(9) as usize & 3];
+            let draws = Cell::new(0usize);
+            e.register_double(0x005c_5420, move |_, _| {
+                let v = seq[draws.get().min(seq.len() - 1)];
+                draws.set(draws.get() + 1);
+                ret_f(v)
+            });
+            let a = point(e, [bits(case, 0), bits(case, 1), bits(case, 2)]);
+            let b = point(e, [bits(case, 3), bits(case, 4), bits(case, 5)]);
+            let c = point(e, [bits(case, 6), bits(case, 7), bits(case, 8)]);
+            let out = e.mem.alloc(0xc);
+            vec![out, a, b, c]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The test between two circles and the object `other` (an arc), which `006a0660` answers for the
+/// two intersection points.
+#[test]
+fn circle_test() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_b8b0,
+            circle::circle_test(Ptr<_>, Ptr, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_b8b0)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32],
+            &P3,
+            &[Input::F32],
+            &F2,
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            circle_globals(e);
+            let first = circle_at(e, case, 0);
+            let second = circle_at(e, case, 4);
+            let other = e.mem.alloc(0x14);
+            point_at(e, other, [bits(case, 8), bits(case, 9), 0]);
+            e.mem.set_u32(other + 8, bits(case, 8));
+            e.mem.set_u32(other + 0xc, bits(case, 9));
+            e.mem.set_u32(other + 0x10, case.word(10));
+            vec![first, other, second]
+        })
+        .run()
+        .assert_same();
+    }
 }

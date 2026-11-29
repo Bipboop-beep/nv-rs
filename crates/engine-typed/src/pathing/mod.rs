@@ -692,5 +692,75 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006c_93a0, pathbuilder::clear_loaded_range(Ptr<pathbuilder::PathingSolution>)),
         entry!(0x006c_93d0, pathbuilder::reset_loaded_range(Ptr<pathbuilder::PathBuilder>) -> u32),
         entry!(0x006c_93f0, pathbuilder::reset_nodes(Ptr<pathbuilder::PathBuilder>, u32) -> i32),
+        // The ray-cast search (`PathingSearchRayCast`) of pathingsearchraycast: the constructor
+        // and destructors, `BuildPath`, the cache's build and release, `InitRayCasts`, the
+        // stepped and single casts, the edges' bounds and the edge removal.
+        entry!(
+            0x006e_61a0,
+            raycast::construct(Ptr<PathingSearchRayCast>) -> Ptr<PathingSearchRayCast>
+        ),
+
+        entry!(
+            0x006e_6280,
+            raycast::scalar_delete(Ptr<PathingSearchRayCast>, u32) -> Ptr<PathingSearchRayCast>
+        ),
+
+        entry!(0x006e_62b0, raycast::destruct(Ptr<PathingSearchRayCast>)),
+        entry!(
+            0x006e_6320,
+            raycast::build_path(Ptr<PathingSearchRayCast>, Ptr<RayCastPathRequest>, Ptr<RayCastPath>) -> u32
+        ),
+
+        entry!(0x006e_6ae0, raycast::build_cache(Ptr<PathingSearchRayCast>)),
+        entry!(0x006e_6bd0, raycast::free_cache(Ptr<PathingSearchRayCast>)),
+        entry!(0x006e_6c00, raycast::init_ray_casts(Ptr<PathingSearchRayCast>) -> bool),
+        entry!(0x006e_6db0, raycast::release_ray_casts(Ptr<PathingSearchRayCast>)),
+        entry!(
+            0x006e_6e40,
+            raycast::stepped_cast(Ptr<PathingSearchRayCast>, Ptr, Ptr) -> bool
+        ),
+
+        entry!(
+            0x006e_7190,
+            raycast::single_cast(Ptr<PathingSearchRayCast>, Ptr, Ptr) -> bool
+        ),
+
+        entry!(
+            0x006e_7230,
+            raycast::edge_bounds(Ptr<PathingSearchRayCast>, Ptr<SimpleArray>)
+        ),
+
+        entry!(0x006e_7500, raycast::remove_edge(Ptr<SimpleArray>, u32, bool)),
+
+        // The navmesh maths: the XY-plane segment and line intersections and the segment-circle test.
+        entry!(0x006b_a3d0, navmeshmath::segment_line_2d(Ptr<Point2>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<Point2>),
+        entry!(0x006b_a550, navmeshmath::segment_line(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
+        entry!(0x006b_a6e0, navmeshmath::line_hit_by_segment(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
+        entry!(0x006b_a7e0, navmeshmath::segment_hit_by_line(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
+        entry!(0x006b_a8c0, navmeshmath::circle_tangents(Ptr<NiPoint3>, f32, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
+        entry!(0x006b_a9e0, navmeshmath::segment_circle_intersection(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, f32) -> bool),
+
+        // The unnamed load/save helpers of run_006b4850.
+        entry!(0x006b_4850, loadsave::scalar_delete(Ptr, u32) -> Ptr),
+        entry!(0x006b_4b50, loadsave::load_fixed_part(Ptr, u32, Ptr, i32)),
+        entry!(0x006b_4880, loadsave::fixed_part_size(Ptr) -> u32),
+        entry!(0x006b_48f0, loadsave::save_fixed_part(Ptr, u32)),
+        entry!(0x006b_4e10, loadsave::connections_size(Ptr) -> u32),
+        entry!(0x006b_4e80, loadsave::save_connections(Ptr, u32)),
+
+        // The hkpEntityActivationListener interface of run_006c00d0.
+        entry!(0x006c_0100, activation_listener::activation_listener_new(Ptr) -> Ptr),
+        entry!(0x006c_0150, activation_listener::activation_listener_destructor(Ptr)),
+        entry!(0x006c_0170, activation_listener::activation_listener_forwarder(Ptr)),
+        entry!(0x006c_00d0, activation_listener::deleting_destructor_00d0(Ptr, u32) -> Ptr),
+        entry!(0x006c_0120, activation_listener::deleting_destructor_0120(Ptr, u32) -> Ptr),
+
+        // The circle geometry of the path smoother (run_006bab00).
+        entry!(0x006b_ac20, circle::segment_circle(Ptr<Sphere>, Ptr<circle::Segment>, Ptr) -> bool),
+        entry!(0x006b_b510, circle::add_offset(Ptr<circle::Segment>, Ptr<NiPoint3>)),
+        entry!(0x006b_b540, circle::direction(Ptr<circle::Segment>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
+        entry!(0x006b_bad0, circle::random_in_triangle(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
+        entry!(0x006b_b8b0, circle::circle_test(Ptr<Sphere>, Ptr, Ptr<Sphere>) -> bool),
+
     ]
 }
