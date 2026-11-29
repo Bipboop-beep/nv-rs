@@ -17,8 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    self, arrays, covered_move, geometry, location, mark_set, navmesh, navsearch, point, pov,
+    requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -604,6 +604,71 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
     (0x0069_8620, &[(0x0069_85f0, 1, 8)]),
     (0x006a_0e90, &[(0x0069_85f0, 1, 8)]),
     (0x0069_8060, &[(0x006b_9e90, 0, 8), (0x006b_9e90, 1, 8)]),
+    (
+        0x006b_9790,
+        &[
+            (0x0045_2dc0, 0, 8),
+            (0x006b_9820, 0, 8),
+            (0x006b_9820, 1, 8),
+            (0x006b_9820, 2, 8),
+            (0x006b_9820, 3, 8),
+        ],
+    ),
+    (
+        0x006b_9940,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x004b_6190, 0, 0xc),
+            (0x004b_6190, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_9a10,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x004b_6190, 0, 0xc),
+            (0x004b_6190, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_9c20,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x0043_9ef0, 2, 0xc),
+            (0x004b_6190, 0, 0xc),
+            (0x004b_6190, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
+    (
+        0x006b_a100,
+        &[
+            (0x0041_6870, 0, 0xc),
+            (0x0043_9ef0, 1, 0xc),
+            (0x004a_3760, 0, 0xc),
+            (0x004a_3760, 2, 0xc),
+            (0x0043_9e90, 1, 0xc),
+            (0x0043_9e90, 2, 0xc),
+        ],
+    ),
 ];
 
 /// The callees the translations a test reaches call plainly (a Rust call, not logged), by the
@@ -8457,4 +8522,259 @@ fn ms_mark() {
         })
         .run()
         .assert_same();
+}
+
+// ---- Unnamed cdecl geometry helpers (run_006b9790) ----
+
+/// Two float inputs: one from the operand classes, one swept.
+const P2: [Input; 2] = [Input::F32, Input::F32Swept(ONE)];
+
+/// A 2D point of two case floats from argument `i`.
+fn case_point2(e: &mut Engine, case: &Case, i: usize) -> u32 {
+    let a = e.mem.alloc(8);
+    e.mem.set_u32(a, bits(case, i));
+    e.mem.set_u32(a + 4, bits(case, i + 1));
+    a
+}
+
+/// The barycentric weights through local 2D copies of the four points: `00452dc0` builds each
+/// local (the dispatch family's `point2_new`), then `006b9820` runs on them.
+#[test]
+fn geo_barycentric_copied() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9790,
+            geometry::barycentric_copied(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        // The 2D point constructor `00452dc0` (dispatch family) goes by address.
+        .goes_by_address(&[0x0045_2dc0])
+        .plain(0x006b_9790)
+        .inputs(&inputs(&[&P3, &P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0045_2dc0, |e, a| {
+                e.mem.set_u32(a[0], a[1]);
+                e.mem.set_u32(a[0] + 4, a[2]);
+                ret(a[0])
+            });
+            let out = e.mem.alloc(0xc);
+            vec![
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+                case_point(e, case, 9),
+                out,
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The barycentric coordinates of a 2D point in a 2D triangle: three weights times `1 / d`, or
+/// false on an ordered zero area.
+#[test]
+fn geo_barycentric_2d() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9820,
+            geometry::barycentric_2d(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_9820)
+        .inputs(&inputs(&[&P2, &P2, &P2, &P2]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let out = e.mem.alloc(0xc);
+            vec![
+                case_point2(e, case, 0),
+                case_point2(e, case, 2),
+                case_point2(e, case, 4),
+                case_point2(e, case, 6),
+                out,
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The distance from a point to a line: the foot of the perpendicular, then the root of the
+/// squared distance.
+#[test]
+fn geo_distance_to_line() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9940,
+            geometry::distance_to_line(Ptr<_>, Ptr<_>, Ptr<_>) -> f32
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_9940)
+        .inputs(&inputs(&[&P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            vec![
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The 2D dot product, stored to a float.
+#[test]
+fn geo_dot_2d() {
+    for base in BY_THREAD {
+        Diff::new(entry!(0x006b_99e0, geometry::dot_2d(Ptr<_>, Ptr<_>) -> f32))
+            .common()
+            .by(base)
+            .plain(0x006b_99e0)
+            .inputs(&inputs(&[&P2, &P2]))
+            .max_cases(256)
+            .float_sweep(FLOAT_SWEEP)
+            .setup(|e, case| {
+                stand_ins(e);
+                vec![case_point2(e, case, 0), case_point2(e, case, 2)]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// Where a segment crosses a plane: -1 parallel in the plane, 0 parallel off it or outside the
+/// segment, else 1 with the crossing point written.
+#[test]
+fn geo_segment_plane() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9a10,
+            geometry::segment_plane(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> i32
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_9a10)
+        .inputs(&inputs(&[&P3, &P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            // The float `1e-7` at `0106c288` and the double `1.0` at `01012070`.
+            e.map(0x0106_c000, 0x1000);
+            e.mem.set_u32(0x0106_c288, 1e-7f32.to_bits());
+            e.mem.set_u64(0x0101_2070, 1.0f64.to_bits());
+            let out = e.mem.alloc(0xc);
+            vec![
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+                case_point(e, case, 9),
+                out,
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The closest point on a segment: an endpoint or `start + ratio * (end - start)`.
+#[test]
+fn geo_closest_on_segment() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_9c20,
+            geometry::closest_on_segment(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> Ptr<_>
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_9c20)
+        .inputs(&inputs(&[&P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let out = e.mem.alloc(0xc);
+            vec![
+                out,
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// Whether two 2D segments cross: `a * b <= 0` and `c * (c + b - a) < 0`.
+#[test]
+fn geo_segments_cross() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a010,
+            geometry::segments_cross(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a010)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let p1 = point(e, [0, 0, 0]);
+            let p2 = case_point(e, case, 0);
+            let p3 = point(e, [bits(case, 3), bits(case, 4), 0]);
+            let p4 = point(e, [0xc120_0000, TEN, 0]);
+            vec![p1, p2, p3, p4]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The crossing test with the crossing point `p1 + t * (p2 - p1)` written to `out`.
+#[test]
+fn geo_crossing_at() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006b_a100,
+            geometry::crossing_at(Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>, Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x006b_a100)
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(TEN), Input::F32Swept(0xc120_0000)],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let p1 = point(e, [0, 0, 0]);
+            let p2 = case_point(e, case, 0);
+            let p3 = point(e, [bits(case, 3), bits(case, 4), 0]);
+            let p4 = point(e, [0xc120_0000, TEN, 0]);
+            let out = e.mem.alloc(0xc);
+            vec![p1, p2, p3, p4, out]
+        })
+        .run()
+        .assert_same();
+    }
 }
