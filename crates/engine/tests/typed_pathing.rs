@@ -17,8 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    self, arrays, covered_move, location, mark_set, navmesh, navsearch, pathbuilder, point, pov,
+    requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -668,6 +668,10 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006d_b4f0, &[0x006d_bbb0]),
     (0x006d_cf20, &[0x0069_0830, 0x006d_cfe0]),
     (0x006e_78b0, &[0x006e_8f40]),
+    // The update and the reset reach the solution's node getter `006e78b0`, whose translation
+    // calls the element accessor `006e8f40` plainly.
+    (0x006c_9170, &[0x006e_8f40]),
+    (0x006c_93f0, &[0x006e_8f40]),
 ];
 
 trait Common {
@@ -5033,7 +5037,8 @@ fn construct_8a90() {
         .assert_same();
 }
 
-/// The 0x10-byte destroy loop runs `006c8d00` with flags 0 on each.
+/// The 0x10-byte destroy loop runs `006c8d00` with flags 0 on each; `006c8d00` is a family
+/// member now, so it runs for real and its destructor body `006c7e00` is stood in.
 #[test]
 fn destruct_8b90() {
     Diff::new(entry!(0x006c_8b90, arrays::destruct_8b90(Ptr, u32, u32)))
@@ -5046,7 +5051,7 @@ fn destruct_8b90() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006c_8d00, |_, _| Ret::default());
+            e.register(0x006c_7e00, |_, _| Ret::default());
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -8457,4 +8462,424 @@ fn ms_mark() {
         })
         .run()
         .assert_same();
+}
+
+// ---- PathBuilder (run_006c8d00) ----
+
+/// A builder (0x34 bytes) with its request (the origin location at request+0xc, the destination
+/// at request+0x34) and its solution (0x44 bytes); the request's origin getter is stood in.
+fn pb_builder(e: &mut Engine) -> (u32, u32, u32) {
+    stand_ins(e);
+    let this = e.mem.alloc(0x34);
+    let request = e.mem.alloc(0x6c);
+    let solution = e.mem.alloc(0x44);
+    e.mem.set_u32(this, request);
+    e.mem.set_u32(this + 4, solution);
+    e.register(0x0048_d150, |_, a| ret(a[0] + 0xc));
+    (this, request, solution)
+}
+
+/// The builder's path environment: the stand-ins for the callees the prepare/build path reaches
+/// by address, answering from the arguments: `count` the virtual-node count (`005a4320`),
+/// `resolve` `006dd6f0`, `best` the navmesh info `006dd540`, `info_path` `006c94c0`, `teleport`
+/// `006c9b20`, `step` `006ca0e0`. The origin and destination locations get the worldspaces
+/// `from_space` and `to_space` and the cells 5 and `5 + cell_delta`.
+#[allow(clippy::too_many_arguments)]
+fn pb_path_case(
+    e: &mut Engine,
+    count: u32,
+    resolve: u32,
+    best: u32,
+    info_path: u32,
+    teleport: u32,
+    step: u32,
+    from_space: u32,
+    to_space: u32,
+    cell_delta: u32,
+) -> (u32, u32, u32) {
+    let (this, request, solution) = pb_builder(e);
+    e.register_double(0x005a_4320, move |_, _| ret(count));
+    e.register_double(0x006d_d6f0, move |_, _| ret(resolve));
+    e.register_double(0x006d_d540, move |_, _| ret(best));
+    e.register_double(0x006c_94c0, move |_, _| ret(info_path));
+    e.register_double(0x006c_9b20, move |_, _| ret(teleport));
+    e.register_double(0x006c_a0e0, move |_, _| ret(step));
+    e.register(0x006d_dbe0, |_, _| Ret::default());
+    e.register(0x0040_8d60, |_, _| Ret::default());
+    e.register(0x006c_efa0, |_, _| Ret::default());
+    e.register(0x006c_ef10, |_, _| ret(3));
+    e.register(0x006e_8f40, |_, a| ret(0x9000 + a[1] * 0x30));
+    e.register(0x006e_6da0, |_, a| ret(a[1]));
+    e.register(0x006f_4d00, |_, _| Ret::default());
+    // The origin at request+0xc, the destination at request+0x34: their worldspaces (+0x1c)
+    // and cells (+0x18).
+    let from = request + 0xc;
+    let to = request + 0x34;
+    e.mem.set_u32(from + 0x1c, from_space);
+    e.mem.set_u32(to + 0x1c, to_space);
+    e.mem.set_u32(from + 0x18, 5);
+    e.mem.set_u32(to + 0x18, 5 + cell_delta);
+    (this, request, solution)
+}
+
+/// The scalar deleting destructor: `006c7e00` on `this`, then `operator delete` when bit 0 of
+/// `flags` is set.
+#[test]
+fn pb_delete() {
+    Diff::new(entry!(
+        0x006c_8d00,
+        pathbuilder::builder_delete(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006c_8d00)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006c_7e00, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x34), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The constructor: the water filter, the two detailed-path arrays, the thread's scrap heap, the
+/// request and solution stored, `bPathUpdate` cleared.
+#[test]
+fn pb_new() {
+    Diff::new(entry!(
+        0x006c_8d30,
+        pathbuilder::builder_new(Ptr<_>, Ptr, Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    // The detailed-meshes array constructor `0042f800` (extra-data family) goes by address.
+    .goes_by_address(&[0x0042_f800])
+    .plain(0x006c_8d30)
+    .inputs(&[Input::Word, Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x005e_0510, |_, _| Ret::default());
+        e.register_double(0x0042_f800, |_, a| ret(a[0]));
+        e.register(0x0040_1020, |_, _| ret(0x4400));
+        e.register(0x00aa_42e0, |_, _| ret(0x4401));
+        vec![e.mem.alloc(0x34), case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The water filter constructor: the base filter, then its own vtable.
+#[test]
+fn pb_water_filter_new() {
+    Diff::new(entry!(0x006c_8dd0, pathbuilder::water_filter_new(Ptr) -> Ptr))
+        .common()
+        .plain(0x006c_8dd0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(4)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The base filter constructor: its vtable.
+#[test]
+fn pb_filter_new() {
+    Diff::new(entry!(0x006c_8df0, pathbuilder::filter_new(Ptr) -> Ptr))
+        .common()
+        .plain(0x006c_8df0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(4)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// `Prepare`: clears both locations' triangle data; with no virtual nodes resolves both and
+/// builds between the best infos (failing when that fails and the solution is still empty); with
+/// virtual nodes only resolves; then `006ca0e0(this, 0, 0)` decides.
+#[test]
+fn pb_prepare() {
+    Diff::new(entry!(0x006c_8e10, pathbuilder::prepare(Ptr<_>) -> bool))
+        .common()
+        .plain(0x006c_8e10)
+        .inputs(&[
+            Input::Of(&[0, 3]),    // the virtual-node count
+            Input::Of(&[0, 0x77]), // the best navmesh info
+            Input::Of(&[1, 0]),    // 006c94c0 builds the info path
+            Input::Of(&[1, 0]),    // 006c9b20 builds the teleport door path
+            Input::Of(&[1, 0]),    // 006ca0e0's answer
+            Input::Of(&[0, 9]),    // the origin's worldspace
+            Input::Of(&[0, 9]),    // the destination's worldspace
+            Input::Of(&[0, 1]),    // the destination's cell differs
+        ])
+        .setup(|e, case| {
+            let (this, _, _) = pb_path_case(
+                e,
+                case.word(0),
+                1,
+                case.word(1),
+                case.word(2),
+                case.word(3),
+                case.word(4),
+                case.word(5),
+                case.word(6),
+                case.word(7),
+            );
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The path build between two navmesh infos: null or equal infos, the info path, else the
+/// same-worldspace/cell check, then the teleport door path.
+#[test]
+fn pb_build() {
+    Diff::new(entry!(
+        0x006c_8f50,
+        pathbuilder::build_between_infos(Ptr<_>, u32, u32) -> bool
+    ))
+    .common()
+    .plain(0x006c_8f50)
+    .inputs(&[
+        Input::Of(&[0, 7]),    // from info
+        Input::Of(&[0, 7]),    // to info
+        Input::Of(&[1, 0]),    // 006c94c0 builds the info path
+        Input::Of(&[1, 0]),    // 006c9b20 builds the teleport door path
+        Input::Of(&[0, 9]),    // the origin's worldspace
+        Input::Of(&[0, 9]),    // the destination's worldspace
+        Input::Of(&[0, 0x88]), // the best navmesh info both ends have
+        Input::Of(&[0, 1]),    // the destination's cell differs
+    ])
+    .setup(|e, case| {
+        let (this, _, _) = pb_path_case(
+            e,
+            0,
+            1,
+            case.word(6),
+            case.word(2),
+            case.word(3),
+            1,
+            case.word(4),
+            case.word(5),
+            case.word(7),
+        );
+        vec![this, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The virtual-node add: reserve a slot, take its address, place the 0x30-byte node there and
+/// construct it unless placement failed.
+#[test]
+fn pb_add_node() {
+    Diff::new(entry!(
+        0x006c_90d0,
+        pathbuilder::add_virtual_node(Ptr<_>, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x006c_90d0)
+    .inputs(&[Input::Word, Input::Of(&[3, 0]), Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let place = case.word(2) != 0;
+        let slot = case.word(1);
+        e.register_double(0x006c_ef10, move |_, _| ret(slot));
+        e.register(0x006e_8f40, |_, a| ret(0x9000 + a[1] * 0x30));
+        e.register_double(
+            0x006e_6da0,
+            move |_, a| {
+                if place {
+                    ret(a[1])
+                } else {
+                    ret(0)
+                }
+            },
+        );
+        e.register(0x006f_4d00, |_, _| Ret::default());
+        vec![e.mem.alloc(0x44), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The solution update from a virtual node: the range `006c9fc0` finds, the empty-solution and
+/// already-loaded cases, and the load with its location, the range, `bPathUpdate` and the checks.
+#[test]
+fn pb_update() {
+    Diff::new(entry!(
+        0x006c_9170,
+        pathbuilder::update_from_node(Ptr<_>, u32, Ptr) -> i32
+    ))
+    .common()
+    .plain(0x006c_9170)
+    .inputs(&[
+        Input::Of(&[1, 2]),              // the node index
+        Input::Word,                     // the point
+        Input::Of(&[1, 0]),              // 006c9fc0 finds the range
+        Input::Of(&[0, 5]),              // the solution's node count
+        Input::Of(&[0xffff_ffff, 3, 4]), // the last loaded virtual node index
+        Input::Of(&[1, 0]),              // 006ca0e0's answer
+        Input::Of(&[1, 0]),              // 006ca850's answer
+        Input::Of(&[0, 1]),              // the solution's incomplete-path byte at +0x40
+    ])
+    .setup(|e, case| {
+        let (this, _, solution) = pb_builder(e);
+        let found = case.word(2);
+        let count = case.word(3);
+        let step = case.word(5);
+        let check = case.word(6);
+        e.register_double(0x006c_9fc0, move |e, a| {
+            e.mem.set_u32(a[2], 2);
+            e.mem.set_u32(a[3], 4);
+            ret(found)
+        });
+        e.register_double(0x008b_6800, move |_, _| ret(count));
+        e.register_double(0x006c_a0e0, move |_, _| ret(step));
+        e.register_double(0x006c_a850, move |_, _| ret(check));
+        e.register(0x0071_7e50, |_, a| ret(a[0] + 4));
+        for addr in [
+            0x006d_d0d0,
+            0x006f_5060,
+            0x004f_f7e0,
+            0x006c_f000,
+            0x006c_f120,
+        ] {
+            e.register(addr, |_, _| Ret::default());
+        }
+        // The virtual nodes' buffer: the element accessor `006e8f40` runs for real (the
+        // translation reaches it plainly), so it needs the array's buffer at +4.
+        e.mem.set_u32(solution + 0x8 + 4, 0x9000);
+        e.mem.set_u32(solution + 0x1c, case.word(4));
+        e.mem.set_u8(solution + 0x40, case.word(7) as u8);
+        vec![this, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `006cf000(CurrentPathingNodes, size - 1, 1)` with the size the array's word at +8.
+#[test]
+fn pb_remove_last() {
+    Diff::new(entry!(
+        0x006c_9350,
+        pathbuilder::remove_last_current_node(Ptr<_>)
+    ))
+    .common()
+    .plain(0x006c_9350)
+    .inputs(&[Input::Of(&[0, 6])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006c_f000, |_, _| Ret::default());
+        let solution = e.mem.alloc(0x44);
+        e.mem.set_u32(solution + 0x20 + 8, case.word(0));
+        vec![solution]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `006cf000(CurrentPathingNodes, index, 1)`.
+#[test]
+fn pb_remove_at() {
+    Diff::new(entry!(
+        0x006c_9380,
+        pathbuilder::remove_current_node_at(Ptr<_>, u32)
+    ))
+    .common()
+    .plain(0x006c_9380)
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006c_f000, |_, _| Ret::default());
+        vec![e.mem.alloc(0x44), case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `006cf120(CurrentPathingNodes, 1)`, then both loaded indices become -1.
+#[test]
+fn pb_clear_range() {
+    Diff::new(entry!(0x006c_93a0, pathbuilder::clear_loaded_range(Ptr<_>)))
+        .common()
+        .plain(0x006c_93a0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x006c_f120, |_, _| Ret::default());
+            let solution = e.mem.alloc(0x44);
+            e.mem.set_u32(solution + 0x18, 7);
+            e.mem.set_u32(solution + 0x1c, 9);
+            vec![solution]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The builder's reset: clears the solution's loaded range and returns 1.
+#[test]
+fn pb_reset_loaded() {
+    Diff::new(entry!(
+        0x006c_93d0,
+        pathbuilder::reset_loaded_range(Ptr<_>) -> u32
+    ))
+    .common()
+    .plain(0x006c_93d0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        let (this, _, _) = pb_builder(e);
+        e.register(0x006c_f120, |_, _| Ret::default());
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The node reset: the range `006c9fc0` finds, the triangle data cleared on every virtual node,
+/// `006f5020` on the nodes of the range, then `006ca0e0(this, 0, index)`.
+#[test]
+fn pb_reset_nodes() {
+    Diff::new(entry!(
+        0x006c_93f0,
+        pathbuilder::reset_nodes(Ptr<_>, u32) -> i32
+    ))
+    .common()
+    .plain(0x006c_93f0)
+    .inputs(&[
+        Input::Of(&[1]),    // the node index
+        Input::Of(&[1, 0]), // 006c9fc0 finds the range
+        Input::Of(&[0, 3]), // the solution's virtual-node count
+        Input::Of(&[2, 0]), // the first of the range
+        Input::Of(&[4, 1]), // the last of the range
+        Input::Of(&[1, 0]), // 006ca0e0's answer
+    ])
+    .setup(|e, case| {
+        let (this, _, solution) = pb_builder(e);
+        let found = case.word(1);
+        let count = case.word(2);
+        let first = case.word(3);
+        let last = case.word(4);
+        let step = case.word(5);
+        e.register_double(0x006c_9fc0, move |e, a| {
+            e.mem.set_u32(a[2], first);
+            e.mem.set_u32(a[3], last);
+            ret(found)
+        });
+        e.register_double(0x005a_4320, move |_, _| ret(count));
+        e.register_double(0x006c_a0e0, move |_, _| ret(step));
+        e.register(0x0071_7e50, |_, a| ret(a[0] + 4));
+        e.register(0x006d_dbe0, |_, _| Ret::default());
+        e.register(0x006f_5020, |_, _| Ret::default());
+        // The virtual nodes' buffer for the real element accessor `006e8f40`.
+        e.mem.set_u32(solution + 0x8 + 4, 0x9000);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
 }
