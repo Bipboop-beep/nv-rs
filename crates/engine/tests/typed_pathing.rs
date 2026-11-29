@@ -17,7 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, navmesh, point, pov, requests, search, smoother, teleport,
+    self, arrays, covered_move, location, navmesh, navsearch, point, pov, requests, search,
+    smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -8035,4 +8036,169 @@ fn sm_location_scrap_delete_3050() {
     })
     .run()
     .assert_same();
+}
+
+/// The `BSScrapArray<NavMeshSearchNode,1024>` constructor: base, vtable, the heap at `+0x10`
+/// (`heap`, or the thread's when null), then `009a3d00(base, reserve, size)`.
+#[test]
+fn ns_node_scrap_new() {
+    Diff::new(entry!(
+        0x006a_d1b0,
+        navsearch::node_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006a_d1b0)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 4, 8]),
+        Input::Of(&[0, 2]),
+        Input::Of(&[0, 0x7700]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006a_bf60, |_, _| Ret::default());
+        e.register(0x009a_3d00, |_, _| Ret::default());
+        e.register(0x0040_1020, |_, _| ret(0x4400));
+        e.register(0x00aa_42e0, |_, _| ret(0x4401));
+        vec![e.mem.alloc(0x14), case.word(1), case.word(2), case.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<NavMeshSearchLink,1024>` constructor: as the node one with base `006abf90`,
+/// vtable `0106b8b4` and set-up `006b3f40`.
+#[test]
+fn ns_link_scrap_new() {
+    Diff::new(entry!(
+        0x006a_d250,
+        navsearch::link_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006a_d250)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 4, 8]),
+        Input::Of(&[0]),
+        Input::Of(&[0, 0x7700]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006a_bf90, |_, _| Ret::default());
+        e.register(0x0040_1020, |_, _| ret(0x4400));
+        e.register(0x00aa_42e0, |_, _| ret(0x4401));
+        // The constructor overwrites the vtable with `0106b8b4`; the set-up's slot +4 vcall
+        // then reads there.
+        e.mem.set_u32(0x0106_b8b4 + 4, VT_FN + 4);
+        vec![array(e, 0, 0, 0), case.word(1), case.word(2), case.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The side-field packer: clears the side's 6 bits at `+0xc`, stores the count (at most 15) and,
+/// above 1, the two flag nibbles.
+#[test]
+fn ns_side_field() {
+    Diff::new(entry!(
+        0x006a_d2f0,
+        navsearch::side_field_pack(Ptr, u16, u16, u8, u8)
+    ))
+    .common()
+    .plain(0x006a_d2f0)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1, 3, 20]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        let this = e.mem.alloc(0x10);
+        e.mem.set_u32(this + 0xc, 0xffff_ffff);
+        vec![this, case.word(1), case.word(2), case.word(3), case.word(4)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The quantizer: `value` times the scale, rounded down/up or to nearest (fraction 0.25),
+/// capped at 15.
+#[test]
+fn ns_quantize() {
+    Diff::new(entry!(
+        0x006a_d3b0,
+        navsearch::quantize_scaled(f32, bool, bool) -> u32
+    ))
+    .common()
+    .plain(0x006a_d3b0)
+    .inputs(&[
+        Input::Of(&[0x3f86_6666, 0x3f99_999a, 0x4220_0000, 0xc040_0000]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 1]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.map(0x011d_7000, 0x1000);
+        e.mem.set_f32(0x011d_7054, 2.0);
+        e.mem.set_f64(0x0102_90b0, 0.25);
+        e.register(0x0040_6cc0, |_, a| Ret {
+            st0: f64::from(f32::from_bits(a[0])).floor(),
+            ..Ret::default()
+        });
+        e.register(0x004e_4430, |_, a| Ret {
+            st0: f64::from(f32::from_bits(a[0])).ceil(),
+            ..Ret::default()
+        });
+        vec![case.word(0), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `PathSmootherPOVSearch` constructor: base, vtable, the members, the fields cleared.
+#[test]
+fn ns_pov_search_new() {
+    Diff::new(entry!(0x006a_d4c0, navsearch::pov_search_new(Ptr) -> Ptr))
+        .common()
+        .plain(0x006a_d4c0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            for body in [
+                0x006b_31c0u32,
+                0x006b_3570,
+                0x006b_35c0,
+                0x006b_3610,
+                0x006b_36e0,
+            ] {
+                e.register(body, |_, _| Ret::default());
+            }
+            e.map(0x011f_4000, 0x1000);
+            for word in 0..3 {
+                e.mem.set_u32(0x011f_426c + 4 * word, 0x5a5a_0000 + word);
+            }
+            vec![e.mem.alloc(0x2110)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 2D point scaler: each coordinate `FLD`, `FMUL`, `FSTP` (a signalling NaN stored quiet).
+#[test]
+fn ns_scale_point() {
+    Diff::new(entry!(0x006a_d180, navsearch::scale_point_2d(Ptr, f32) -> Ptr))
+        .common()
+        .plain(0x006a_d180)
+        .inputs(&[Input::Word, Input::Of(&[0x4000_0000, 0x3f80_0000])])
+        .setup(|e, case| {
+            stand_ins(e);
+            let this = e.mem.alloc(0xc);
+            e.mem.set_u32(this, 0x3fc0_0000);
+            e.mem.set_u32(this + 4, 0x7f80_0001);
+            vec![this, case.word(1)]
+        })
+        .run()
+        .assert_same();
 }

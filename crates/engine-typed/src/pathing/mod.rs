@@ -43,6 +43,7 @@ pub mod covered_move;
 pub mod layout;
 pub mod location;
 pub mod navmesh;
+pub mod navsearch;
 pub mod point;
 pub mod pov;
 pub mod requests;
@@ -518,6 +519,23 @@ fn funcs() -> Vec<(u32, AbiFn)> {
             teleport::doors_init(Ptr<SimpleArray>, u32, u32)
         ),
         entry!(0x009d_9ee0, teleport::copy_to_9d9ee0(Ptr, Ptr)),
+        // The navmesh-search scrap arrays, the side-field packer, the quantizer, the POV search
+        // constructor and the 2D point scaler of run_006ad180.
+        entry!(
+            0x006a_d1b0,
+            navsearch::node_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
+        ),
+        entry!(
+            0x006a_d250,
+            navsearch::link_scrap_array_new(Ptr, u32, u32, u32) -> Ptr
+        ),
+        entry!(
+            0x006a_d2f0,
+            navsearch::side_field_pack(Ptr, u16, u16, u8, u8)
+        ),
+        entry!(0x006a_d3b0, navsearch::quantize_scaled(f32, bool, bool) -> u32),
+        entry!(0x006a_d4c0, navsearch::pov_search_new(Ptr) -> Ptr),
+        entry!(0x006a_d180, navsearch::scale_point_2d(Ptr, f32) -> Ptr),
         // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
         entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
         entry!(
