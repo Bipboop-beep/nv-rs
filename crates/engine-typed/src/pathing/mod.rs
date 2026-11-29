@@ -46,6 +46,7 @@ pub mod point;
 pub mod pov;
 pub mod requests;
 pub mod search;
+pub mod smoother;
 
 /// This family's bit: what each `typed_call!` of it names.
 pub const FAMILY: FamilyId = FamilyId::new(7);
@@ -415,6 +416,71 @@ fn funcs() -> Vec<(u32, AbiFn)> {
             0x006e_5330,
             covered_move::uint_array_copy_to(Ptr<SimpleArray>, Ptr<SimpleArray>)
         ),
+        // The path smoother's arrays.
+        entry!(0x006f_2e00, smoother::avoid_array_dtor_2e00(Ptr)),
+        entry!(
+            0x006f_2e20,
+            smoother::avoid_buffer_realloc_2e20(Ptr, u32, u32) -> u32
+        ),
+        entry!(0x006e_d220, smoother::smoother_dtor_d220(Ptr)),
+        entry!(0x006e_d4e0, smoother::element_delete_ed4e0(Ptr, u32) -> Ptr),
+        entry!(
+            0x006f_2c10,
+            smoother::location_scrap_allocate_2c10(Ptr, u32) -> u32
+        ),
+        entry!(
+            0x006f_2c40,
+            smoother::location_scrap_realloc_2c40(Ptr, u32, u32) -> u32
+        ),
+        entry!(0x006f_2ca0, smoother::bool_scrap_array_new_2ca0(Ptr, u32) -> Ptr),
+        entry!(0x006f_2d20, smoother::avoid_push_2d20(Ptr, Ptr) -> u32),
+        entry!(0x006f_2d80, smoother::avoid_scrap_array_new_2d80(Ptr) -> Ptr),
+        entry!(0x006f_2e40, smoother::avoid_scrap_array_dtor_2e40(Ptr)),
+        entry!(
+            0x006f_2ea0,
+            smoother::avoid_scrap_allocate_2ea0(Ptr, u32) -> u32
+        ),
+        entry!(
+            0x006f_2ed0,
+            smoother::avoid_scrap_realloc_2ed0(Ptr, u32, u32) -> u32
+        ),
+        entry!(
+            0x006f_2f30,
+            smoother::path_edge_simple_delete_2f30(Ptr, u32) -> Ptr
+        ),
+        entry!(
+            0x006f_2f60,
+            smoother::path_edge_scrap_delete_2f60(Ptr, u32) -> Ptr
+        ),
+        entry!(
+            0x006f_2f90,
+            smoother::unique_vert_simple_delete_2f90(Ptr, u32) -> Ptr
+        ),
+        entry!(
+            0x006f_2fc0,
+            smoother::unique_vert_scrap_delete_2fc0(Ptr, u32) -> Ptr
+        ),
+        entry!(
+            0x006f_2ff0,
+            smoother::bounds_edge_simple_delete_2ff0(Ptr, u32) -> Ptr
+        ),
+        entry!(
+            0x006f_3020,
+            smoother::bounds_edge_scrap_delete_3020(Ptr, u32) -> Ptr
+        ),
+        entry!(
+            0x006f_3050,
+            smoother::location_scrap_delete_3050(Ptr, u32) -> Ptr
+        ),
+        entry!(
+            0x006f_3080,
+            smoother::avoid_simple_delete_3080(Ptr, u32) -> Ptr
+        ),
+        entry!(
+            0x006f_30b0,
+            smoother::avoid_scrap_delete_30b0(Ptr, u32) -> Ptr
+        ),
+        entry!(0x006f_31c0, smoother::avoid_simple_array_new_31c0(Ptr) -> Ptr),
         // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
         entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
         entry!(
