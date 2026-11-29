@@ -41,6 +41,7 @@ use raycast::{PathingSearchRayCast, RayCastPath, RayCastPathRequest};
 
 pub mod activation_listener;
 pub mod arrays;
+pub mod circle;
 pub mod covered_move;
 pub mod element_array;
 pub mod geometry;
