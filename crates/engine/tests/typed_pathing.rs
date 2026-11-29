@@ -17,8 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    self, arrays, covered_move, element_array, location, mark_set, navmesh, navsearch, point, pov,
+    requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -8457,4 +8457,317 @@ fn ms_mark() {
         })
         .run()
         .assert_same();
+}
+
+// ---- The 6-byte element array, the EdgeExtraInfo loaders and the grid (run_0069d0f0) ----
+
+/// The element loop: the placement `operator new` (`006e6da0(6, element)`) on each of the `count`
+/// 6-byte elements from `data`.
+#[test]
+fn ea_construct() {
+    Diff::new(entry!(
+        0x0069_d0f0,
+        element_array::construct_elements(Ptr, u32, u32)
+    ))
+    .common()
+    .plain(0x0069_d0f0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3, 7])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let this = e.mem.alloc(8);
+        let data = e.mem.alloc(0x40);
+        vec![this, data, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The array initializer: clears buffer, size and capacity; reserves `max(reserve, size)` through
+/// the vtable's allocate slot when that is not 0, setting the capacity; constructs `size`
+/// elements (`0069d0f0`) when `size` is not 0, setting the size.
+#[test]
+fn ea_init() {
+    Diff::new(entry!(
+        0x0069_d140,
+        element_array::init_element_array(Ptr<_>, u32, u32)
+    ))
+    .common()
+    .plain(0x0069_d140)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 5]), Input::Of(&[0, 1, 3, 4, 6])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let a = array(e, 0, 0, 0);
+        vec![a, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `EdgeExtraInfo` loader: `eType` from the first word of the chunk (byte-reversed in place
+/// when the file has the other byte order), then the portal load at `+4` with the `TES`
+/// singleton's navmesh info map.
+#[test]
+fn ea_load() {
+    Diff::new(entry!(
+        0x0069_d1d0,
+        element_array::edge_extra_info_load(Ptr, Ptr, u32)
+    ))
+    .common()
+    .plain(0x0069_d1d0)
+    .inputs(&[Input::Of(&[0, 1]), Input::Of(&[2, 0x11223344, 0x0a0b0c0d])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let swaps = case.word(0) != 0;
+        e.register_double(0x0040_1680, move |_, _| ret(u32::from(swaps)));
+        e.register(0x0040_1080, |e, a| {
+            let v = e.mem.u32(a[0]);
+            e.mem.set_u32(a[0], v.swap_bytes());
+            ret(0)
+        });
+        e.register(0x0069_dfd0, |_, _| Ret::default());
+        let info = e.mem.alloc(0xc);
+        e.mem.set_u32(info, 9);
+        let file = e.mem.alloc(8);
+        e.mem.set_u32(file, 0x5a5a_5a5a);
+        let data = e.mem.alloc(0x10);
+        e.mem.set_u32(data, case.word(1));
+        vec![info, file, data]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The other `EdgeExtraInfo` loader: `eType` set to 0, the portal loaded from `data` itself.
+#[test]
+fn ea_load_old() {
+    Diff::new(entry!(
+        0x0069_d240,
+        element_array::edge_extra_info_load_old(Ptr, Ptr, u32)
+    ))
+    .common()
+    .plain(0x0069_d240)
+    .inputs(&[Input::Of(&[0, 0x11223344, 0x7f800001])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0069_dfd0, |_, _| Ret::default());
+        let info = e.mem.alloc(0xc);
+        e.mem.set_u32(info, 9);
+        let file = e.mem.alloc(8);
+        let data = e.mem.alloc(0x10);
+        e.mem.set_u32(data, case.word(0));
+        vec![info, file, data]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The grid constructor: `side` 0, the point constructor on both bounds, the cells null, the
+/// minimum x bound the `float` at `01016970` copied through the x87 (a signalling NaN quieted).
+#[test]
+fn ea_grid_new() {
+    Diff::new(entry!(
+        0x0069_d280,
+        element_array::grid_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x0069_d280)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.mem.set_u32(0x0101_6970, 0x7f80_0001);
+        let g = e.mem.alloc(0x28);
+        e.mem.set_u32(g, 4);
+        e.mem.set_u32(g + 0xc, 0x1234_5678);
+        e.mem.set_u32(g + 0x24, 0x1234);
+        vec![g]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The grid reset: no cells, cells with no count word (operator delete on it), cells counted
+/// (their vtable's slot 0 with flags 3); then `side` 0 and the minimum x bound `FLT_MAX`.
+#[test]
+fn ea_grid_reset() {
+    Diff::new(entry!(0x0069_d2d0, element_array::grid_reset(Ptr<_>)))
+        .common()
+        .plain(0x0069_d2d0)
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0040_1030, |_, _| Ret::default());
+            e.register(VT_FN, |_, _| Ret::default());
+            let g = e.mem.alloc(0x28);
+            e.mem.set_u32(g, 4);
+            e.mem.set_u32(g + 0xc, 0);
+            let block = e.mem.alloc(0x40);
+            match case.word(0) {
+                0 => e.mem.set_u32(g + 0x24, 0),
+                1 => {
+                    e.mem.set_u32(block, 0);
+                    e.mem.set_u32(g + 0x24, block + 4);
+                }
+                _ => {
+                    e.mem.set_u32(block, 2);
+                    let vt = vtable(e);
+                    e.mem.set_u32(block + 4, vt);
+                    e.mem.set_u32(g + 0x24, block + 4);
+                }
+            }
+            vec![g]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The cell collection: the triangles of the cell of `point` appended to the list (`00691820`),
+/// the list sorted (`0069aeb0`), the indexes equal to the one before gathered in a local word
+/// array and removed from the last to the first (`0069add0`).
+#[test]
+fn ea_collect() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_d4b0,
+            element_array::grid_collect_triangles(Ptr<_>, Ptr<_>, u32, Ptr<_>)
+        ))
+        .common()
+        // The `_ftol2` `typed_call!` (crt family) goes by address.
+        .goes_by_address(&[0x00ec_62c0])
+        .by(base)
+        .plain(0x0069_d4b0)
+        .inputs(&inputs(&[
+            &[Input::F32, Input::F32Swept(0x40a0_0000)],
+            &[Input::Of(&[0, 1])],
+        ]))
+        // Each case runs the collect loop's calls, so the sweep is narrower than most.
+        .float_sweep(8)
+        .setup(|e, case| {
+            let w = world(e);
+            // The cell list's element slot, and the sort, duplicate-index and remove doubles.
+            e.register(0x005e_eda0, |e, a| {
+                (e.mem.u32(a[0] + 4) + 2 * a[1]).into_ret()
+            });
+            e.register(0x0069_aeb0, |e, a| {
+                let size = e.mem.u32(a[0] + 8);
+                let buffer = e.mem.u32(a[0] + 4);
+                let mut items: Vec<u16> = (0..size).map(|i| e.mem.u16(buffer + 2 * i)).collect();
+                items.sort_unstable();
+                for (i, v) in items.iter().enumerate() {
+                    e.mem.set_u16(buffer + 2 * i as u32, *v);
+                }
+                Ret::default()
+            });
+            e.register(0x0043_8660, |e, a| {
+                let buffer = e.mem.alloc(0x20);
+                e.mem.set_u32(a[0] + 4, buffer);
+                e.mem.set_u32(a[0] + 8, 0);
+                ret(a[0])
+            });
+            e.register(0x007c_b2e0, |e, a| {
+                let size = e.mem.u32(a[0] + 8);
+                let value = e.mem.u32(a[1]);
+                let buffer = e.mem.u32(a[0] + 4);
+                e.mem.set_u32(buffer + 4 * size, value);
+                e.mem.set_u32(a[0] + 8, size + 1);
+                ret(0)
+            });
+            e.register(0x0043_8690, |_, _| Ret::default());
+            e.register(0x0069_add0, |e, a| {
+                let size = e.mem.u32(a[0] + 8);
+                let buffer = e.mem.u32(a[0] + 4);
+                for i in a[1]..size.saturating_sub(1) {
+                    let v = e.mem.u16(buffer + 2 * (i + 1));
+                    e.mem.set_u16(buffer + 2 * i, v);
+                }
+                e.mem.set_u32(a[0] + 8, size.saturating_sub(1));
+                Ret::default()
+            });
+            let grid = w.mesh + 0xa8;
+            let p = point(e, [bits(case, 0), bits(case, 1), ONE]);
+            let data = e.mem.alloc(0x80);
+            let list = array(e, data, 0, 0x40);
+            vec![grid, p, case.word(2), list]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The cell corner: `column * cell_x + min.x`, `row * cell_y + min.y` and the minimum z bound
+/// written to `out` by `00416870`.
+#[test]
+fn ea_corner() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_d790,
+            element_array::grid_cell_corner(Ptr<_>, Ptr<_>, u32, u32) -> Ptr
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_d790)
+        .inputs(&inputs(&[
+            &[Input::Of(&[0, 1, 2, 3, 12])],
+            &[Input::Of(&[0, 1, 3])],
+            &[Input::F32, Input::F32Swept(TEN)],
+        ]))
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            let g = w.mesh + 0xa8;
+            e.mem.set_u32(g + 4, bits(case, 2)); // cell_x
+            e.mem.set_u32(g + 0xc, bits(case, 3)); // min_x
+            e.mem.set_u32(g + 8, bits(case, 2)); // cell_y, as cell_x
+            e.mem.set_u32(g + 0x10, bits(case, 3)); // min_y, as min_x
+            e.mem.set_u32(g + 0x14, TEN); // min_z
+            let out = e.mem.alloc(0xc);
+            e.mem.set_u32(out, 0xdead_beef);
+            e.mem.set_u32(out + 4, 0x7f80_0001);
+            vec![g, out, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The grid set-up: both bounds copied, the side sized from the triangle count (1 up to 16, else
+/// `count / 50 + 2` clamped to 2..12 by `00647bd0`), the box's size divided by the side
+/// (`004941c0`) with the absolute x and y stored as the cell lengths, then the `side * side`
+/// cells allocated behind a count word (`operator new`, `00ec782f`) — or no cells when the
+/// allocation fails.
+#[test]
+fn ea_setup() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_d800,
+            element_array::grid_setup(Ptr<_>, Ptr, Ptr, u32)
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_d800)
+        .inputs(&inputs(&[
+            &[Input::Of(&[0, 1, 16, 17, 100, 150, 2000, 0xffff_ffff])],
+            &[Input::Of(&[0, 1])],
+            &[Input::F32, Input::F32Swept(0x41a0_0000), Input::F32Swept(0)],
+        ]))
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            stand_ins(e);
+            let fail = case.word(1) != 0;
+            e.register_double(0x0040_1000, move |e, a| {
+                if fail {
+                    ret(0)
+                } else {
+                    e.mem.alloc(a[0].max(1)).into_ret()
+                }
+            });
+            e.register(0x00ec_782f, |_, _| Ret::default());
+            let g = e.mem.alloc(0x28);
+            e.mem.set_u32(g, 9);
+            let min = point(e, [ONE, TWO, HALF]);
+            let max = case_point(e, case, 2);
+            vec![g, min, max, case.word(0)]
+        })
+        .run()
+        .assert_same();
+    }
 }
