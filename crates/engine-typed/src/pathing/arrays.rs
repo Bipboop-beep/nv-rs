@@ -3,9 +3,9 @@
 //! concrete arrays' constructors, sized initialisers, grows and next-slot pushes.
 
 use super::layout::{PathingLocation, SimpleArray};
+use super::navmesh::portal_new;
 use super::search::{
     array_grow, construct_small_elements, free_data, init_array, init_nodes, next_of,
-    small_element_new,
 };
 use super::{pov, FAMILY};
 use crate::extra_data;
@@ -276,7 +276,7 @@ pub fn element_ctor_23c0(e: &mut Engine, this: Ptr) -> Ptr {
     typed_call!(
         FAMILY,
         0x0069_2870,
-        small_element_new(e, Ptr::new(this.addr().wrapping_add(4)))
+        portal_new(e, Ptr::new(this.addr().wrapping_add(4)))
     );
     e.mem.set_u32(this.addr(), 0xffff_ffff);
     this

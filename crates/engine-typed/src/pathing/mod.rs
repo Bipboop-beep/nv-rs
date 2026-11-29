@@ -32,25 +32,22 @@ use crate::native::Real;
 use engine_core::ptr::{Field, Ptr};
 use layout::{
     AStarQueue, AStarSearch, Arc, Counter, CutterEdge, EdgeLocation, EdgePair, MeshEdge, NavMesh,
-    NavMeshGrid, NavMeshInfo, NavMeshPortal, NavMeshTriangle, PathingLocation, PathingRequestCover,
-    PathingRequestLOS, PathingRequestSafeStraightLine, Point2, SearchLocation, SimpleArray,
-    SortNode, Sphere,
-    AStarQueue, AStarSearch, Arc, Counter, EdgeLocation, EdgePair, MeshEdge, NavMesh, NavMeshGrid,
-    NavMeshInfo, NavMeshTriangle, PathingLocation, PathingRequestClosePoint,
-    PathingRequestCoveredMove, PathingRequestFlee, PathingRequestHide,
-    PathingRequestOptimalLocation, Point2, SearchLocation, SimpleArray, SortNode, Sphere,
+    NavMeshGrid, NavMeshInfo, NavMeshPortal, NavMeshTriangle, PathingLocation,
+    PathingRequestClosePoint, PathingRequestCover, PathingRequestCoveredMove, PathingRequestFlee,
+    PathingRequestHide, PathingRequestLOS, PathingRequestOptimalLocation,
+    PathingRequestSafeStraightLine, Point2, SearchLocation, SimpleArray, SortNode, Sphere,
     TeleportPath,
 };
 use raycast::{PathingSearchRayCast, RayCastPath, RayCastPathRequest};
 
+pub mod activation_listener;
+pub mod arrays;
 pub mod avoid_node;
 pub mod builder_accessors;
 pub mod builder_nodes;
 pub mod builder_run;
-pub mod cover_request;
-pub mod activation_listener;
-pub mod arrays;
 pub mod circle;
+pub mod cover_request;
 pub mod covered_move;
 pub mod element_array;
 pub mod geometry;
@@ -65,18 +62,22 @@ pub mod manager_events;
 pub mod manager_messages;
 pub mod manager_result;
 pub mod manager_state;
+pub mod mark_set;
 pub mod max_cost;
 pub mod mesh_util;
 pub mod message_queue;
 pub mod navmesh;
 pub mod navmesh_misc;
 pub mod navmesh_records;
+pub mod navmeshmath;
+pub mod navsearch;
 pub mod obstacle;
 pub mod obstacle_data;
 pub mod obstacle_listener_ctors;
 pub mod obstacle_listeners;
 pub mod obstacle_manager;
 pub mod obstacle_ops;
+pub mod pathbuilder;
 pub mod pathfind;
 pub mod pathfind_accessors;
 pub mod pause_control;
@@ -90,11 +91,15 @@ pub mod ray_arrays;
 pub mod ray_build;
 pub mod ray_lookup;
 pub mod ray_query;
+pub mod raycast;
 pub mod request;
 pub mod request_scan;
+pub mod requests;
 pub mod routing;
 pub mod search;
 pub mod search_variants;
+pub mod slpoint;
+pub mod smoother;
 pub mod smoother_arrays;
 pub mod smoother_pov;
 pub mod static_queue;
@@ -102,16 +107,8 @@ pub mod storage;
 pub mod task_data;
 pub mod task_group;
 pub mod task_messages;
-pub mod triangle;
-pub mod mark_set;
-pub mod navmeshmath;
-pub mod navsearch;
-pub mod pathbuilder;
-pub mod raycast;
-pub mod requests;
-pub mod slpoint;
-pub mod smoother;
 pub mod teleport;
+pub mod triangle;
 
 /// This family's bit: what each `typed_call!` of it names.
 pub const FAMILY: FamilyId = FamilyId::new(7);
@@ -360,10 +357,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006f_3320, search::array_init_sized(Ptr<SimpleArray>, u32, u32)),
         entry!(0x006e_3c90, search::construct_elements_24(Ptr, u32, u32)),
         entry!(0x006e_3d30, search::array_grow_3d30(Ptr<SimpleArray>, u32, u32)),
-        entry!(0x0069_2870, search::small_element_new(Ptr) -> Ptr),
         entry!(0x006927d0, search::construct_small_elements(Ptr, u32, u32)),
-        entry!(0x006928a0, search::move_elements_28(Ptr, u32, u32, u32)),
-        entry!(0x00692940, search::navmesh_delete_fwd(Ptr, u32) -> Ptr),
         entry!(0x006a_c0b0, search::element_28_delete(Ptr, u32) -> Ptr),
         entry!(0x006a_c070, search::destruct_elements_28(Ptr, u32, u32)),
         entry!(0x006a_c010, search::array_clear_sized(Ptr<SimpleArray>, u8)),

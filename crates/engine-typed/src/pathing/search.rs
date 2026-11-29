@@ -7,7 +7,7 @@ use super::layout::{
 };
 use super::location;
 use super::point::{length_xy_squared, subtract};
-use super::{double_global, float_global, low_word, real, FAMILY};
+use super::{double_global, float_global, low_word, navmesh, real, FAMILY};
 use crate::culling::layout::NiPoint3;
 use crate::dispatch;
 use crate::native::{float_precision, Real};
@@ -1293,15 +1293,6 @@ pub fn array_grow_3d30(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, co
     }
 }
 
-// Typed from 00692870
-/// A small (8-byte) element's constructor (`thiscall(this) -> this`): the word at +0 cleared, the
-/// half word at +4 set to 0xffff.
-pub fn small_element_new(e: &mut Engine, this: Ptr) -> Ptr {
-    e.mem.set_u32(this.addr(), 0);
-    e.mem.set_u16(this.addr().wrapping_add(4), 0xffff);
-    this
-}
-
 // Typed from 006927d0
 /// Placement-news `count` 8-byte elements at `elements + index*8` and constructs each
 /// (`00692870`) where the placement new answered (`cdecl`, plain `RET`).
@@ -1310,54 +1301,13 @@ pub fn construct_small_elements(e: &mut Engine, _this: Ptr, elements: u32, count
         let slot = elements.wrapping_add(index.wrapping_mul(8));
         let placed = e.call(PLACEMENT_NEW, &args![8, slot]).u32();
         if placed != 0 {
-            typed_call!(FAMILY, 0x0069_2870, small_element_new(e, Ptr::new(placed)));
-        }
-    }
-}
-
-// Typed from 006928a0
-/// Moves `count` 0x28-byte elements from `source` to `destination`: `memmove` per element, forward
-/// when `destination < source`, backward when `source > destination`, nothing when equal or when
-/// `count` is 0 (`cdecl`, plain `RET`).
-pub fn move_elements_28(e: &mut Engine, _this: Ptr, destination: u32, source: u32, count: u32) {
-    if count == 0 {
-        return;
-    }
-    if destination < source {
-        for index in 0..count {
-            let offset = index.wrapping_mul(0x28);
-            e.call(
-                MEMMOVE,
-                &args![
-                    destination.wrapping_add(offset),
-                    source.wrapping_add(offset),
-                    0x28,
-                ],
+            typed_call!(
+                FAMILY,
+                0x0069_2870,
+                navmesh::portal_new(e, Ptr::new(placed))
             );
         }
-    } else if destination > source {
-        let mut index = count.wrapping_sub(1) as i32;
-        while index >= 0 {
-            let offset = (index as u32).wrapping_mul(0x28);
-            e.call(
-                MEMMOVE,
-                &args![
-                    destination.wrapping_add(offset),
-                    source.wrapping_add(offset),
-                    0x28,
-                ],
-            );
-            index -= 1;
-        }
     }
-}
-
-// Typed from 00692940
-/// The navmesh's deleting destructor thunk: `0068ed30(this - 0x1c, flags)`, its answer returned as
-/// a pointer.
-pub fn navmesh_delete_fwd(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    e.call(0x0068_ed30, &args![this.addr().wrapping_sub(0x1c), flags])
-        .ptr()
 }
 
 // Typed from 006ac0b0

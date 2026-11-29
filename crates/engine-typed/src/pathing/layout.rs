@@ -265,6 +265,8 @@ image! {
         0xd0 bSortDistanceFromTarget: u8,
         0xd1 bHideCover: u8,
         0xd4 distance_projection_vector: Inline<NiPoint3> = NiPoint3Image,
+    }
+
     /// `PathingRequestFlee` (Xbox PDB), 0xB4 bytes: a `PathingRequest` (0xB0 bytes) and the flee
     /// distance.
     pub struct PathingRequestFlee / PathingRequestFleeImage: 0xB4 {
