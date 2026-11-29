@@ -42,6 +42,7 @@ pub mod arrays;
 pub mod covered_move;
 pub mod layout;
 pub mod location;
+pub mod mark_set;
 pub mod navmesh;
 pub mod navsearch;
 pub mod point;
@@ -536,6 +537,13 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006a_d3b0, navsearch::quantize_scaled(f32, bool, bool) -> u32),
         entry!(0x006a_d4c0, navsearch::pov_search_new(Ptr) -> Ptr),
         entry!(0x006a_d180, navsearch::scale_point_2d(Ptr, f32) -> Ptr),
+        // The marked-index byte-map object of run_006df200.
+        entry!(0x006d_f200, mark_set::mark_set_init(Ptr, u32, u32)),
+        entry!(0x006d_f230, mark_set::mark_set_write(Ptr, Ptr) -> bool),
+        entry!(0x006d_f440, mark_set::mark_set_read(Ptr, Ptr) -> bool),
+        entry!(0x006d_f5f0, mark_set::mark_set_is_marked(Ptr, Ptr) -> bool),
+        entry!(0x006d_f760, mark_set::index_getter_f760(Ptr) -> u16),
+        entry!(0x006d_f780, mark_set::mark_set_mark(Ptr, Ptr, u8) -> bool),
         // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
         entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
         entry!(

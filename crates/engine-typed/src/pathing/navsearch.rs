@@ -30,16 +30,19 @@ const QUARTER: u32 = 0x0102_90b0;
 /// `00406cc0` and `004e4430` (`cdecl`, one float, `ST0`): rounding down and up.
 const ROUND_DOWN: u32 = 0x0040_6cc0;
 const ROUND_UP: u32 = 0x004e_4430;
-/// The POV search's member constructors.
-const MEMBER_006B3570: u32 = 0x006b_3570;
-const MEMBER_006B35C0: u32 = 0x006b_35c0;
-const MEMBER_006B3610: u32 = 0x006b_3610;
-const MEMBER_006B36E0: u32 = 0x006b_36e0;
+/// The POV search's member array constructors: `BSSimpleArray<PathSmootherPOV*,1024>` (the
+/// POV array), `<PathSmootherPOVNode,1024>`, `<PathSmootherPOVLink,1024>` and
+/// `<PathSmootherPOVSearch::PathEdgeVert,1024>`.
+const POV_ARRAY_NEW: u32 = 0x006b_3570;
+const POV_NODE_ARRAY_NEW: u32 = 0x006b_35c0;
+const POV_LINK_ARRAY_NEW: u32 = 0x006b_3610;
+const EDGE_VERT_ARRAY_NEW: u32 = 0x006b_36e0;
 /// The zero point (`011f426c`, three words).
 const ZERO_POINT: u32 = 0x011f_426c;
 
 /// The two scrap array constructors' shared body: the base constructor, the vtable, the scrap
 /// heap at `+0x10` (`heap`, or the thread's when null), then the set-up.
+#[allow(clippy::too_many_arguments)]
 fn scrap_array_construct(
     e: &mut Engine,
     this: Ptr,
@@ -74,7 +77,11 @@ fn scrap_array_construct(
 
 /// `FISTP qword` with chop rounding: the low word.
 fn truncate(value: f64) -> u32 {
-    x87_fistp64_chop(X87Ext::load64(value)) as u32
+    u32::from_ne_bytes(
+        x87_fistp64_chop(X87Ext::load64(value)).to_ne_bytes()[..4]
+            .try_into()
+            .unwrap(),
+    )
 }
 
 // Typed from 006ad1b0
@@ -185,12 +192,12 @@ pub fn pov_search_new(e: &mut Engine, this: Ptr) -> Ptr {
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, base + 0x2060));
     typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, base + 0x206c));
     for offset in [0x2084u32, 0x2094, 0x20a4, 0x20b4] {
-        e.call(MEMBER_006B3570, &args![base + offset]);
+        e.call(POV_ARRAY_NEW, &args![base + offset]);
     }
-    e.call(MEMBER_006B35C0, &args![base + 0x20cc]);
-    e.call(MEMBER_006B3610, &args![base + 0x20dc]);
-    e.call(MEMBER_006B36E0, &args![base + 0x20ec]);
-    e.call(MEMBER_006B36E0, &args![base + 0x20fc]);
+    e.call(POV_NODE_ARRAY_NEW, &args![base + 0x20cc]);
+    e.call(POV_LINK_ARRAY_NEW, &args![base + 0x20dc]);
+    e.call(EDGE_VERT_ARRAY_NEW, &args![base + 0x20ec]);
+    e.call(EDGE_VERT_ARRAY_NEW, &args![base + 0x20fc]);
     e.mem.set_u32(base + 0x2058, 0);
     e.with_stack(0x18, |e, points| {
         for copy in 0..2u32 {

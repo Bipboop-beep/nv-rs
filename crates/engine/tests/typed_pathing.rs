@@ -17,8 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, navmesh, navsearch, point, pov, requests, search,
-    smoother, teleport,
+    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
+    search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -489,6 +489,10 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
     (0x0069_ad00, &HOLDER),
     (0x006d_d610, &HOLDER),
     (0x006d_d640, &HOLDER),
+    (0x006d_f230, &HOLDER),
+    (0x006d_f440, &HOLDER),
+    (0x006d_f5f0, &HOLDER),
+    (0x006d_f780, &HOLDER),
     (
         0x0069_6a50,
         &[
@@ -8198,6 +8202,258 @@ fn ns_scale_point() {
             e.mem.set_u32(this, 0x3fc0_0000);
             e.mem.set_u32(this + 4, 0x7f80_0001);
             vec![this, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- Marked-index byte map (run_006df200) ----
+
+/// The `run_006df200` object environment: the object at `this` (byte at `+0`, byte array at
+/// `+4` with storage at `+8` and count at `+0xc`, words at `+0x14` and `+0x18`), an index array
+/// (16-bit indices, storage at `+4`, count at `+8`), a byte map and the `other` object (the
+/// index 5 at `+0x24`). `flag` answers `0076b610`, `fills` sets the navmesh `0069ad00` resolves,
+/// `with_indices` makes `006911f0` answer the index array, `zero_map` makes `006e1610` answer 0.
+fn ms_case(
+    e: &mut Engine,
+    bytes: &[u8],
+    indices: &[u16],
+    flag: bool,
+    fills: bool,
+    with_indices: bool,
+    zero_map: bool,
+) -> (u32, u32, u32) {
+    let this = e.mem.alloc(0x1c);
+    let storage = e.mem.alloc(0x40);
+    for (i, b) in bytes.iter().enumerate() {
+        e.mem.set_u8(storage + i as u32, *b);
+    }
+    e.mem.set_u32(this + 8, storage);
+    e.mem.set_u32(this + 0xc, bytes.len() as u32);
+    let source = e.mem.alloc(0x58);
+    e.mem.set_u32(source, 0x5151);
+    // The info's navmesh at `+0x54`: `0069ad00` (`navmesh::resolve`) fills the local with it.
+    e.mem.set_u32(source + 0x54, if fills { 0x4242 } else { 0 });
+    e.mem.set_u32(this + 0x14, source);
+    e.mem.set_u32(this + 0x18, 0x1818);
+    let index_array = e.mem.alloc(0xc);
+    let index_storage = e.mem.alloc(0x40);
+    for (i, at) in indices.iter().enumerate() {
+        e.mem.set_u16(index_storage + 2 * i as u32, *at);
+    }
+    e.mem.set_u32(index_array + 4, index_storage);
+    e.mem.set_u32(index_array + 8, indices.len() as u32);
+    let map = e.mem.alloc(0x100);
+    let other = e.mem.alloc(0x28);
+    e.mem.set_u32(other, 0x0707);
+    e.mem.set_u16(other + 0x24, 5);
+    e.register_double(0x006e_1610, move |_, _| {
+        (if zero_map { 0 } else { map }).into_ret()
+    });
+    // The local's construction and destruction (`0042fb00` / `0042fa40`, extra-data family),
+    // and the fill (`0069ad00`, `navmesh::resolve`: `0068f320` refuses, `00690890` holds the
+    // info's navmesh into the local through `00464ff0` and `0042f4c0`).
+    e.register_double(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        ret(a[0])
+    });
+    e.register(0x0042_fa40, |_, _| Ret::default());
+    e.register(0x0068_f320, |_, _| ret(0));
+    e.register_double(0x0046_4ff0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        ret(a[0])
+    });
+    e.register_double(0x0042_f4c0, |e, a| {
+        let word = e.mem.u32(a[1]);
+        e.mem.set_u32(a[0], word);
+        ret(a[0])
+    });
+    e.register_double(0x0069_11f0, move |_, _| {
+        (if with_indices { index_array } else { 0 }).into_ret()
+    });
+    e.register_double(0x0076_b610, move |_, _| u32::from(flag).into_ret());
+    e.register(0x0042_f5a0, |_, a| a[0].min(a[1]).into_ret());
+    e.register(0x006a_62f0, |e, a| (e.mem.u32(a[0] + 4) + a[1]).into_ret());
+    // `0069dec0` (`search::list_element`) runs native and calls `005eeda0` for the slot.
+    e.register(0x005e_eda0, |e, a| {
+        (e.mem.u32(a[0] + 4) + 2 * a[1]).into_ret()
+    });
+    e.register_double(0x006e_10c0, |e, a| {
+        e.mem.set_u32(a[0] + 8, a[1]);
+        Ret::default()
+    });
+    (this, other, map)
+}
+
+/// The initializer: the byte at `+0` cleared, the two words to `+0x14` and `+0x18`.
+#[test]
+fn ms_init() {
+    Diff::new(entry!(0x006d_f200, mark_set::mark_set_init(Ptr, u32, u32)))
+        .common()
+        .plain(0x006d_f200)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x1111, 0x2222]),
+            Input::Of(&[0x3333, 0x4444]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            let this = e.mem.alloc(0x1c);
+            e.mem.set_u32(this, 0xffff_ffff);
+            vec![this, case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// Writing the object's bytes into the other's byte map: unflagged copies the bytes for the
+/// smaller count, flagged with the byte at `+0` set writes 3 at every index, flagged with it
+/// clear clears the 0x7F bytes; false without the map, the fill or the index array.
+#[test]
+fn ms_write() {
+    Diff::new(entry!(0x006d_f230, mark_set::mark_set_write(Ptr, Ptr) -> bool))
+        .common()
+        // The local's and the smaller's `typed_call!`s (extra-data family) go by address.
+        .goes_by_address(&[0x0042_fb00, 0x0042_fa40, 0x0042_f5a0])
+        .plain(0x006d_f230)
+        .inputs(&[
+            Input::Of(&[0, 1]), // the 0076b610 flag
+            Input::Of(&[0, 1]), // the byte at +0
+            Input::Of(&[0, 1]), // 0069ad00 fills
+            Input::Of(&[0, 1]), // 006911f0 has an index array
+            Input::Of(&[0, 1]), // 006e1610 has no byte map
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            let (this, other, map) = ms_case(
+                e,
+                &[7, 8, 0x55],
+                &[10, 20, 30],
+                case.word(0) != 0,
+                case.word(2) != 0,
+                case.word(3) != 0,
+                case.word(4) != 0,
+            );
+            e.mem.set_u8(this, case.word(1) as u8);
+            e.mem.set_u8(map + 10, 0x7f);
+            e.mem.set_u8(map + 20, 0x7e);
+            e.mem.set_u8(map + 30, 0x42);
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+/// Reading the object's bytes from the other's byte map: the array at `+4` is reset and sized
+/// to the index count, the byte at `+0` set, each array byte gets the map byte at its index,
+/// cleared when any is 0 or below (signed) or 0x7F; when it stays set the array is reset with 1.
+#[test]
+fn ms_read() {
+    Diff::new(entry!(0x006d_f440, mark_set::mark_set_read(Ptr, Ptr) -> bool))
+        .common()
+        // The resets' `typed_call!` at `008454f0` (dispatch family) and the local's and the
+        // smaller's (extra-data family) go by address.
+        .goes_by_address(&[0x0042_fb00, 0x0042_fa40, 0x0042_f5a0, 0x0084_54f0])
+        .plain(0x006d_f440)
+        .inputs(&[
+            Input::Of(&[0, 1]),                      // 0069ad00 fills
+            Input::Of(&[0, 1]),                      // 006911f0 has an index array
+            Input::Of(&[0, 1]),                      // 006e1610 has no byte map
+            Input::Of(&[1, 0x7e, 0x7f, 0x80, 0xff]), // the map byte at the second index
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0084_54f0, |_, _| Ret::default());
+            let (this, other, map) = ms_case(
+                e,
+                &[0, 0],
+                &[10, 20],
+                false,
+                case.word(0) != 0,
+                case.word(1) != 0,
+                case.word(2) != 0,
+            );
+            e.mem.set_u8(map + 10, 4);
+            e.mem.set_u8(map + 20, case.word(3) as u8);
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The marked check: true at once when the byte at `+0` is set; else false when the counts
+/// differ, else whether the array byte at the first position holding the other's index (5) is
+/// above 0 (signed).
+#[test]
+fn ms_is_marked() {
+    Diff::new(entry!(0x006d_f5f0, mark_set::mark_set_is_marked(Ptr, Ptr) -> bool))
+        .common()
+        // The local's `typed_call!`s (extra-data family) go by address.
+        .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
+        .plain(0x006d_f5f0)
+        .inputs(&[
+            Input::Of(&[0, 1]),          // the byte at +0
+            Input::Of(&[0, 1]),          // 0069ad00 fills
+            Input::Of(&[0, 1, 2, 0x80]), // the array byte at position 1
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            let (this, other, _) =
+                ms_case(e, &[0, 0], &[3, 5], false, case.word(1) != 0, true, false);
+            e.mem.set_u8(this, case.word(0) as u8);
+            let storage = e.mem.u32(this + 8);
+            e.mem.set_u8(storage + 1, case.word(2) as u8);
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 16-bit index getter: the low half of the word at `+0x24`.
+#[test]
+fn ms_index() {
+    Diff::new(entry!(0x006d_f760, mark_set::index_getter_f760(Ptr) -> u16))
+        .common()
+        .plain(0x006d_f760)
+        .inputs(&[Input::Of(&[0, 1, 0x1234, 0x8000, 0xffff, 0xaaaa_0000])])
+        .setup(|e, case| {
+            stand_ins(e);
+            let this = e.mem.alloc(0x28);
+            e.mem.set_u32(this + 0x24, 0xaaaa_0000 | case.word(0));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The mark setter: with the byte at `+0` set, true at once when `on`, else the byte is
+/// cleared and every array byte becomes 0xFF at the other's index, 1 elsewhere; with it clear,
+/// false when the counts differ, else the first matching byte becomes 1 (`on`) or 0xFF.
+#[test]
+fn ms_mark() {
+    Diff::new(entry!(0x006d_f780, mark_set::mark_set_mark(Ptr, Ptr, u8) -> bool))
+        .common()
+        // The local's `typed_call!`s (extra-data family) go by address.
+        .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
+        .plain(0x006d_f780)
+        .inputs(&[
+            Input::Of(&[0, 1]),        // the byte at +0
+            Input::Of(&[0, 1, 0x100]), // on
+            Input::Of(&[0, 1]),        // 0069ad00 fills
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            let (this, other, _) = ms_case(
+                e,
+                &[9, 9, 9],
+                &[5, 3, 5],
+                false,
+                case.word(2) != 0,
+                true,
+                false,
+            );
+            e.mem.set_u8(this, case.word(0) as u8);
+            vec![this, other, case.word(1)]
         })
         .run()
         .assert_same();
