@@ -33,7 +33,8 @@ use engine_core::ptr::{Field, Ptr};
 use layout::{
     AStarQueue, AStarSearch, Arc, Counter, EdgeLocation, EdgePair, MeshEdge, NavMesh, NavMeshGrid,
     NavMeshInfo, NavMeshTriangle, PathingLocation, PathingRequestClosePoint, PathingRequestFlee,
-    Point2, SearchLocation, SimpleArray, SortNode, Sphere,
+    PathingRequestHide, PathingRequestOptimalLocation, Point2, SearchLocation, SimpleArray,
+    SortNode, Sphere,
 };
 
 pub mod arrays;
@@ -327,6 +328,50 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006e_5470, requests::flee_copy_to(Ptr<PathingRequestFlee>, Ptr)),
         entry!(0x006e_54b0, requests::flee_save(Ptr<PathingRequestFlee>, u32)),
         entry!(0x006e_54e0, requests::flee_load(Ptr<PathingRequestFlee>, u32)),
+        // The hide and optimal-location requests.
+        entry!(0x006e_55a0, requests::hide_delete(Ptr, u32) -> Ptr),
+        entry!(
+            0x006e_5510,
+            requests::hide_new(Ptr<PathingRequestHide>) -> Ptr<PathingRequestHide>
+        ),
+        entry!(0x006e_55e0, requests::hide_dtor(Ptr<PathingRequestHide>)),
+        entry!(
+            0x006e_5640,
+            requests::hide_copy_new(Ptr<PathingRequestHide>, Ptr) -> Ptr<PathingRequestHide>
+        ),
+        entry!(0x006e_56f0, requests::hide_copy_to(Ptr<PathingRequestHide>, Ptr)),
+        entry!(0x006e_5740, requests::hide_save(Ptr<PathingRequestHide>, u32)),
+        entry!(0x006e_5790, requests::hide_load(Ptr<PathingRequestHide>, u32)),
+        entry!(0x006e_5d70, requests::opt_delete(Ptr, u32) -> Ptr),
+        entry!(0x006e_5ee0, requests::opt_set_max(Ptr, f32)),
+        entry!(
+            0x006e_5d10,
+            requests::opt_new(Ptr<PathingRequestOptimalLocation>) -> Ptr<PathingRequestOptimalLocation>
+        ),
+        entry!(
+            0x006e_5db0,
+            requests::opt_copy_new(Ptr<PathingRequestOptimalLocation>, Ptr) -> Ptr<PathingRequestOptimalLocation>
+        ),
+        entry!(
+            0x006e_5e60,
+            requests::opt_copy_to(Ptr<PathingRequestOptimalLocation>, Ptr)
+        ),
+        entry!(0x006e_5f00, requests::opt_save(Ptr<PathingRequestOptimalLocation>, u32)),
+        entry!(0x006e_5f50, requests::opt_load(Ptr<PathingRequestOptimalLocation>, u32)),
+        // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
+        entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
+        entry!(
+            0x006b_ff00,
+            arrays::obstacle_vertex_array_dtor(Ptr<SimpleArray>) -> Ptr<SimpleArray>
+        ),
+        entry!(
+            0x006b_ff30,
+            arrays::obstacle_edge_array_dtor(Ptr<SimpleArray>) -> Ptr<SimpleArray>
+        ),
+        entry!(0x006b_fd40, arrays::push_bfd40(Ptr<SimpleArray>) -> u32),
+        entry!(0x006b_fdd0, arrays::construct_1c(Ptr, u32, u32)),
+        entry!(0x006b_ff60, arrays::grow_bff60(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x006c_0010, arrays::move_c0010(Ptr, u32, u32, u32)),
         // The point-of-view search.
         entry!(0x0069_85f0, pov::copy_pair(Ptr<Point2>, Ptr<Point2>) -> Ptr<Point2>),
         entry!(0x006b_c8b0, pov::queue_pair_new(Ptr) -> Ptr),

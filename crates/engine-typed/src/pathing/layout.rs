@@ -220,6 +220,24 @@ image! {
         0xB4 fMaxDistance: f32,
     }
 
+    /// `PathingRequestOptimalLocation` (Xbox PDB), 0xC0 bytes: a `PathingRequest` (0xB0 bytes) and
+    /// four distances.
+    pub struct PathingRequestOptimalLocation / PathingRequestOptimalLocationImage: 0xC0 {
+        0x00 head: [u32; 44],
+        0xB0 fMinDistance: f32,
+        0xB4 fMaxDistance: f32,
+        0xB8 fAbsoluteMinDistance: f32,
+        0xBC fAbsoluteMaxDistance: f32,
+    }
+
+    /// `PathingRequestHide` (Xbox PDB), 0xDC bytes: a `PathingRequest` (0xB0 bytes), the threat's
+    /// `PathingLocation` (+0xB0, 0x28 bytes) and the hide distance.
+    pub struct PathingRequestHide / PathingRequestHideImage: 0xDC {
+        0x00 head: [u32; 44],
+        0xB0 threat_location: [u32; 10],
+        0xD8 fMinHideDistance: f32,
+    }
+
     /// A path smoother node, as far as its flag byte.
     pub struct SmootherNode / SmootherNodeImage: 0x44 {
         0x00 head: [u32; 16],

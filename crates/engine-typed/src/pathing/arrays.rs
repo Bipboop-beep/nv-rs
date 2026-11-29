@@ -450,3 +450,131 @@ pub fn grow_bfc0(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, kept: u3
         e.set(this, SimpleArray::data, buffer);
     }
 }
+
+/// The obstacle vertex and edge array vtables (`0106c324`, `0106c34c`).
+const OBSTACLE_VERTEX_ARRAY_VTABLE: u32 = 0x0106_c324;
+const OBSTACLE_EDGE_ARRAY_VTABLE: u32 = 0x0106_c34c;
+
+// Typed from 006bfe70
+/// A `BSSimpleArray` initialisation (`thiscall(this, reserve, size)`): buffer, size and reserve
+/// cleared; with a non-zero reserve (raised to `size` when that is larger) the buffer comes from
+/// the allocate slot and the reserve is kept; with a non-zero size the elements are filled
+/// (`006bfdd0`) and the size kept.
+pub fn init_1c(e: &mut Engine, this: Ptr<SimpleArray>, reserve: u32, size: u32) {
+    init_array(e, this, reserve, size, |e, data, size| {
+        typed_call!(
+            FAMILY,
+            0x006b_fdd0,
+            construct_1c(e, this.cast(), data, size)
+        );
+    });
+}
+
+// Typed from 006bff00
+/// `BSSimpleArray<NavMeshObstacleVertex *, 1024>`'s destructor body (`thiscall(this) -> this`): the
+/// class's vtable `0106c324`, then `006b3eb0(this, 0, 0)`.
+pub fn obstacle_vertex_array_dtor(e: &mut Engine, this: Ptr<SimpleArray>) -> Ptr<SimpleArray> {
+    e.set(this, SimpleArray::vtable, OBSTACLE_VERTEX_ARRAY_VTABLE);
+    typed_call!(
+        FAMILY,
+        0x006b_3eb0,
+        super::search::init_vertices(e, this, 0, 0)
+    );
+    this
+}
+
+// Typed from 006bff30
+/// `BSSimpleArray<NavMeshObstacleEdge *, 1024>`'s destructor body (`thiscall(this) -> this`): the
+/// class's vtable `0106c34c`, then `006b3eb0(this, 0, 0)`.
+pub fn obstacle_edge_array_dtor(e: &mut Engine, this: Ptr<SimpleArray>) -> Ptr<SimpleArray> {
+    e.set(this, SimpleArray::vtable, OBSTACLE_EDGE_ARRAY_VTABLE);
+    typed_call!(
+        FAMILY,
+        0x006b_3eb0,
+        super::search::init_vertices(e, this, 0, 0)
+    );
+    this
+}
+
+// Typed from 006bfd40
+/// Makes room for one more 0x1c-byte element and returns its index (the old size)
+/// (`thiscall(this) -> u32`): when `00438b90` reports true, an empty reserve gets a buffer of 4
+/// (the allocate slot) and reserve 4, any other grows to `009a3910`'s capacity (`006bff60` with the
+/// capacity and the size); then the size goes up by one and the old size is the answer.
+pub fn push_bfd40(e: &mut Engine, this: Ptr<SimpleArray>) -> u32 {
+    if e.call(IS_FULL, &args![this]).bool() {
+        if e.get(this, SimpleArray::capacity) == 0 {
+            let n = 4u32;
+            let buffer = e.vcall(this.addr(), SLOT_ALLOCATE, &args![n]).u32();
+            e.set(this, SimpleArray::data, buffer);
+            e.set(this, SimpleArray::capacity, n);
+        } else {
+            let n = e.call(GROWN_CAPACITY, &args![this]).u32();
+            let size = e.get(this, SimpleArray::size);
+            typed_call!(FAMILY, 0x006b_ff60, grow_bff60(e, this, n, size));
+            e.set(this, SimpleArray::capacity, n);
+        }
+    }
+    let size = e.get(this, SimpleArray::size).wrapping_add(1);
+    e.set(this, SimpleArray::size, size);
+    e.get(this, SimpleArray::size).wrapping_sub(1)
+}
+
+// Typed from 006bfdd0
+/// Constructs `count` 0x1c-byte elements at `buffer` (`thiscall`, `RET 8`): each through placement
+/// `new` (`006e6da0` with 0x1c) and, when that gives memory, `006bc8b0`.
+pub fn construct_1c(e: &mut Engine, _unused: Ptr, buffer: u32, count: u32) {
+    let mut index = 0u32;
+    while index < count {
+        let memory = e
+            .call(
+                PLACEMENT_NEW,
+                &args![0x1c, index.wrapping_mul(0x1c).wrapping_add(buffer)],
+            )
+            .u32();
+        if memory != 0 {
+            typed_call!(
+                FAMILY,
+                0x006b_c8b0,
+                pov::queue_pair_new(e, Ptr::new(memory))
+            );
+        }
+        index += 1;
+    }
+}
+
+// Typed from 006bff60
+/// Gives the `BSSimpleArray` a buffer of `capacity` elements (`thiscall(this, capacity, size)`):
+/// without a buffer, the allocate slot with the capacity (also stored as the reserve); when
+/// `size` equals the reserve, slot 0xc with the old buffer and the capacity; else a new buffer
+/// from the allocate slot, the `size` elements moved (`006c0010`), `006a8500` on the array and the
+/// new buffer kept.
+pub fn grow_bff60(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, size: u32) {
+    let base = this.addr();
+    if e.get(this, SimpleArray::data) == 0 {
+        let buffer = e.vcall(base, SLOT_ALLOCATE, &args![capacity]).u32();
+        e.set(this, SimpleArray::data, buffer);
+        e.set(this, SimpleArray::capacity, capacity);
+    } else if size == e.get(this, SimpleArray::capacity) {
+        let old = e.get(this, SimpleArray::data);
+        let buffer = e.vcall(base, 0xc, &args![old, capacity]).u32();
+        e.set(this, SimpleArray::data, buffer);
+    } else {
+        let buffer = e.vcall(base, SLOT_ALLOCATE, &args![capacity]).u32();
+        let old = e.get(this, SimpleArray::data);
+        typed_call!(
+            FAMILY,
+            0x006c_0010,
+            move_c0010(e, this.cast(), buffer, old, size)
+        );
+        typed_call!(FAMILY, 0x006a_8500, free_data(e, this));
+        e.set(this, SimpleArray::data, buffer);
+    }
+}
+
+// Typed from 006c0010
+/// Moves `count` 0x1c-byte elements from `source` to `destination` in the safe direction
+/// (`thiscall`, `RET 0xc`).
+pub fn move_c0010(e: &mut Engine, _this: Ptr, destination: u32, source: u32, count: u32) {
+    move_elements(e, destination, source, count, 0x1c);
+}

@@ -5821,7 +5821,6 @@ fn close_point_copy_to() {
             stand_ins(e);
             e.register(0x006e_2750, |_, _| Ret::default());
             e.register(0x0050_7610, |_, _| Ret::default());
-            e.register(0x006e_5ee0, |_, _| Ret::default());
             let this = e.mem.alloc(0xb8);
             e.mem.set_u32(this + 0xb0, bits);
             e.mem.set_u32(this + 0xb4, 0x4500_0000);
@@ -5942,6 +5941,449 @@ fn flee_load() {
             let buffer = e.mem.alloc(0x40);
             e.mem.write(buffer, &[0xa5; 0x40]);
             vec![this, buffer]
+        })
+        .run()
+        .assert_same();
+}
+
+/// A stand-in that hands out a fresh 0x28-byte location.
+fn alloc_28(e: &mut Engine, _: &[u32]) -> Ret {
+    ret(e.mem.alloc(0x28))
+}
+
+/// The hide request's deleting destructor frees only on bit 0 of the flags.
+#[test]
+fn hide_delete() {
+    Diff::new(entry!(0x006e_55a0, requests::hide_delete(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006e_55a0)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(0x006e_2620, |_, _| Ret::default());
+            e.register(0x00aa_1460, |_, _| Ret::default());
+            vec![e.mem.alloc(0xdc), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The hide request's constructor: base, vtable, threat location, default distance (quieted), flag.
+#[test]
+fn hide_new() {
+    for bits in [0x4300_0000u32, 0x7f80_0001] {
+        Diff::new(entry!(0x006e_5510, requests::hide_new(Ptr<_>) -> Ptr<_>))
+            .common()
+            .plain(0x006e_5510)
+            .inputs(&[Input::Word])
+            .setup(move |e, _| {
+                stand_ins(e);
+                e.register(0x006e_2420, |_, _| Ret::default());
+                e.register(0x006d_2c00, |_, _| Ret::default());
+                e.mem.set_u32(0x0101_e704, bits);
+                vec![e.mem.alloc(0xdc)]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// The hide request's destructor body: the threat location, then the request body.
+#[test]
+fn hide_dtor() {
+    Diff::new(entry!(0x006e_55e0, requests::hide_dtor(Ptr<_>)))
+        .common()
+        .plain(0x006e_55e0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.register(0x006e_2620, |_, _| Ret::default());
+            vec![e.mem.alloc(0xdc)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The hide request's copy constructor: base copy, vtable, threat location assigned from the
+/// other's, hide distance through the getter.
+#[test]
+fn hide_copy_new() {
+    Diff::new(entry!(
+        0x006e_5640,
+        requests::hide_copy_new(Ptr<_>, Ptr) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006e_5640)
+    .inputs(&[Input::Word, Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x006e_26a0, |_, _| Ret::default());
+        e.register(0x006d_2c00, |_, _| Ret::default());
+        e.register(0x0098_4230, alloc_28);
+        e.register(0x0088_5bd0, |_, _| ret_f(2.5));
+        vec![e.mem.alloc(0xdc), e.mem.alloc(0xdc)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The hide request's `CopyTo`: base, threat location assigned, distance quieted.
+#[test]
+fn hide_copy_to() {
+    for bits in [0x4300_0000u32, 0x7f80_0001] {
+        Diff::new(entry!(0x006e_56f0, requests::hide_copy_to(Ptr<_>, Ptr)))
+            .common()
+            .plain(0x006e_56f0)
+            .inputs(&[Input::Word, Input::Word])
+            .setup(move |e, _| {
+                stand_ins(e);
+                e.register(0x006e_2750, |_, _| Ret::default());
+                let this = e.mem.alloc(0xdc);
+                e.mem.set_u32(this + 0xd8, bits);
+                vec![this, e.mem.alloc(0xdc)]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// The hide request's save: base, threat location vtable slot 0, the distance.
+#[test]
+fn hide_save() {
+    Diff::new(entry!(0x006e_5740, requests::hide_save(Ptr<_>, u32)))
+        .common()
+        .plain(0x006e_5740)
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x006e_3230, |_, _| Ret::default());
+            e.register(0x0086_5e50, |_, _| Ret::default());
+            e.register(VT_FN, |_, _| Ret::default());
+            let this = e.mem.alloc(0xdc);
+            let vt = e.mem.alloc(8);
+            e.mem.set_u32(vt, VT_FN);
+            e.mem.set_u32(this + 0xb0, vt);
+            e.mem.set_u32(this + 0xd8, 0x4300_0000);
+            vec![this, e.mem.alloc(0x40)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The hide request's load: base, threat location vtable slot 4, the distance.
+#[test]
+fn hide_load() {
+    Diff::new(entry!(0x006e_5790, requests::hide_load(Ptr<_>, u32)))
+        .common()
+        .plain(0x006e_5790)
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x006e_34f0, |_, _| Ret::default());
+            e.register(0x0086_4980, load_bytes);
+            e.register(VT_FN + 0x10, |_, _| Ret::default());
+            let this = e.mem.alloc(0xdc);
+            let vt = e.mem.alloc(8);
+            e.mem.set_u32(vt + 4, VT_FN + 0x10);
+            e.mem.set_u32(this + 0xb0, vt);
+            let buffer = e.mem.alloc(0x40);
+            e.mem.write(buffer, &[0xa5; 0x40]);
+            vec![this, buffer]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The optimal-location request's deleting destructor frees only on bit 0 of the flags.
+#[test]
+fn opt_delete() {
+    Diff::new(entry!(0x006e_5d70, requests::opt_delete(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006e_5d70)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006d_ad70, |_, _| Ret::default());
+            e.register(0x00aa_1460, |_, _| Ret::default());
+            vec![e.mem.alloc(0xc0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The float setter at +0xB4 stores a signalling NaN quiet.
+#[test]
+fn opt_set_max() {
+    Diff::new(entry!(0x006e_5ee0, requests::opt_set_max(Ptr, f32)))
+        .common()
+        .plain(0x006e_5ee0)
+        .inputs(&[Input::Word, Input::Of(&[0x3f80_0000, 0x7f80_0001, 0])])
+        .setup(|e, case| {
+            stand_ins(e);
+            vec![e.mem.alloc(0xc0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The optimal-location request's constructor: base, vtable, the four default distances (quieted).
+#[test]
+fn opt_new() {
+    for bits in [0x4300_0000u32, 0x7f80_0001] {
+        Diff::new(entry!(0x006e_5d10, requests::opt_new(Ptr<_>) -> Ptr<_>))
+            .common()
+            .plain(0x006e_5d10)
+            .inputs(&[Input::Word])
+            .setup(move |e, _| {
+                stand_ins(e);
+                e.register(0x006e_2420, |_, _| Ret::default());
+                e.map(0x0101_8000, 0x1000);
+                e.mem.set_u32(0x0101_e704, bits);
+                e.mem.set_u32(0x0101_8bfc, 0x4500_0000);
+                vec![e.mem.alloc(0xc0)]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// The optimal-location request's copy constructor takes the four distances through the getters.
+#[test]
+fn opt_copy_new() {
+    Diff::new(entry!(
+        0x006e_5db0,
+        requests::opt_copy_new(Ptr<_>, Ptr) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006e_5db0)
+    .inputs(&[Input::Word, Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x006e_26a0, |_, _| Ret::default());
+        e.register(0x006d_2c20, |_, _| ret_f(1.5));
+        e.register(0x006d_2c40, |_, _| ret_f(2.5));
+        e.register(0x0048_ee50, |_, _| ret_f(3.5));
+        e.register(0x0099_e040, |_, _| ret_f(4.5));
+        vec![e.mem.alloc(0xc0), e.mem.alloc(0xc0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The optimal-location request's `CopyTo` passes the four distances through the setters, quieted.
+#[test]
+fn opt_copy_to() {
+    for bits in [0x4300_0000u32, 0x7f80_0001] {
+        Diff::new(entry!(0x006e_5e60, requests::opt_copy_to(Ptr<_>, Ptr)))
+            .common()
+            .plain(0x006e_5e60)
+            .inputs(&[Input::Word, Input::Word])
+            .setup(move |e, _| {
+                stand_ins(e);
+                e.register(0x006e_2750, |_, _| Ret::default());
+                e.register(0x0050_7610, |_, _| Ret::default());
+                e.register(0x006e_4ef0, |_, _| Ret::default());
+                e.register(0x006e_4320, |_, _| Ret::default());
+                let this = e.mem.alloc(0xc0);
+                e.mem.set_u32(this + 0xb0, 0x4300_0000);
+                e.mem.set_u32(this + 0xb4, bits);
+                e.mem.set_u32(this + 0xb8, 0x4400_0000);
+                e.mem.set_u32(this + 0xbc, 0x4500_0000);
+                vec![this, e.mem.alloc(0xc0)]
+            })
+            .run()
+            .assert_same();
+    }
+}
+
+/// The optimal-location request's save: the base part, then the two distances.
+#[test]
+fn opt_save() {
+    Diff::new(entry!(0x006e_5f00, requests::opt_save(Ptr<_>, u32)))
+        .common()
+        .plain(0x006e_5f00)
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x006e_3230, |_, _| Ret::default());
+            e.register(0x0086_5e50, |_, _| Ret::default());
+            vec![e.mem.alloc(0xc0), e.mem.alloc(0x40)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The optimal-location request's load: the base part, then the two distances.
+#[test]
+fn opt_load() {
+    Diff::new(entry!(0x006e_5f50, requests::opt_load(Ptr<_>, u32)))
+        .common()
+        .plain(0x006e_5f50)
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x006e_34f0, |_, _| Ret::default());
+            e.register(0x0086_4980, load_bytes);
+            let buffer = e.mem.alloc(0x40);
+            e.mem.write(buffer, &[0xa5; 0x40]);
+            vec![e.mem.alloc(0xc0), buffer]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The sized init zeroes the header, reserves `max(reserve, size)` and fills `size` 0x1c-byte
+/// elements.
+#[test]
+fn init_1c() {
+    Diff::new(entry!(0x006b_fe70, arrays::init_1c(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006b_fe70)
+        .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            e.register(0x0062_40d0, |_, _| Ret::default());
+            let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
+            vec![a, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The obstacle vertex array's destructor body: the `0106c324` vtable, then `006b3eb0(this, 0, 0)`.
+#[test]
+fn obstacle_vertex_array_dtor() {
+    Diff::new(entry!(
+        0x006b_ff00,
+        arrays::obstacle_vertex_array_dtor(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006b_ff00)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The obstacle edge array's destructor body: the `0106c34c` vtable, then `006b3eb0(this, 0, 0)`.
+#[test]
+fn obstacle_edge_array_dtor() {
+    Diff::new(entry!(
+        0x006b_ff30,
+        arrays::obstacle_edge_array_dtor(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006b_ff30)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The 0x1c-byte array's push grows through slot 1 with capacity 4 when empty, else takes the next
+/// capacity and grows through `006bff60`; the old size is returned either way.
+#[test]
+fn push_bfd40() {
+    Diff::new(entry!(0x006b_fd40, arrays::push_bfd40(Ptr<_>) -> u32))
+        .common()
+        .plain(0x006b_fd40)
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 4])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.map(0x3000_0000, 0x1000);
+            e.mem.set_u32(0x3000_0000, case.word(0));
+            e.register(0x0043_8b90, |e, _| ret(e.mem.u32(0x3000_0000)));
+            e.register(0x009a_3910, |_, _| ret(8));
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x1c1c_0000 + i);
+            }
+            let capacity = case.word(1);
+            let a = array(e, u32::from(capacity > 0) * 0x2000, 2, capacity);
+            vec![a]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x1c-byte construct loop skips a refused placement new.
+#[test]
+fn construct_1c() {
+    Diff::new(entry!(0x006b_fdd0, arrays::construct_1c(Ptr, u32, u32)))
+        .common()
+        .plain(0x006b_fdd0)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, placement_new_refusing_4000);
+            e.register(0x0062_40d0, |_, _| Ret::default());
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x1c-byte array's grow: allocate, reallocate through slot 0xc, or allocate and move.
+#[test]
+fn grow_bff60() {
+    Diff::new(entry!(0x006b_ff60, arrays::grow_bff60(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006b_ff60)
+        .inputs(&[
+            Input::Of(&[0, 0x2000]),
+            Input::Of(&[0, 4, 6]),
+            Input::Of(&[0, 2, 4]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x1c1c_0000 + i);
+            }
+            let a = array(e, case.word(0), 3, case.word(1));
+            vec![a, case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x1c-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_c0010() {
+    Diff::new(entry!(0x006c_0010, arrays::move_c0010(Ptr, u32, u32, u32)))
+        .common()
+        .plain(0x006c_0010)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x3000, 0x4000]),
+            Input::Of(&[0x3000, 0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            for page in [0x3000u32, 0x4000, 0x5000] {
+                e.map(page, 0x1000);
+                for i in 0..0x400 {
+                    e.mem.set_u32(page + 4 * i, 0x1c1c_0000 + page + i);
+                }
+            }
+            vec![case.word(0), case.word(1), case.word(2), case.word(3)]
         })
         .run()
         .assert_same();

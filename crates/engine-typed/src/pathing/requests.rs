@@ -2,7 +2,10 @@
 //! location, a point, a reference): constructors, deleting destructors, copy constructors, `CopyTo`,
 //! save and load.
 
-use super::layout::{PathingLocation, PathingRequestClosePoint, PathingRequestFlee};
+use super::layout::{
+    PathingLocation, PathingRequestClosePoint, PathingRequestFlee, PathingRequestHide,
+    PathingRequestOptimalLocation,
+};
 use super::{location, FAMILY};
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
@@ -32,7 +35,6 @@ const REQUEST_LOAD_GAME: u32 = 0x006e_34f0;
 const GET_MIN_DISTANCE: u32 = 0x006d_2c20;
 const GET_MAX_DISTANCE: u32 = 0x006d_2c40;
 const SET_MIN_DISTANCE: u32 = 0x0050_7610;
-const SET_MAX_DISTANCE: u32 = 0x006e_5ee0;
 /// `operator delete` with the size (`00aa1460(block, size)`, cdecl).
 const SIZED_DELETE: u32 = 0x00aa_1460;
 /// The default minimum distance (`128.0f`, `0101e704`) and maximum distance (`2048.0f`,
@@ -215,12 +217,14 @@ pub fn close_point_copy_to(
         ],
     );
     let maximum = e.get(this, PathingRequestClosePoint::fMaxDistance);
-    e.call(
-        SET_MAX_DISTANCE,
-        &args![
-            destination,
+    typed_call!(
+        FAMILY,
+        0x006e_5ee0,
+        opt_set_max(
+            e,
+            destination.cast(),
             f32::from_bits(x87_quiet_bits(maximum.to_bits()))
-        ],
+        )
     );
 }
 
@@ -287,4 +291,252 @@ pub fn flee_save(e: &mut Engine, this: Ptr<PathingRequestFlee>, buffer: u32) {
 pub fn flee_load(e: &mut Engine, this: Ptr<PathingRequestFlee>, buffer: u32) {
     e.call(REQUEST_LOAD_GAME, &args![this, buffer]);
     e.call(LOAD_BYTES, &args![buffer, this.addr() + 0xb0, 4u32]);
+}
+
+/// The `PathingRequestHide` vtable (`0106d32c`) and the `PathingRequestOptimalLocation` one
+/// (`0106d3b8`).
+const HIDE_VTABLE: u32 = 0x0106_d32c;
+const OPTIMAL_LOCATION_VTABLE: u32 = 0x0106_d3b8;
+/// The threat location's offset in a `PathingRequestHide` (`+0xB0`) and the hide distance's
+/// (`+0xD8`).
+const THREAT_LOCATION: u32 = 0xb0;
+const HIDE_DISTANCE: u32 = 0xd8;
+/// `006d2c00` (`thiscall`): sets bit 1 (`2`) of a location's `uiFlags` (+0x26).
+const LOCATION_SET_FLAG: u32 = 0x006d_2c00;
+/// `00984230` (`thiscall`): the other request's threat location (`this + 0xB0`); `00885bd0`: its
+/// hide distance (+0xD8) in ST0.
+const GET_THREAT_LOCATION: u32 = 0x0098_4230;
+const GET_HIDE_DISTANCE: u32 = 0x0088_5bd0;
+/// `004ff7e0` (`thiscall`): the pathing location's destructor body.
+const LOCATION_DESTRUCT: u32 = 0x004f_f7e0;
+/// The request destructor body of the hide request (`006e2620`).
+const REQUEST_DESTRUCT_HIDE: u32 = 0x006e_2620;
+/// The getters and setters of the optimal-location request's four distances.
+const GET_B8: u32 = 0x0048_ee50;
+const GET_BC: u32 = 0x0099_e040;
+const SET_B8: u32 = 0x006e_4ef0;
+const SET_BC: u32 = 0x006e_4320;
+
+// Typed from 006e55a0
+/// `PathingRequestHide`'s scalar deleting destructor: the destructor body `006e55e0`, then the
+/// sized `operator delete` of the 0xDC-byte object when bit 0 of `flags` is set
+/// (`thiscall(this, flags) -> this`).
+pub fn hide_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
+    typed_call!(FAMILY, 0x006e_55e0, hide_dtor(e, this.cast()));
+    if flags & 1 != 0 {
+        e.call(SIZED_DELETE, &args![this, 0xdcu32]);
+    }
+    this
+}
+
+// Typed from 006e5510
+/// `PathingRequestHide::PathingRequestHide`: the `PathingRequest` base, the vtable, the threat
+/// location (`006dcbb0`), the default hide distance `0101e704` (quieted, as the exe moves it
+/// through the x87 stack) and flag `2` on the destination +0x34 (`006d2c00`)
+/// (`thiscall(this) -> this`).
+pub fn hide_new(e: &mut Engine, this: Ptr<PathingRequestHide>) -> Ptr<PathingRequestHide> {
+    let base = this.addr();
+    e.call(REQUEST_CONSTRUCT, &args![this]);
+    e.mem.set_u32(base, HIDE_VTABLE);
+    typed_call!(
+        FAMILY,
+        0x006d_cbb0,
+        location::new(e, this.byte_add(THREAT_LOCATION).cast())
+    );
+    let distance = x87_quiet_bits(e.mem.u32(DEFAULT_MIN_DISTANCE));
+    e.mem.set_u32(base + HIDE_DISTANCE, distance);
+    e.call(LOCATION_SET_FLAG, &args![base + 0x34]);
+    this
+}
+
+// Typed from 006e55e0
+/// The `PathingRequestHide` destructor body: the threat location (`004ff7e0`), then the
+/// `PathingRequest` destructor body (`006e2620`) (`thiscall(this)`).
+pub fn hide_dtor(e: &mut Engine, this: Ptr<PathingRequestHide>) {
+    e.call(LOCATION_DESTRUCT, &args![this.addr() + THREAT_LOCATION]);
+    e.call(REQUEST_DESTRUCT_HIDE, &args![this]);
+}
+
+// Typed from 006e5640
+/// `PathingRequestHide`'s copy constructor: the `PathingRequest` copy constructor, the vtable, the
+/// threat location built then assigned from the other's (`00984230`, `006dcce0`), the other's hide
+/// distance (`00885bd0`, stored as a float) and flag `2` on the destination
+/// (`thiscall(this, other) -> this`).
+pub fn hide_copy_new(
+    e: &mut Engine,
+    this: Ptr<PathingRequestHide>,
+    other: Ptr,
+) -> Ptr<PathingRequestHide> {
+    let threat = this.addr() + THREAT_LOCATION;
+    e.call(REQUEST_COPY_CONSTRUCT, &args![this, other]);
+    e.mem.set_u32(this.addr(), HIDE_VTABLE);
+    typed_call!(
+        FAMILY,
+        0x006d_cbb0,
+        location::new(e, this.byte_add(THREAT_LOCATION).cast())
+    );
+    let location_ = e.call(GET_THREAT_LOCATION, &args![other]).u32();
+    typed_call!(
+        FAMILY,
+        0x006d_cce0,
+        location::assign(
+            e,
+            Ptr::<PathingLocation>::new(threat),
+            Ptr::<PathingLocation>::new(location_)
+        )
+    );
+    let distance = e.call(GET_HIDE_DISTANCE, &args![other]).f64();
+    e.mem
+        .set_u32(this.addr() + HIDE_DISTANCE, x87_store32(distance));
+    e.call(LOCATION_SET_FLAG, &args![this.addr() + 0x34]);
+    this
+}
+
+// Typed from 006e56f0
+/// `PathingRequestHide::CopyTo`: the `PathingRequest` part, the threat location
+/// (`PathingLocation::operator=`) and the hide distance (quieted, as the exe moves it through the
+/// x87 stack) (`thiscall(this, other)`).
+pub fn hide_copy_to(e: &mut Engine, this: Ptr<PathingRequestHide>, other: Ptr) {
+    e.call(REQUEST_COPY_TO, &args![this, other]);
+    typed_call!(
+        FAMILY,
+        0x006d_cce0,
+        location::assign(
+            e,
+            Ptr::<PathingLocation>::new(other.addr() + THREAT_LOCATION),
+            Ptr::<PathingLocation>::new(this.addr() + THREAT_LOCATION)
+        )
+    );
+    let distance = x87_quiet_bits(e.mem.u32(this.addr() + HIDE_DISTANCE));
+    e.mem.set_u32(other.addr() + HIDE_DISTANCE, distance);
+}
+
+// Typed from 006e5740
+/// `PathingRequestHide::SaveGame`: the `PathingRequest` part, the threat location (its vtable slot
+/// 0) and the hide distance (`thiscall(this, buffer)`).
+pub fn hide_save(e: &mut Engine, this: Ptr<PathingRequestHide>, buffer: u32) {
+    e.call(REQUEST_SAVE_GAME, &args![this, buffer]);
+    e.vcall(this.addr() + THREAT_LOCATION, 0, &args![buffer]);
+    e.call(
+        SAVE_BYTES,
+        &args![buffer, this.addr() + HIDE_DISTANCE, 4u32, 0u32],
+    );
+}
+
+// Typed from 006e5790
+/// `PathingRequestHide::LoadGame`: the `PathingRequest` part, the threat location (its vtable slot
+/// +4) and the hide distance (`thiscall(this, buffer)`).
+pub fn hide_load(e: &mut Engine, this: Ptr<PathingRequestHide>, buffer: u32) {
+    e.call(REQUEST_LOAD_GAME, &args![this, buffer]);
+    e.vcall(this.addr() + THREAT_LOCATION, 4, &args![buffer]);
+    e.call(
+        LOAD_BYTES,
+        &args![buffer, this.addr() + HIDE_DISTANCE, 4u32],
+    );
+}
+
+// Typed from 006e5d70
+/// `PathingRequestOptimalLocation`'s scalar deleting destructor: the `PathingRequest` destructor
+/// body (`006dad70`), then the sized `operator delete` of the 0xC0-byte object when bit 0 of
+/// `flags` is set (`thiscall(this, flags) -> this`).
+pub fn opt_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
+    e.call(REQUEST_DESTROY, &args![this]);
+    if flags & 1 != 0 {
+        e.call(SIZED_DELETE, &args![this, 0xc0u32]);
+    }
+    this
+}
+
+// Typed from 006e5ee0
+/// A float setter (unnamed in the map; `thiscall(this, value)`): `value` stored at `this + 0xB4`
+/// through the x87 stack, so a signalling NaN is stored quiet.
+pub fn opt_set_max(e: &mut Engine, this: Ptr, value: f32) {
+    e.mem.set_u32(
+        this.addr().wrapping_add(0xb4),
+        x87_quiet_bits(value.to_bits()),
+    );
+}
+
+// Typed from 006e5d10
+/// `PathingRequestOptimalLocation::PathingRequestOptimalLocation`: the `PathingRequest` base, the
+/// vtable, and the default distances (minimum, maximum, absolute minimum, absolute maximum;
+/// quieted, as the exe moves them through the x87 stack) (`thiscall(this) -> this`).
+pub fn opt_new(
+    e: &mut Engine,
+    this: Ptr<PathingRequestOptimalLocation>,
+) -> Ptr<PathingRequestOptimalLocation> {
+    let base = this.addr();
+    e.call(REQUEST_CONSTRUCT, &args![this]);
+    e.mem.set_u32(base, OPTIMAL_LOCATION_VTABLE);
+    for (offset, constant) in [
+        (0xb0u32, DEFAULT_MIN_DISTANCE),
+        (0xb4, DEFAULT_MAX_DISTANCE),
+        (0xb8, DEFAULT_MIN_DISTANCE),
+        (0xbc, DEFAULT_MAX_DISTANCE),
+    ] {
+        let value = x87_quiet_bits(e.mem.u32(constant));
+        e.mem.set_u32(base + offset, value);
+    }
+    this
+}
+
+// Typed from 006e5db0
+/// `PathingRequestOptimalLocation`'s copy constructor: the `PathingRequest` copy constructor, the
+/// vtable, then the other's four distances through its getters, each stored as a float
+/// (`thiscall(this, other) -> this`).
+pub fn opt_copy_new(
+    e: &mut Engine,
+    this: Ptr<PathingRequestOptimalLocation>,
+    other: Ptr,
+) -> Ptr<PathingRequestOptimalLocation> {
+    let base = this.addr();
+    e.call(REQUEST_COPY_CONSTRUCT, &args![this, other]);
+    e.mem.set_u32(base, OPTIMAL_LOCATION_VTABLE);
+    for (offset, getter) in [
+        (0xb0u32, GET_MIN_DISTANCE),
+        (0xb4, GET_MAX_DISTANCE),
+        (0xb8, GET_B8),
+        (0xbc, GET_BC),
+    ] {
+        let value = e.call(getter, &args![other]).f64();
+        e.mem.set_u32(base + offset, x87_store32(value));
+    }
+    this
+}
+
+// Typed from 006e5e60
+/// `PathingRequestOptimalLocation::CopyTo`: the `PathingRequest` part, then the four distances
+/// through the other's setters (`00507610`, `006e5ee0`, `006e4ef0`, `006e4320`; quieted, as the exe
+/// moves them through the x87 stack) (`thiscall(this, other)`).
+pub fn opt_copy_to(e: &mut Engine, this: Ptr<PathingRequestOptimalLocation>, other: Ptr) {
+    let base = this.addr();
+    e.call(REQUEST_COPY_TO, &args![this, other]);
+    let value = x87_quiet_bits(e.mem.u32(base + 0xb0));
+    e.call(SET_MIN_DISTANCE, &args![other, value]);
+    let value = f32::from_bits(x87_quiet_bits(e.mem.u32(base + 0xb4)));
+    typed_call!(FAMILY, 0x006e_5ee0, opt_set_max(e, other, value));
+    let value = x87_quiet_bits(e.mem.u32(base + 0xb8));
+    e.call(SET_B8, &args![other, value]);
+    let value = x87_quiet_bits(e.mem.u32(base + 0xbc));
+    e.call(SET_BC, &args![other, value]);
+}
+
+// Typed from 006e5f00
+/// `PathingRequestOptimalLocation::SaveGame`: the `PathingRequest` part, then `fMinDistance` and
+/// `fMaxDistance` (the absolute distances are not saved) (`thiscall(this, buffer)`).
+pub fn opt_save(e: &mut Engine, this: Ptr<PathingRequestOptimalLocation>, buffer: u32) {
+    let base = this.addr();
+    e.call(REQUEST_SAVE_GAME, &args![this, buffer]);
+    e.call(SAVE_BYTES, &args![buffer, base + 0xb0, 4u32, 0u32]);
+    e.call(SAVE_BYTES, &args![buffer, base + 0xb4, 4u32, 0u32]);
+}
+
+// Typed from 006e5f50
+/// `PathingRequestOptimalLocation::LoadGame`: the `PathingRequest` part, then `fMinDistance` and
+/// `fMaxDistance` (`thiscall(this, buffer)`).
+pub fn opt_load(e: &mut Engine, this: Ptr<PathingRequestOptimalLocation>, buffer: u32) {
+    let base = this.addr();
+    e.call(REQUEST_LOAD_GAME, &args![this, buffer]);
+    e.call(LOAD_BYTES, &args![buffer, base + 0xb0, 4u32]);
+    e.call(LOAD_BYTES, &args![buffer, base + 0xb4, 4u32]);
 }
