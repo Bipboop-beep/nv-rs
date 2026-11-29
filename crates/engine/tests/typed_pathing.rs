@@ -15,7 +15,8 @@ use engine as _;
 use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
-use engine_typed::pathing::{self, location, navmesh, point, pov, search};
+use engine_typed::extra_data::EXTRA_DATA;
+use engine_typed::pathing::{self, arrays, location, navmesh, point, pov, search};
 use std::cell::Cell;
 
 /// Where the test's virtual functions are registered: past `.text`, one per vtable slot.
@@ -2940,7 +2941,11 @@ fn array_grow() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006d_07d0, |_, _| Ret::default());
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x7007_0000 + i);
+            }
             let a = array(e, case.word(0), 3, case.word(1));
             vec![a, case.word(1), case.word(2)]
         })
@@ -3122,7 +3127,6 @@ fn construct_elements_24() {
     .setup(|e, case| {
         stand_ins(e);
         e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
-        e.register(0x0069_2710, |_, _| Ret::default());
         vec![case.word(0), case.word(1), case.word(2)]
     })
     .run()
@@ -4941,4 +4945,495 @@ fn crossed_edge_rounding_main_thread() {
     let edge = navmesh::crossed_edge(&mut e, Ptr::new(w.mesh), 0, -1, Ptr::new(a), Ptr::new(b));
     engine_core::units::crt::set_x87_control_word(&mut e, OTHER_THREADS);
     assert_eq!(edge, 1);
+}
+
+/// Placement `new` that refuses the slot at 0x4000, so the construct loops' skip branch runs too.
+fn placement_new_refusing_4000(e: &mut Engine, a: &[u32]) -> Ret {
+    ret(if a[1] == 0x4000 {
+        0
+    } else {
+        e.mem.alloc(a[0].max(1))
+    })
+}
+
+/// The 0x10-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_8bd0() {
+    Diff::new(entry!(0x006c_8bd0, arrays::move_8bd0(Ptr, u32, u32, u32)))
+        .common()
+        .plain(0x006c_8bd0)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x3000, 0x4000]),
+            Input::Of(&[0x3000, 0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            for page in [0x3000u32, 0x4000, 0x5000] {
+                e.map(page, 0x1000);
+                for i in 0..0x400 {
+                    e.mem.set_u32(page + 4 * i, 0x1010_0000 + page + i);
+                }
+            }
+            vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x10-byte element constructor: `00633c90(this, 0)`, then `0042fb00(this + 0xc)`.
+#[test]
+fn element_ctor_8b30() {
+    Diff::new(entry!(0x006c_8b30, arrays::element_ctor_8b30(Ptr) -> Ptr))
+        .common()
+        .family(&EXTRA_DATA)
+        // The native `0042fb00` writes the null directly where its translation calls `0042fd70`.
+        .ignore_calls(&[0x0042_fd70])
+        .plain(0x006c_8b30)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0063_3c90, |_, _| Ret::default());
+            vec![e.mem.alloc(0x10)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x10-byte construct loop skips a refused placement new.
+#[test]
+fn construct_8a90() {
+    Diff::new(entry!(0x006c_8a90, arrays::construct_8a90(Ptr, u32, u32)))
+        .common()
+        .family(&EXTRA_DATA)
+        // The native `0042fb00` writes the null directly where its translation calls `0042fd70`.
+        .ignore_calls(&[0x0042_fd70])
+        .plain(0x006c_8a90)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, placement_new_refusing_4000);
+            e.register(0x0063_3c90, |_, _| Ret::default());
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x10-byte destroy loop runs `006c8d00` with flags 0 on each.
+#[test]
+fn destruct_8b90() {
+    Diff::new(entry!(0x006c_8b90, arrays::destruct_8b90(Ptr, u32, u32)))
+        .common()
+        .plain(0x006c_8b90)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006c_8d00, |_, _| Ret::default());
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `0106c9b8` array constructor: vtable, then `006b3f40(this, 0, 0)`.
+#[test]
+fn array_a_new() {
+    Diff::new(entry!(0x006d_03a0, arrays::array_a_new(Ptr<_>) -> Ptr<_>))
+        .common()
+        .plain(0x006d_03a0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x10)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `0106b1cc` array constructor: vtable, then `0069b940(this, 0, 0)`.
+#[test]
+fn array_b_new() {
+    Diff::new(entry!(0x006d_0420, arrays::array_b_new(Ptr<_>) -> Ptr<_>))
+        .common()
+        .plain(0x006d_0420)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0069_b940, |_, _| Ret::default());
+            vec![e.mem.alloc(0x10)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The next slot grows through slot 1 with capacity 4 when empty, else takes the next capacity and
+/// grows through `006e12c0`; the old count is returned either way.
+#[test]
+fn next_slot_0450() {
+    Diff::new(entry!(0x006d_0450, arrays::next_slot_0450(Ptr<_>) -> u32))
+        .common()
+        .plain(0x006d_0450)
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 4])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.map(0x3000_0000, 0x1000);
+            e.mem.set_u32(0x3000_0000, case.word(0));
+            e.register(0x0043_8b90, |e, _| ret(e.mem.u32(0x3000_0000)));
+            e.register(0x009a_3910, |_, _| ret(8));
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x5005_0000 + i);
+            }
+            let capacity = case.word(1);
+            let a = array(e, u32::from(capacity > 0) * 0x2000, 2, capacity);
+            vec![a]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The element's deleting destructor frees only on bit 0 of the flags.
+#[test]
+fn element_delete_0510() {
+    Diff::new(entry!(0x006d_0510, arrays::element_delete_0510(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006d_0510)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_22d0, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            vec![e.mem.alloc(0x18), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The fast-tri-handle array's destructor body: the `0106c9e0` vtable, then `006dc440(this, 0, 0)`.
+#[test]
+fn array_dtor_04e0() {
+    Diff::new(entry!(
+        0x006d_04e0,
+        arrays::array_dtor_04e0(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006d_04e0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x006d_c440, |_, _| Ret::default());
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The 0x30-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_0540() {
+    Diff::new(entry!(0x006d_0540, arrays::move_0540(Ptr, u32, u32, u32)))
+        .common()
+        .plain(0x006d_0540)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x3000, 0x4000]),
+            Input::Of(&[0x3000, 0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            for page in [0x3000u32, 0x4000, 0x5000] {
+                e.map(page, 0x1000);
+                for i in 0..0x400 {
+                    e.mem.set_u32(page + 4 * i, 0x3030_0000 + page + i);
+                }
+            }
+            vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x18-byte construct loop skips a refused placement new.
+#[test]
+fn construct_05e0() {
+    Diff::new(entry!(0x006d_05e0, arrays::construct_05e0(Ptr, u32, u32)))
+        .common()
+        .plain(0x006d_05e0)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, placement_new_refusing_4000);
+            e.register(0x0062_40d0, |_, _| Ret::default());
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x18-byte array's grow: allocate, reallocate through slot 0xc, or allocate and move.
+#[test]
+fn grow_0680() {
+    Diff::new(entry!(0x006d_0680, arrays::grow_0680(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006d_0680)
+        .inputs(&[
+            Input::Of(&[0, 0x2000]),
+            Input::Of(&[0, 4, 6]),
+            Input::Of(&[0, 2, 4]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x1818_0000 + i);
+            }
+            let a = array(e, case.word(0), 3, case.word(1));
+            vec![a, case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x18-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_0730() {
+    Diff::new(entry!(0x006d_0730, arrays::move_0730(Ptr, u32, u32, u32)))
+        .common()
+        .plain(0x006d_0730)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x3000, 0x4000]),
+            Input::Of(&[0x3000, 0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            for page in [0x3000u32, 0x4000, 0x5000] {
+                e.map(page, 0x1000);
+                for i in 0..0x400 {
+                    e.mem.set_u32(page + 4 * i, 0x1818_0000 + page + i);
+                }
+            }
+            vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 1-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_07d0() {
+    Diff::new(entry!(0x006d_07d0, arrays::move_07d0(Ptr, u32, u32, u32)))
+        .common()
+        .plain(0x006d_07d0)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x3000, 0x4000]),
+            Input::Of(&[0x3000, 0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            for page in [0x3000u32, 0x4000, 0x5000] {
+                e.map(page, 0x1000);
+                for i in 0..0x400 {
+                    e.mem.set_u32(page + 4 * i, 0x0101_0000 + page + i);
+                }
+            }
+            vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0xc-byte construct loop skips a refused placement new.
+#[test]
+fn construct_2320() {
+    Diff::new(entry!(0x0069_2320, arrays::construct_2320(Ptr, u32, u32)))
+        .common()
+        .plain(0x0069_2320)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, placement_new_refusing_4000);
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0xc-byte element constructor: `00692870` on its +4, then -1 at +0.
+#[test]
+fn element_ctor_23c0() {
+    Diff::new(entry!(0x0069_23c0, arrays::element_ctor_23c0(Ptr) -> Ptr))
+        .common()
+        .plain(0x0069_23c0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0xc)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The sized init zeroes the header, reserves `max(capacity, count)` and constructs `count`
+/// 0xc-byte elements.
+#[test]
+fn init_23f0() {
+    Diff::new(entry!(0x0069_23f0, arrays::init_23f0(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x0069_23f0)
+        .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
+            vec![a, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 8-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_2480() {
+    Diff::new(entry!(0x0069_2480, arrays::move_2480(Ptr, u32, u32, u32)))
+        .common()
+        .plain(0x0069_2480)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x3000, 0x4000]),
+            Input::Of(&[0x3000, 0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            for page in [0x3000u32, 0x4000, 0x5000] {
+                e.map(page, 0x1000);
+                for i in 0..0x400 {
+                    e.mem.set_u32(page + 4 * i, 0x0808_0000 + page + i);
+                }
+            }
+            vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The sized init zeroes the header, reserves `max(capacity, count)` and constructs `count` 8-byte
+/// elements with `006927d0`.
+#[test]
+fn init_2520() {
+    Diff::new(entry!(0x0069_2520, arrays::init_2520(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x0069_2520)
+        .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
+            vec![a, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The push grows through slot 1 with capacity 4 when empty, else takes the next capacity and
+/// grows through `005efa80`; the old count is returned either way.
+#[test]
+fn push_25b0() {
+    Diff::new(entry!(0x0069_25b0, arrays::push_25b0(Ptr<_>) -> u32))
+        .common()
+        .plain(0x0069_25b0)
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 4])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.map(0x3000_0000, 0x1000);
+            e.mem.set_u32(0x3000_0000, case.word(0));
+            e.register(0x0043_8b90, |e, _| ret(e.mem.u32(0x3000_0000)));
+            e.register(0x009a_3910, |_, _| ret(8));
+            e.register(0x005e_fa80, |_, _| Ret::default());
+            let capacity = case.word(1);
+            let a = array(e, u32::from(capacity > 0) * 0x2000, 2, capacity);
+            vec![a]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x24-byte element constructor runs `006815c0` on both halves.
+#[test]
+fn element_ctor_2710() {
+    Diff::new(entry!(0x0069_2710, arrays::element_ctor_2710(Ptr) -> Ptr))
+        .common()
+        .plain(0x0069_2710)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x10)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x28-byte construct loop skips a refused placement new.
+#[test]
+fn construct_2640() {
+    Diff::new(entry!(0x0069_2640, arrays::construct_2640(Ptr, u32, u32)))
+        .common()
+        .plain(0x0069_2640)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, placement_new_refusing_4000);
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x28-byte element constructor: `00692710` on it, then 0xFFFF at +0x24.
+#[test]
+fn element_ctor_26e0() {
+    Diff::new(entry!(0x0069_26e0, arrays::element_ctor_26e0(Ptr) -> Ptr))
+        .common()
+        .plain(0x0069_26e0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x28)]
+        })
+        .run()
+        .assert_same();
 }

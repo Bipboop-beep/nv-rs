@@ -36,6 +36,7 @@ use layout::{
     Sphere,
 };
 
+pub mod arrays;
 pub mod layout;
 pub mod location;
 pub mod navmesh;
@@ -256,6 +257,30 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006d_b4f0, search::append_edge(Ptr<SimpleArray>, u32) -> u32),
         entry!(0x006e_78b0, search::solution_node(Ptr, u32) -> u32),
         entry!(0x006e_cba0, search::tagged_new(Ptr, u8, u32) -> Ptr),
+        // The arrays' element constructors, construct loops, moves, grows and pushes.
+        entry!(0x006c_8b30, arrays::element_ctor_8b30(Ptr) -> Ptr),
+        entry!(0x006c_8a90, arrays::construct_8a90(Ptr, u32, u32)),
+        entry!(0x006c_8b90, arrays::destruct_8b90(Ptr, u32, u32)),
+        entry!(0x006c_8bd0, arrays::move_8bd0(Ptr, u32, u32, u32)),
+        entry!(0x006d_03a0, arrays::array_a_new(Ptr<SimpleArray>) -> Ptr<SimpleArray>),
+        entry!(0x006d_0420, arrays::array_b_new(Ptr<SimpleArray>) -> Ptr<SimpleArray>),
+        entry!(0x006d_0450, arrays::next_slot_0450(Ptr<SimpleArray>) -> u32),
+        entry!(0x006d_0510, arrays::element_delete_0510(Ptr, u32) -> Ptr),
+        entry!(0x006d_04e0, arrays::array_dtor_04e0(Ptr<SimpleArray>) -> Ptr<SimpleArray>),
+        entry!(0x006d_0540, arrays::move_0540(Ptr, u32, u32, u32)),
+        entry!(0x006d_05e0, arrays::construct_05e0(Ptr, u32, u32)),
+        entry!(0x006d_0680, arrays::grow_0680(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x006d_0730, arrays::move_0730(Ptr, u32, u32, u32)),
+        entry!(0x006d_07d0, arrays::move_07d0(Ptr, u32, u32, u32)),
+        entry!(0x0069_2320, arrays::construct_2320(Ptr, u32, u32)),
+        entry!(0x0069_23c0, arrays::element_ctor_23c0(Ptr) -> Ptr),
+        entry!(0x0069_23f0, arrays::init_23f0(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x0069_2480, arrays::move_2480(Ptr, u32, u32, u32)),
+        entry!(0x0069_2520, arrays::init_2520(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x0069_25b0, arrays::push_25b0(Ptr<SimpleArray>) -> u32),
+        entry!(0x0069_2710, arrays::element_ctor_2710(Ptr) -> Ptr),
+        entry!(0x0069_2640, arrays::construct_2640(Ptr, u32, u32)),
+        entry!(0x0069_26e0, arrays::element_ctor_26e0(Ptr) -> Ptr),
         // The point-of-view search.
         entry!(0x0069_85f0, pov::copy_pair(Ptr<Point2>, Ptr<Point2>) -> Ptr<Point2>),
         entry!(0x006b_c8b0, pov::queue_pair_new(Ptr) -> Ptr),

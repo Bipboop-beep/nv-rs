@@ -61,13 +61,9 @@ const MEMMOVE: u32 = 0x00ec_7230;
 const MEMBER_8_CTOR: u32 = 0x0045_cec0;
 /// `00414430`, constructing four floats at a fresh element.
 const FOUR_FLOATS_CTOR: u32 = 0x0041_4430;
-/// The byte moves of `006e12c0`'s grow (`006d07d0`).
-const MOVE_BYTES: u32 = 0x006d_07d0;
 /// The next capacity (`009a3910`) and the resize (`009f6540`) of `006f31f0`'s push.
 const NEXT_CAPACITY: u32 = 0x009a_3910;
 const RESIZE: u32 = 0x009f_6540;
-/// The 0x24-byte element constructor of `006e3c90` (`00692710`).
-const ELEMENT_24_CTOR: u32 = 0x0069_2710;
 /// The 0x28-byte element destructor of `006ac010` (`004ff7e0`).
 const ELEMENT_28_DESTRUCT: u32 = 0x004f_f7e0;
 /// `NavMeshSearchSLPoint`'s vtable (`0106b96c`) and its base constructor (`006a6a40`); the location
@@ -336,7 +332,7 @@ pub fn free_data(e: &mut Engine, this: Ptr<SimpleArray>) {
 /// `BSSimpleArray::BSSimpleArray(capacity, size)` (Xbox PDB): all three words zero; the capacity
 /// raised to the size; a buffer of the capacity from the vtable's allocate slot; `size` elements
 /// constructed in it.
-fn init_array(
+pub(crate) fn init_array(
     e: &mut Engine,
     this: Ptr<SimpleArray>,
     capacity: u32,
@@ -390,7 +386,7 @@ pub fn init_indices(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, size:
 
 /// The next free index of an array, growing it when full (`00438b90`): an empty one gets four from
 /// the allocate slot, else the grown size (`009a3910`) and a move (`grow`); the count is raised.
-fn next_of(e: &mut Engine, this: Ptr<SimpleArray>, grow: u32) -> u32 {
+pub(crate) fn next_of(e: &mut Engine, this: Ptr<SimpleArray>, grow: u32) -> u32 {
     if e.call(IS_FULL, &args![this]).u8() != 0 {
         if e.get(this, SimpleArray::capacity) == 0 {
             let n = 4u32;
@@ -706,7 +702,11 @@ pub fn array_grow(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, count: 
     } else {
         let buffer = e.vcall(base, 4, &args![capacity]).u32();
         let old = e.get(this, SimpleArray::data);
-        e.call(MOVE_BYTES, &args![this.addr(), buffer, old, count]);
+        typed_call!(
+            FAMILY,
+            0x006d_07d0,
+            super::arrays::move_07d0(e, this.cast(), buffer, old, count)
+        );
         typed_call!(FAMILY, 0x006a_8500, free_data(e, this));
         e.set(this, SimpleArray::data, buffer);
     }
@@ -874,7 +874,11 @@ pub fn construct_elements_24(e: &mut Engine, _this: Ptr, elements: u32, count: u
             )
             .u32();
         if element != 0 {
-            e.call(ELEMENT_24_CTOR, &args![element]);
+            typed_call!(
+                FAMILY,
+                0x0069_2710,
+                super::arrays::element_ctor_2710(e, Ptr::new(element))
+            );
         }
     }
 }
