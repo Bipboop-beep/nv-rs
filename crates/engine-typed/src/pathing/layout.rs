@@ -259,6 +259,15 @@ image! {
         0x108 combat_cover_search_info: Ptr,
     }
 
+    /// `TeleportPath` (Xbox PDB), 0x38 bytes: the spaces and doors arrays and the start and
+    /// end points.
+    pub struct TeleportPath / TeleportPathImage: 0x38 {
+        0x00 spaces: Inline<SimpleArray> = SimpleArrayImage,
+        0x10 doors: Inline<SimpleArray> = SimpleArrayImage,
+        0x20 start: Inline<NiPoint3> = NiPoint3Image,
+        0x2c end: Inline<NiPoint3> = NiPoint3Image,
+    }
+
     /// A path smoother node, as far as its flag byte.
     pub struct SmootherNode / SmootherNodeImage: 0x44 {
         0x00 head: [u32; 16],

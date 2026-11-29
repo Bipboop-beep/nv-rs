@@ -35,6 +35,7 @@ use layout::{
     NavMeshInfo, NavMeshTriangle, PathingLocation, PathingRequestClosePoint,
     PathingRequestCoveredMove, PathingRequestFlee, PathingRequestHide,
     PathingRequestOptimalLocation, Point2, SearchLocation, SimpleArray, SortNode, Sphere,
+    TeleportPath,
 };
 
 pub mod arrays;
@@ -47,6 +48,7 @@ pub mod pov;
 pub mod requests;
 pub mod search;
 pub mod smoother;
+pub mod teleport;
 
 /// This family's bit: what each `typed_call!` of it names.
 pub const FAMILY: FamilyId = FamilyId::new(7);
@@ -481,6 +483,41 @@ fn funcs() -> Vec<(u32, AbiFn)> {
             smoother::avoid_scrap_delete_30b0(Ptr, u32) -> Ptr
         ),
         entry!(0x006f_31c0, smoother::avoid_simple_array_new_31c0(Ptr) -> Ptr),
+        // The teleport path and its two arrays.
+        entry!(
+            0x006f_48b0,
+            teleport::teleport_path_new(Ptr<TeleportPath>) -> Ptr<TeleportPath>
+        ),
+        entry!(0x006f_4930, teleport::teleport_path_dtor(Ptr<TeleportPath>)),
+        entry!(0x006f_4990, teleport::teleport_path_clear(Ptr<TeleportPath>)),
+        entry!(
+            0x006f_49c0,
+            teleport::teleport_path_compute_length(Ptr<TeleportPath>) -> f64
+        ),
+        entry!(
+            0x006f_4b10,
+            teleport::spaces_array_new(Ptr<SimpleArray>) -> Ptr<SimpleArray>
+        ),
+        entry!(0x006f_4b40, teleport::spaces_array_dtor(Ptr<SimpleArray>)),
+        entry!(
+            0x006f_4b60,
+            teleport::doors_array_new(Ptr<SimpleArray>) -> Ptr<SimpleArray>
+        ),
+        entry!(0x006f_4b90, teleport::doors_array_dtor(Ptr<SimpleArray>)),
+        entry!(0x006f_4bb0, teleport::doors_allocate_4bb0(Ptr, u32) -> Ptr),
+        entry!(
+            0x006f_4be0,
+            teleport::spaces_delete_4be0(Ptr<SimpleArray>, u32) -> Ptr<SimpleArray>
+        ),
+        entry!(
+            0x006f_4c10,
+            teleport::doors_delete_4c10(Ptr<SimpleArray>, u32) -> Ptr<SimpleArray>
+        ),
+        entry!(
+            0x006f_4c40,
+            teleport::doors_init(Ptr<SimpleArray>, u32, u32)
+        ),
+        entry!(0x009d_9ee0, teleport::copy_to_9d9ee0(Ptr, Ptr)),
         // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
         entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
         entry!(

@@ -17,7 +17,7 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, navmesh, point, pov, requests, search, smoother,
+    self, arrays, covered_move, location, navmesh, point, pov, requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -7569,63 +7569,6 @@ fn sm_avoid_realloc_2ed0() {
     .assert_same();
 }
 
-/// The nine scalar deleting destructors of the smoother's arrays: their body, then the free on
-/// bit 0 of the flags.
-#[test]
-fn sm_scalar_deletes() {
-    for (address, body) in [
-        (0x006f_2f30u32, 0x006f_25b0u32),
-        (0x006f_2f60, 0x006f_25d0),
-        (0x006f_2f90, 0x006f_26d0),
-        (0x006f_2fc0, 0x006f_26f0),
-        (0x006f_2ff0, 0x006f_27f0),
-        (0x006f_3020, 0x006f_2810),
-        (0x006f_3050, 0x006f_2bb0),
-    ] {
-        let diff = match address {
-            0x006f_2f30 => Diff::new(entry!(
-                0x006f_2f30,
-                smoother::path_edge_simple_delete_2f30(Ptr, u32) -> Ptr
-            )),
-            0x006f_2f60 => Diff::new(entry!(
-                0x006f_2f60,
-                smoother::path_edge_scrap_delete_2f60(Ptr, u32) -> Ptr
-            )),
-            0x006f_2f90 => Diff::new(entry!(
-                0x006f_2f90,
-                smoother::unique_vert_simple_delete_2f90(Ptr, u32) -> Ptr
-            )),
-            0x006f_2fc0 => Diff::new(entry!(
-                0x006f_2fc0,
-                smoother::unique_vert_scrap_delete_2fc0(Ptr, u32) -> Ptr
-            )),
-            0x006f_2ff0 => Diff::new(entry!(
-                0x006f_2ff0,
-                smoother::bounds_edge_simple_delete_2ff0(Ptr, u32) -> Ptr
-            )),
-            0x006f_3020 => Diff::new(entry!(
-                0x006f_3020,
-                smoother::bounds_edge_scrap_delete_3020(Ptr, u32) -> Ptr
-            )),
-            _ => Diff::new(entry!(
-                0x006f_3050,
-                smoother::location_scrap_delete_3050(Ptr, u32) -> Ptr
-            )),
-        };
-        diff.common()
-            .plain(address)
-            .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
-            .setup(move |e, case| {
-                stand_ins(e);
-                e.register(body, |_, _| Ret::default());
-                e.register(0x0040_1030, |_, _| Ret::default());
-                vec![e.mem.alloc(0x14), case.word(1)]
-            })
-            .run()
-            .assert_same();
-    }
-}
-
 /// The `BSSimpleArray<AvoidNode,1024>` scalar deleting destructor: `006f2e00`, then the free on
 /// bit 0.
 #[test]
@@ -7683,6 +7626,412 @@ fn sm_avoid_simple_new_31c0() {
     .setup(|e, _| {
         stand_ins(e);
         vec![e.mem.alloc(0x14)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `TeleportPath::TeleportPath`: both arrays constructed, the start and end points constructed.
+#[test]
+fn tp_new() {
+    Diff::new(entry!(
+        0x006f_48b0,
+        teleport::teleport_path_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006f_48b0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x38)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `TeleportPath::~TeleportPath`: `Doors` destroyed, then `Spaces`.
+#[test]
+fn tp_dtor() {
+    Diff::new(entry!(0x006f_4930, teleport::teleport_path_dtor(Ptr<_>)))
+        .common()
+        // The release `008454f0` (dispatch family) goes by address.
+        .goes_by_address(&[0x0084_54f0])
+        .plain(0x006f_4930)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x38)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// `TeleportPath::Clear`: `008454f0(array, 1)` on `Spaces`, then on `Doors`.
+#[test]
+fn tp_clear() {
+    Diff::new(entry!(0x006f_4990, teleport::teleport_path_clear(Ptr<_>)))
+        .common()
+        // The release `008454f0` (dispatch family) goes by address.
+        .goes_by_address(&[0x0084_54f0])
+        .plain(0x006f_4990)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x38)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// `TeleportPath::ComputeLength`: -1.0 without spaces, the start-end distance without doors,
+/// otherwise the sum over the doors.
+#[test]
+fn tp_length() {
+    Diff::new(entry!(
+        0x006f_49c0,
+        teleport::teleport_path_compute_length(Ptr<_>) -> f64
+    ))
+    .common()
+    .plain(0x006f_49c0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1]), Input::Of(&[0, 2])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
+        e.register(0x006a_1420, |e, a| ret(e.mem.u32(a[0] + 4)));
+        e.register(0x006c_edb0, |e, a| {
+            ret(e
+                .mem
+                .u32(a[0] + 4)
+                .wrapping_add(e.mem.u32(a[0] + 8).wrapping_sub(1).wrapping_mul(0x10)))
+        });
+        e.register(0x00ff_2100, |_, _| ret(0x7000));
+        e.mem.set_u32(0x0101_2054, (-1.0f32).to_bits());
+        e.map(0x2000, 0x1000);
+        e.map(0x7000, 0x1000);
+        // Two door references, each with a vtable whose slot +0x1f4 is `00ff2100`.
+        let door_vt = e.mem.alloc(0x200);
+        e.mem.set_u32(door_vt + 0x1f4, 0x00ff_2100);
+        let door0 = e.mem.alloc(0x10);
+        e.mem.set_u32(door0, door_vt);
+        let door1 = e.mem.alloc(0x10);
+        e.mem.set_u32(door1, door_vt);
+        e.mem.set_u32(0x2000, door0);
+        e.mem.set_u32(0x2000 + 0x10, door1);
+        let this = e.mem.alloc(0x38);
+        e.mem.set_u32(this + 8, case.word(1));
+        e.mem.set_u32(this + 0x14, 0x2000);
+        e.mem.set_u32(this + 0x18, case.word(2));
+        e.mem.set_u32(this + 0x1c, 8);
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<ParentSpaceNode,1024>` constructor: the vtable, then `006b3f40(this, 0, 0)`.
+#[test]
+fn tp_spaces_new() {
+    Diff::new(entry!(
+        0x006f_4b10,
+        teleport::spaces_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006f_4b10)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<ParentSpaceNode,1024>` destructor: the vtable, then `008454f0(this, 1)`.
+#[test]
+fn tp_spaces_dtor() {
+    Diff::new(entry!(0x006f_4b40, teleport::spaces_array_dtor(Ptr<_>)))
+        .common()
+        // The release `008454f0` (dispatch family) goes by address.
+        .goes_by_address(&[0x0084_54f0])
+        .plain(0x006f_4b40)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x10)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `BSSimpleArray<TeleportLink,1024>` constructor: the vtable, then `006f4c40(this, 0, 0)`.
+#[test]
+fn tp_doors_new() {
+    Diff::new(entry!(
+        0x006f_4b60,
+        teleport::doors_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006f_4b60)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<TeleportLink,1024>` destructor: the vtable, then `008454f0(this, 1)`.
+#[test]
+fn tp_doors_dtor() {
+    Diff::new(entry!(0x006f_4b90, teleport::doors_array_dtor(Ptr<_>)))
+        .common()
+        // The release `008454f0` (dispatch family) goes by address.
+        .goes_by_address(&[0x0084_54f0])
+        .plain(0x006f_4b90)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x10)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `TeleportLink` array's allocation (vtable slot +4): `operator new(count * 0x10)`.
+#[test]
+fn tp_doors_alloc() {
+    Diff::new(entry!(0x006f_4bb0, teleport::doors_allocate_4bb0(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006f_4bb0)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 5])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0])));
+            vec![e.mem.alloc(0x10), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `BSSimpleArray<ParentSpaceNode,1024>` scalar deleting destructor: `006f4b40`, then the
+/// free on bit 0.
+#[test]
+fn tp_spaces_delete() {
+    Diff::new(entry!(
+        0x006f_4be0,
+        teleport::spaces_delete_4be0(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    // The release `008454f0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x006f_4be0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x10), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<TeleportLink,1024>` scalar deleting destructor: `006f4b90`, then the free
+/// on bit 0.
+#[test]
+fn tp_doors_delete() {
+    Diff::new(entry!(
+        0x006f_4c10,
+        teleport::doors_delete_4c10(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    // The release `008454f0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x006f_4c10)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x10), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `TeleportLink` array's initialization: clear, reserve `max(capacity, count)` through
+/// slot +4, construct `count` (`006dbcf0`), set the size.
+#[test]
+fn tp_doors_init() {
+    Diff::new(entry!(0x006f_4c40, teleport::doors_init(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006f_4c40)
+        .inputs(&[Input::Word, Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006d_bcf0, |_, _| Ret::default());
+            vec![array(e, 0, 0, 0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The folded `CopyTo` body: `0069cfe0(target, this + 0xB4)`.
+#[test]
+fn tp_copy_to() {
+    Diff::new(entry!(0x009d_9ee0, teleport::copy_to_9d9ee0(Ptr, Ptr)))
+        .common()
+        .plain(0x009d_9ee0)
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0069_cfe0, |_, _| Ret::default());
+            vec![e.mem.alloc(0xc0), e.mem.alloc(0x10)]
+        })
+        .run()
+        .assert_same();
+}
+/// The `BSSimpleArray<PathEdge*,1024>` scalar deleting destructor: `006f25b0`, then the free on
+/// bit 0 of the flags.
+#[test]
+fn sm_path_edge_simple_delete_2f30() {
+    Diff::new(entry!(
+        0x006f_2f30,
+        smoother::path_edge_simple_delete_2f30(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2f30)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_25b0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<PathEdge*,1024>` scalar deleting destructor: `006f25d0`, then the free on
+/// bit 0.
+#[test]
+fn sm_path_edge_scrap_delete_2f60() {
+    Diff::new(entry!(
+        0x006f_2f60,
+        smoother::path_edge_scrap_delete_2f60(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2f60)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_25d0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<UniqueVert*,1024>` scalar deleting destructor: `006f26d0`, then the free
+/// on bit 0.
+#[test]
+fn sm_unique_vert_simple_delete_2f90() {
+    Diff::new(entry!(
+        0x006f_2f90,
+        smoother::unique_vert_simple_delete_2f90(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2f90)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_26d0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<UniqueVert*,1024>` scalar deleting destructor: `006f26f0`, then the free
+/// on bit 0.
+#[test]
+fn sm_unique_vert_scrap_delete_2fc0() {
+    Diff::new(entry!(
+        0x006f_2fc0,
+        smoother::unique_vert_scrap_delete_2fc0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2fc0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_26f0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<BoundsEdge*,1024>` scalar deleting destructor: `006f27f0`, then the free
+/// on bit 0.
+#[test]
+fn sm_bounds_edge_simple_delete_2ff0() {
+    Diff::new(entry!(
+        0x006f_2ff0,
+        smoother::bounds_edge_simple_delete_2ff0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_2ff0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_27f0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<BoundsEdge*,1024>` scalar deleting destructor: `006f2810`, then the free
+/// on bit 0.
+#[test]
+fn sm_bounds_edge_scrap_delete_3020() {
+    Diff::new(entry!(
+        0x006f_3020,
+        smoother::bounds_edge_scrap_delete_3020(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_3020)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_2810, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSScrapArray<PathingLocation,1024>` scalar deleting destructor: `006f2bb0`, then the
+/// free on bit 0.
+#[test]
+fn sm_location_scrap_delete_3050() {
+    Diff::new(entry!(
+        0x006f_3050,
+        smoother::location_scrap_delete_3050(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006f_3050)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006f_2bb0, |_, _| Ret::default());
+        e.register(0x0040_1030, |_, _| Ret::default());
+        vec![e.mem.alloc(0x14), case.word(1)]
     })
     .run()
     .assert_same();
