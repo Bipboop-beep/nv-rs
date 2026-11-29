@@ -17,8 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    self, arrays, covered_move, loadsave, location, mark_set, navmesh, navsearch, point, pov,
+    requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -8454,6 +8454,291 @@ fn ms_mark() {
             );
             e.mem.set_u8(this, case.word(0) as u8);
             vec![this, other, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The doubles the load/save helpers of run_006b4850 call: a real `00401460` copy, the file's
+/// byte `00401680` and the save flag `00401500`, the word fix-up `00401080` (byte-swapping when
+/// `fix_swaps`), the allocation `00401000` (failing when `alloc_fails`), the extra object's
+/// constructor `0069bcf0`, load `0069c8f0`, size `0069c460` and save `0069c4c0`, the element's
+/// fill `00690860`, the local's constructor `0042fb00` and destructor `0042fa40`, and the compile
+/// index `00485d50`.
+fn ls_doubles(
+    e: &mut Engine,
+    file_flag: bool,
+    save_flag: bool,
+    extra_size: u32,
+    alloc_fails: bool,
+    fill: bool,
+    fix_swaps: bool,
+) {
+    e.register(0x0040_1460, |e, a| {
+        let bytes = e.mem.bytes(a[1], a[2]);
+        e.mem.write(a[0], &bytes);
+        Ret::default()
+    });
+    e.register_double(0x0040_1680, move |_, _| {
+        if file_flag {
+            1u32.into_ret()
+        } else {
+            Ret::default()
+        }
+    });
+    e.register_double(0x0040_1500, move |_, _| {
+        if save_flag {
+            0x101u32.into_ret()
+        } else {
+            0x100u32.into_ret()
+        }
+    });
+    e.register_double(0x0040_1080, move |e, a| {
+        if fix_swaps {
+            let word = e.mem.u32(a[0]);
+            e.mem.set_u32(a[0], word.swap_bytes());
+        }
+        Ret::default()
+    });
+    e.register_double(0x0040_1000, move |e, a| {
+        if alloc_fails {
+            Ret::default()
+        } else {
+            e.mem.alloc(a[0]).into_ret()
+        }
+    });
+    e.register(0x0069_bcf0, |_, a| a[0].into_ret());
+    e.register(0x0069_c8f0, |_, _| Ret::default());
+    e.register_double(0x0069_c460, move |_, _| extra_size.into_ret());
+    e.register(0x0069_c4c0, |_, _| Ret::default());
+    e.register_double(0x0069_0860, move |e, a| {
+        e.mem.set_u32(a[1], a[0]);
+        ret(u32::from(fill))
+    });
+    e.register_double(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        ret(a[0])
+    });
+    e.register(0x0042_fa40, |_, _| Ret::default());
+    e.register(0x0048_5d50, |_, _| Ret::default());
+}
+
+/// The scalar deleting destructor: the body `0069bda0` runs on `this`, `this` is freed with
+/// `00401030` when bit 0 of `flags` is set, and `this` comes back.
+#[test]
+fn ls_delete() {
+    Diff::new(entry!(0x006b_4850, loadsave::scalar_delete(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006b_4850)
+        .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff_ffff])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0069_bda0, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            let this = e.mem.alloc(0x60);
+            vec![this, case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The fixed-part load: each field copied from the record and, when the file's byte is set,
+/// fixed up word by word; the compile index `00485d50` given for +0 and +4; the 0x38-byte object
+/// at +0x58 made (null when the allocation fails) and read when bit 0x20 of +8 is set, the data
+/// moving on by its size; the version word read with `version` 10 or more.
+#[test]
+fn ls_load() {
+    Diff::new(entry!(
+        0x006b_4b50,
+        loadsave::load_fixed_part(Ptr, u32, Ptr, i32)
+    ))
+    .common()
+    // The compile index `00485d50` (forms family) goes by address.
+    .goes_by_address(&[0x0048_5d50])
+    .plain(0x006b_4b50)
+    .inputs(&[
+        Input::Of(&[0, 1]),                 // the file's byte
+        Input::Of(&[0x1, 0x20, 0x21, 0x0]), // the flags word read to +8
+        Input::Of(&[0, 1]),                 // the allocation fails
+        Input::Of(&[9, 10, 11]),            // version
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        ls_doubles(
+            e,
+            case.word(0) != 0,
+            false,
+            0x10,
+            case.word(2) != 0,
+            true,
+            false,
+        );
+        let this = e.mem.alloc(0x60);
+        let data = e.mem.alloc(0x40);
+        e.mem.set_u32(data, case.word(1));
+        for i in 1..16u32 {
+            e.mem.set_u32(data + 4 * i, 0x100 + i);
+        }
+        let file = e.mem.alloc(0x300);
+        vec![this, data, file, case.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The fixed part's byte count: 0x1c plus 4, plus the extra object's size when there is one.
+#[test]
+fn ls_fixed_size() {
+    Diff::new(entry!(0x006b_4880, loadsave::fixed_part_size(Ptr) -> u32))
+        .common()
+        .plain(0x006b_4880)
+        .inputs(&[
+            Input::Of(&[0, 1]),                 // an object at +0x58
+            Input::Of(&[0, 0x10, 0xffff_ffff]), // its size
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            let extra_size = case.word(1);
+            e.register_double(0x0069_c460, move |_, _| extra_size.into_ret());
+            let this = e.mem.alloc(0x60);
+            if case.word(0) != 0 {
+                e.mem.set_u32(this + 0x58, 0x5000);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The fixed-part save: each field put in a local, fixed up there when the save flag is set and
+/// copied out; the word at +0 replaced by `0084e3a0` of the object at +0x54 when there is one
+/// and its answer differs (asked twice); the word at +4 set to `0084e3a0` of the object at
+/// +0x1c; the extra object at +0x58 writing itself and moving the data on by its size; last the
+/// float at +0x20, quieted through the x87.
+#[test]
+fn ls_save() {
+    Diff::new(entry!(0x006b_48f0, loadsave::save_fixed_part(Ptr, u32)))
+        .common()
+        .plain(0x006b_48f0)
+        .inputs(&[
+            Input::Of(&[0, 1]), // the save flag
+            Input::Of(&[0, 1]), // an owner at +0x54
+            Input::Of(&[0, 1]), // the owner's id differs from +0
+            Input::Of(&[0, 1]), // the extra object at +0x58
+            Input::Of(&[0, 0x7f80_0001, 0x7fc0_0001, 0x3f80_0000, 0xffc0_0001]), // the float at +0x20
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            ls_doubles(e, false, case.word(0) != 0, 0x10, false, true, true);
+            let this = e.mem.alloc(0x60);
+            for i in 0..8u32 {
+                e.mem.set_u32(this + 4 * i, 0x100 + i);
+            }
+            e.mem.set_u32(this + 0x20, case.word(4));
+            if case.word(1) != 0 {
+                let owner_id = if case.word(2) != 0 { 0x555 } else { 0x100 };
+                let owner = e.mem.alloc(0x10);
+                e.mem.set_u32(owner + 0xc, owner_id);
+                e.mem.set_u32(this + 0x54, owner);
+            }
+            let object = e.mem.alloc(0x10);
+            e.mem.set_u32(object + 0xc, 0x777);
+            e.mem.set_u32(this + 0x1c, object);
+            if case.word(3) != 0 {
+                e.mem.set_u32(this + 0x58, 0x6000);
+            }
+            let data = e.mem.alloc(0x40);
+            vec![this, data]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The connection arrays' byte count: a count word and 4 bytes per element for each of the
+/// arrays at +0x24, +0x34 and +0x44.
+#[test]
+fn ls_connections_size() {
+    Diff::new(entry!(0x006b_4e10, loadsave::connections_size(Ptr) -> u32))
+        .common()
+        .plain(0x006b_4e10)
+        .inputs(&[
+            Input::Of(&[0, 1, 4]),           // the first array's count
+            Input::Of(&[0, 2]),              // the second array's count
+            Input::Of(&[0, 3, 0x3fff_ffff]), // the third array's count
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            let this = e.mem.alloc(0x50);
+            e.mem.set_u32(this + 0x24 + 8, case.word(0));
+            e.mem.set_u32(this + 0x34 + 8, case.word(1));
+            e.mem.set_u32(this + 0x44 + 8, case.word(2));
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The connection arrays' save: each array's count first, then for the first two one word per
+/// element through the constructed local, filled by the element's `00690860` (the slot left as
+/// it is when that answers false), the word `0084e3a0` of the local's object; for the third, 0
+/// for a null element and the element's `0084e3a0` otherwise; every word fixed up in the local
+/// when the save flag is set.
+#[test]
+fn ls_save_connections() {
+    Diff::new(entry!(0x006b_4e80, loadsave::save_connections(Ptr, u32)))
+        .common()
+        // The local's constructor and destructor (`0042fb00` / `0042fa40`, extra-data family) go
+        // by address.
+        .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
+        .plain(0x006b_4e80)
+        .inputs(&[
+            Input::Of(&[0, 1]),    // the save flag
+            Input::Of(&[0, 1, 2]), // the first array's count
+            Input::Of(&[0, 1]),    // the second array's count
+            Input::Of(&[0, 1, 2]), // the third array's count
+            Input::Of(&[0, 1]),    // the element's fill answers true
+            Input::Of(&[0, 1]),    // the third array's first element is null
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            ls_doubles(
+                e,
+                false,
+                case.word(0) != 0,
+                0x10,
+                false,
+                case.word(4) != 0,
+                true,
+            );
+            let this = e.mem.alloc(0x50);
+            // The elements: objects with an id at +0xc.
+            let a = e.mem.alloc(0x10);
+            e.mem.set_u32(a + 0xc, 0xa1);
+            let b = e.mem.alloc(0x10);
+            e.mem.set_u32(b + 0xc, 0xa2);
+            let c = e.mem.alloc(0x10);
+            e.mem.set_u32(c + 0xc, 0xb1);
+            let d = e.mem.alloc(0x10);
+            e.mem.set_u32(d + 0xc, 0xc1);
+            let slots = e.mem.alloc(0x20);
+            e.mem.set_u32(slots, a);
+            e.mem.set_u32(slots + 4, b);
+            e.mem.set_u32(slots + 8, c);
+            e.mem
+                .set_u32(slots + 0xc, if case.word(5) != 0 { 0 } else { d });
+            e.mem.set_u32(slots + 0x10, d);
+            // The arrays at +0x24, +0x34 and +0x44: data at +4, count at +8.
+            e.mem.set_u32(this + 0x24 + 4, slots);
+            e.mem.set_u32(this + 0x24 + 8, case.word(1));
+            e.mem.set_u32(this + 0x34 + 4, slots + 8);
+            e.mem.set_u32(this + 0x34 + 8, case.word(2));
+            e.mem.set_u32(this + 0x44 + 4, slots + 0xc);
+            e.mem.set_u32(this + 0x44 + 8, case.word(3));
+            let out = e.mem.alloc(0x40);
+            for i in 0..16u32 {
+                e.mem.set_u32(out + 4 * i, 0xeeee);
+            }
+            vec![this, out]
         })
         .run()
         .assert_same();

@@ -41,6 +41,7 @@ use layout::{
 pub mod arrays;
 pub mod covered_move;
 pub mod layout;
+pub mod loadsave;
 pub mod location;
 pub mod mark_set;
 pub mod navmesh;
@@ -544,6 +545,13 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006d_f5f0, mark_set::mark_set_is_marked(Ptr, Ptr) -> bool),
         entry!(0x006d_f760, mark_set::index_getter_f760(Ptr) -> u16),
         entry!(0x006d_f780, mark_set::mark_set_mark(Ptr, Ptr, u8) -> bool),
+        // The unnamed load/save helpers of run_006b4850.
+        entry!(0x006b_4850, loadsave::scalar_delete(Ptr, u32) -> Ptr),
+        entry!(0x006b_4b50, loadsave::load_fixed_part(Ptr, u32, Ptr, i32)),
+        entry!(0x006b_4880, loadsave::fixed_part_size(Ptr) -> u32),
+        entry!(0x006b_48f0, loadsave::save_fixed_part(Ptr, u32)),
+        entry!(0x006b_4e10, loadsave::connections_size(Ptr) -> u32),
+        entry!(0x006b_4e80, loadsave::save_connections(Ptr, u32)),
         // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
         entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
         entry!(
