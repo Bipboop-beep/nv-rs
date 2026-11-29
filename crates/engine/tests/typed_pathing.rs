@@ -137,7 +137,8 @@ fn play(bits: u32) -> u32 {
 }
 
 /// The exe's constants these functions read, and the stand-ins.
-fn stand_ins(e: &mut Engine) {
+/// The memory maps and globals the stand-ins assume (no registrations).
+fn stand_ins_maps(e: &mut Engine) {
     e.map(LOG, 0x3000);
     for page in [
         0x0101_1000,
@@ -190,6 +191,10 @@ fn stand_ins(e: &mut Engine) {
     let pathing = e.mem.alloc(0x40);
     e.mem.set_u32(pathing + 0x10, map);
     e.mem.set_u32(0x011d_ea10, pathing);
+}
+
+fn stand_ins(e: &mut Engine) {
+    stand_ins_maps(e);
     e.register(0x0045_af00, |e, a| ret(e.mem.u32(a[0] + 0x10)));
     // An info's mesh: its word at +0x54 into the slot.
     e.register(0x0068_f2e0, |e, a| {
@@ -835,6 +840,7 @@ const LOCALS: &[(u32, &[LocalAt])] = &[
 /// The callees the translations a test reaches call plainly (a Rust call, not logged), by the
 /// function under test: the typed side's calls to them are left out of its log.
 const PLAIN: &[(u32, &[u32])] = &[
+    (0x006e_a350, &[0x0040_8860]),
     (0x0040_19b0, &[0x0040_19d0]),
     (0x0040_8840, &[0x0040_8860]),
     (0x0045_7990, &[0x0040_19d0]),
@@ -849,12 +855,6 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x0069_6cf0, &[0x0040_8860, 0x0055_82d0, 0x0055_82f0]),
     (0x0069_8620, &[0x0069_85f0]),
     (0x0069_d370, &[]),
-    (0x0069_6c30, &[0x0069_6ca0]),
-    (0x0069_6c60, &[0x0069_6ca0]),
-    (0x0069_0860, &[0x0069_0890]),
-    (0x0069_0e90, &[0x0068_f1d0, 0x0068_f2c0]),
-    (0x0069_f920, &[0x006a_1920]),
-    (0x0069_69e0, &[0x0069_6a10]),
     (0x006a_0660, &[0x0069_85f0, 0x006a_06f0]),
     (0x006a_79c0, &[0x006a_6eb0]),
     (0x006a_7b10, &[0x006a_8380]),
@@ -862,22 +862,28 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006a_9200, &[0x006a_8380]),
     (0x006a_6a40, &[0x006a_8380]),
     (0x006a_a620, &[0x006a_8380]),
-    (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
-    (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
     (0x006b_40f0, &[0x006a_eb70]),
     (0x006b_77e0, &[0x006b_7850, 0x006b_78b0]),
     (0x006b_9b10, &[0x0040_19d0]),
     (0x006b_9e90, &[0x0040_8860]),
     (0x006b_b570, &[0x0040_19d0]),
-    (0x006b_3570, &[0x006b_3eb0]),
-    (0x006b_3730, &[0x006a_eb70]),
-    (0x006b_3800, &[0x006b_3eb0]),
-    (0x006b_b8b0, &[0x0069_85f0, 0x006a_06f0]),
+    (0x006d_6f40, &[0x006b_7850, 0x006b_78b0]),
+    (0x006d_b4f0, &[0x006d_bbb0]),
+    (0x006d_cf20, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006e_78b0, &[0x006e_8f40]),
     (0x006c_87c0, &[0x006c_8c70]),
     (0x006c_87f0, &[0x006c_8a30]),
     (0x006c_79a0, &[0x006c_8a30]),
     (0x006c_7970, &[0x006c_8a30]),
     (0x006c_89b0, &[0x006c_8a30]),
+    (0x006b_3570, &[0x006b_3eb0]),
+    (0x006b_3730, &[0x006a_eb70]),
+    (0x006b_3800, &[0x006b_3eb0]),
+    (0x0069_6c30, &[0x0069_6ca0]),
+    (0x0069_6c60, &[0x0069_6ca0]),
+    (0x0069_0860, &[0x0069_0890]),
+    (0x0069_0e90, &[0x0068_f1d0, 0x0068_f2c0]),
+    (0x0069_f920, &[0x006a_1920]),
     (0x006c_b480, &[0x006c_f180]),
     (0x006c_1190, &[0x006c_1480]),
     (0x006c_1590, &[0x0063_1620]),
@@ -890,14 +896,13 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006c_99c0, &[0x006c_ef10]),
     (0x006c_9a70, &[0x006c_ef10]),
     (0x006c_9fc0, &[0x006e_8f40]),
+    (0x006e_9c90, &[0x006e_9e20]),
     (0x006c_9170, &[0x006e_8f40]),
     (0x006c_93f0, &[0x006e_8f40]),
-    (0x006d_6f40, &[0x006b_7850, 0x006b_78b0]),
-    (0x006d_b4f0, &[0x006d_bbb0]),
-    (0x006d_cf20, &[0x0069_0830, 0x006d_cfe0]),
-    (0x006e_78b0, &[0x006e_8f40]),
-    (0x006e_9c90, &[0x006e_9e20]),
     (0x006e_6320, &[0x0055_82d0, 0x0055_82f0]),
+    (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006b_b8b0, &[0x0069_85f0, 0x006a_06f0]),
 ];
 
 trait Common {
@@ -2682,12 +2687,33 @@ fn build_pending() {
         .family(&leaf::LEAVES)
         .family(&engine_typed::dispatch::DISPATCH)
         .family(&engine_typed::multibound::MULTIBOUND)
+        .plain(0x006e_a350)
+        // The min/max, scale, Havok vector, filter store, array clear, holder, ftol: by address
+        // (the native BuildPath the loop reaches calls them).
+        .goes_by_address(&[
+            0x0040_4010,
+            0x0040_ebd0,
+            0x0045_bb20,
+            0x004a_3e00,
+            0x008c_71b0,
+            0x0084_54f0,
+            0x0042_fb00,
+            0x0042_fa40,
+            0x00ec_62c0,
+        ])
         .inputs(&[
             Input::Of(&[0, 1, 4]),
             Input::Of(&[0, 1, 15]),
-            Input::Of(&[5, 11, 0xffff_ffff, 0x8000_0000]),
+            Input::Of(&[0, 1, 2, 3]),
         ])
         .setup(|e, case| {
+            // Maps and globals only: stand_ins would stub dispatch members this test watches.
+            stand_ins_maps(e);
+            e.map(0x0106_d000, 0x1000);
+            let max_drop = e.mem.alloc(4);
+            e.mem.set_f32(max_drop, 50.0);
+            e.register_double(0x0040_3e20, move |_, _| ret(max_drop));
+            e.register(0x004f_f7e0, |_, _| ret(0));
             let task = e.mem.alloc(0x60);
             let requests = e.mem.alloc(16);
             let paths = e.mem.alloc(16);
@@ -2702,31 +2728,12 @@ fn build_pending() {
                 e.mem.set_u32(paths + 4 * i, path);
                 let request = e.mem.alloc(8);
                 e.mem.set_u32(request, case.word(2));
+                let initial = e.mem.alloc(0xb0);
+                e.mem.set_u32(request + 4, initial);
                 e.mem.set_u32(requests + 4 * i, request);
             }
             e.register(engine_core::sync_direct::GET_CURRENT_THREAD_ID, |_, _| {
                 ret(0x1234)
-            });
-            let replacement = e.mem.alloc(8);
-            e.register_double(0x006e_61a0, move |e, a| {
-                // If this started as a single pending path, construction grows
-                // the request array and changes the path in its first slot.
-                if e.mem.u32(task + 0x48) == 1 {
-                    e.mem.set_u32(task + 0x48, 4);
-                    e.mem.set_u32(paths, replacement);
-                }
-                e.mem.set_u32(a[0] + 0x90, 1);
-                ret(a[0])
-            });
-            e.register(0x006e_6320, |e, a| {
-                let contribution = e.mem.u32(a[1]);
-                e.mem.set_u32(a[0] + 0x88, contribution);
-                e.mem.set_u32(a[2] + 4, 1);
-                ret(0)
-            });
-            e.register(0x006e_62b0, |e, a| {
-                e.mem.set_u32(a[0] + 0x90, 0);
-                ret(0)
             });
             vec![task]
         })
@@ -8149,16 +8156,24 @@ fn grid_forward() {
     ))
     .common()
     .plain(0x0069_6c00)
-    .inputs(&[Input::Word, Input::Word, Input::Word])
+    .goes_by_address(&[0x00ec_62c0])
+    .inputs(&[
+        Input::Of(&[0x3000, 0x300c, 0x3018]),
+        Input::Of(&[0x3000, 0x3000, 0x3000]),
+        Input::Of(&[0x3024, 0x3018, 0x300c]),
+    ])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x0069_d4b0, |e, a| {
-            log(e, 0x0069_d4b0, a[1]);
-            log(e, 0x0069_d4b0 + 1, a[2]);
-            log(e, 0x0069_d4b0 + 2, a[3]);
-            ret(0)
-        });
-        vec![e.mem.alloc(0x108), case.word(0), case.word(1), case.word(2)]
+        // A real mesh and grid, a mapped point page (all 1.0f), and a real list array:
+        // the now-native 0069d4b0 reads them.
+        e.map(0x3000, 0x1000);
+        for i in 0..0x400 {
+            e.mem.set_u32(0x3000 + 4 * i, 0x3f80_0000);
+        }
+        let w = world(e);
+        let data = e.mem.alloc(0x40);
+        let list = array(e, data, 0, 4);
+        vec![w.mesh, case.word(0), case.word(1), list]
     })
     .run()
     .assert_same();
@@ -8602,9 +8617,16 @@ fn append_node() {
     ))
     .common()
     .plain(0x0069_f920)
-    .inputs(&[Input::Word, Input::Word, Input::Of(&[0, 1, 3])])
+    .inputs(&[
+        Input::Of(&[0x3000, 0x3004]),
+        Input::Of(&[0x3100, 0x3108]),
+        Input::Of(&[0, 1, 3]),
+    ])
     .setup(|e, case| {
         stand_ins(e);
+        // The location and point the now-native node constructor reads.
+        e.map(0x3000, 0x1000);
+        e.map(0x3100, 0x1000);
         e.register(0x006e_8f80, |e, a| {
             log(e, 0x006e_8f80, a[1]);
             ret(a[0] + 0x100)
@@ -8613,11 +8635,6 @@ fn append_node() {
             log(e, 0x006e_6da0, a[0]);
             let flag = e.mem.u32(e.mem.u32(0x0300_2ff8));
             ret(if flag == 0 { a[1] } else { 0 })
-        });
-        e.register(0x006e_2280, |e, a| {
-            log(e, 0x006e_2280, a[0]);
-            log(e, 0x006e_2280 + 1, a[1]);
-            ret(a[0])
         });
         let this = e.mem.alloc(0x30);
         let a = this + 0x20;
@@ -9360,10 +9377,6 @@ fn deactivation_listener_new() {
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
-        e.register(0x006c_0100, |e, a| {
-            log(e, 0x006c_0100, a[0]);
-            ret(a[0])
-        });
         let o = e.mem.alloc(0x10);
         e.mem.set_u32(o, case.word(0));
         vec![o]
@@ -12744,8 +12757,6 @@ fn close_point_copy_new() {
     .setup(|e, _| {
         stand_ins(e);
         e.register(0x006e_26a0, |_, _| Ret::default());
-        e.register(0x006d_2c20, |_, _| ret_f(1.5));
-        e.register(0x006d_2c40, |_, _| ret_f(2048.0));
         vec![e.mem.alloc(0xb8), e.mem.alloc(0xb8)]
     })
     .run()
@@ -12826,7 +12837,6 @@ fn flee_copy_new() {
     .setup(|e, _| {
         stand_ins(e);
         e.register(0x006e_26a0, |_, _| Ret::default());
-        e.register(0x006d_2c20, |_, _| ret_f(3.5));
         vec![e.mem.alloc(0xb4), e.mem.alloc(0xb4)]
     })
     .run()
@@ -12926,7 +12936,6 @@ fn hide_new() {
             .setup(move |e, _| {
                 stand_ins(e);
                 e.register(0x006e_2420, |_, _| Ret::default());
-                e.register(0x006d_2c00, |_, _| Ret::default());
                 e.mem.set_u32(0x0101_e704, bits);
                 vec![e.mem.alloc(0xdc)]
             })
@@ -12966,7 +12975,6 @@ fn hide_copy_new() {
     .setup(|e, _| {
         stand_ins(e);
         e.register(0x006e_26a0, |_, _| Ret::default());
-        e.register(0x006d_2c00, |_, _| Ret::default());
         e.register(0x0098_4230, alloc_28);
         e.register(0x0088_5bd0, |_, _| ret_f(2.5));
         vec![e.mem.alloc(0xdc), e.mem.alloc(0xdc)]
@@ -13130,7 +13138,6 @@ fn opt_copy_to() {
                 stand_ins(e);
                 e.register(0x006e_2750, |_, _| Ret::default());
                 e.register(0x0050_7610, |_, _| Ret::default());
-                e.register(0x006e_4320, |_, _| Ret::default());
                 let this = e.mem.alloc(0xc0);
                 e.mem.set_u32(this + 0xb0, 0x4300_0000);
                 e.mem.set_u32(this + 0xb4, bits);
@@ -13961,7 +13968,6 @@ fn cm_copy_new() {
         e.register(0x0049_f1c0, |_, _| Ret::default());
         e.register(0x006e_2750, |_, _| Ret::default());
         e.register(0x0050_7610, |_, _| Ret::default());
-        e.register(0x006e_4320, |_, _| Ret::default());
         e.register(0x0050_76c0, |_, _| Ret::default());
         e.register(0x006d_30b0, |_, _| Ret::default());
         e.register(0x0061_3fb0, |_, _| Ret::default());
@@ -13996,7 +14002,6 @@ fn cm_copy_to() {
         stand_ins(e);
         e.register(0x006e_2750, |_, _| Ret::default());
         e.register(0x0050_7610, |_, _| Ret::default());
-        e.register(0x006e_4320, |_, _| Ret::default());
         e.register(0x0050_76c0, |_, _| Ret::default());
         e.register(0x006d_30b0, |_, _| Ret::default());
         e.register(0x0061_3fb0, |_, _| Ret::default());
