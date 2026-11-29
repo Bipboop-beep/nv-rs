@@ -41,6 +41,7 @@ use raycast::{PathingSearchRayCast, RayCastPath, RayCastPathRequest};
 
 pub mod arrays;
 pub mod covered_move;
+pub mod geometry;
 pub mod layout;
 pub mod location;
 pub mod mark_set;
@@ -614,6 +615,15 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006b_9cf0, pov::height_in(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr, f32, f32) -> bool),
         entry!(0x006b_ab00, pov::segment_within(Ptr<NiPoint3>, f32, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
         entry!(0x006b_b570, pov::sphere_tangents(Ptr<Sphere>, Ptr<Sphere>, u32, Ptr) -> u32),
+        // The unnamed geometry helpers.
+        entry!(0x006b_9790, geometry::barycentric_copied(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr) -> bool),
+        entry!(0x006b_9820, geometry::barycentric_2d(Ptr<Point2>, Ptr<Point2>, Ptr<Point2>, Ptr<Point2>, Ptr) -> bool),
+        entry!(0x006b_9940, geometry::distance_to_line(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> f32),
+        entry!(0x006b_99e0, geometry::dot_2d(Ptr<Point2>, Ptr<Point2>) -> f32),
+        entry!(0x006b_9a10, geometry::segment_plane(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> i32),
+        entry!(0x006b_9c20, geometry::closest_on_segment(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
+        entry!(0x006b_a010, geometry::segments_cross(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
+        entry!(0x006b_a100, geometry::crossing_at(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> bool),
         // Pathing locations.
         entry!(0x0044_1110, location::world_space(Ptr<PathingLocation>) -> u32),
         entry!(0x006a_9520, location::is_valid(Ptr<PathingLocation>) -> bool),
