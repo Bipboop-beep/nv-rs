@@ -5133,7 +5133,6 @@ fn array_dtor_04e0() {
     .inputs(&[Input::Word])
     .setup(|e, _| {
         stand_ins(e);
-        e.register(0x006d_c440, |_, _| Ret::default());
         vec![e.mem.alloc(0x10)]
     })
     .run()
@@ -5456,7 +5455,8 @@ fn clear_54() {
         .inputs(&[Input::Of(&[0, 0x2000]), Input::Of(&[0, 1])])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006d_c4d0, |_, _| Ret::default());
+            // The native `006dc4d0` runs the element destructor `006d32c0`.
+            e.register(0x006d_32c0, |_, _| Ret::default());
             let a = array(e, case.word(0), 3, 8);
             vec![a, case.word(1)]
         })
@@ -5498,7 +5498,8 @@ fn destruct_bde0() {
         ])
         .setup(|e, case| {
             stand_ins(e);
-            e.register(0x006d_c4d0, |_, _| Ret::default());
+            // The native `006dc4d0` runs the element destructor `006d32c0`.
+            e.register(0x006d_32c0, |_, _| Ret::default());
             vec![case.word(0), case.word(1), case.word(2)]
         })
         .run()
@@ -6381,6 +6382,471 @@ fn move_c0010() {
                 e.map(page, 0x1000);
                 for i in 0..0x400 {
                     e.mem.set_u32(page + 4 * i, 0x1c1c_0000 + page + i);
+                }
+            }
+            vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x30-byte destroy loop runs `006d0510(element, 0)` on each.
+#[test]
+fn destruct_fe30() {
+    Diff::new(entry!(0x006c_fe30, arrays::destruct_fe30(Ptr, u32, u32)))
+        .common()
+        .plain(0x006c_fe30)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x30-byte array's grow: allocate, reallocate through slot 0xc, or allocate and move.
+#[test]
+fn grow_fe70() {
+    Diff::new(entry!(0x006c_fe70, arrays::grow_fe70(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006c_fe70)
+        .inputs(&[
+            Input::Of(&[0, 0x2000]),
+            Input::Of(&[0, 4, 6]),
+            Input::Of(&[0, 2, 4]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x3030_0000 + i);
+            }
+            let a = array(e, case.word(0), 3, case.word(1));
+            vec![a, case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x3c-byte destroy loop runs `006d0510(element, 0)` on each.
+#[test]
+fn destruct_ff20() {
+    Diff::new(entry!(0x006c_ff20, arrays::destruct_ff20(Ptr, u32, u32)))
+        .common()
+        .plain(0x006c_ff20)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `PathingLocation` construct loop skips a refused placement new.
+#[test]
+fn construct_d00a0() {
+    Diff::new(entry!(0x006d_00a0, arrays::construct_d00a0(Ptr, u32, u32)))
+        .common()
+        .plain(0x006d_00a0)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, placement_new_refusing_4000);
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `PathingLocation` array's sized init reserves `max(size, used)` and constructs `used`.
+#[test]
+fn init_d0140() {
+    Diff::new(entry!(0x006d_0140, arrays::init_d0140(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006d_0140)
+        .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
+            vec![a, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `PathingLocation` array's `set_size`: empty, grow with construct, shrink with destroy and
+/// optional reallocation.
+#[test]
+fn set_size_cff60() {
+    Diff::new(entry!(0x006c_ff60, arrays::set_size_cff60(Ptr<_>, u32, u8)))
+        .common()
+        .plain(0x006c_ff60)
+        .inputs(&[
+            Input::Of(&[0, 2, 6, 9]),
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 4, 8]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            e.register(0x005e_fa80, |_, _| Ret::default());
+            e.register(0x004f_f7e0, |_, _| Ret::default());
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x2828_0000 + i);
+            }
+            let capacity = case.word(2);
+            let (data, size) = if capacity == 0 { (0, 0) } else { (0x2000, 3) };
+            let a = array(e, data, size, capacity);
+            vec![a, case.word(0), case.word(1) & 1]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x18-byte array's `set_size`: empty through `008454f0`, grow through `006d0680`.
+#[test]
+fn set_size_d01d0() {
+    Diff::new(entry!(0x006d_01d0, arrays::set_size_d01d0(Ptr<_>, u32, u8)))
+        .common()
+        // The empty path's `typed_call!` at `008454f0` (dispatch family) goes by address.
+        .goes_by_address(&[0x0084_54f0])
+        .plain(0x006d_01d0)
+        .inputs(&[
+            Input::Of(&[0, 2, 6, 9]),
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 4, 8]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            e.register(0x0072_ba80, |_, _| Ret::default());
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x1818_0000 + i);
+            }
+            let capacity = case.word(2);
+            let (data, size) = if capacity == 0 { (0, 0) } else { (0x2000, 3) };
+            let a = array(e, data, size, capacity);
+            vec![a, case.word(0), case.word(1) & 1]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `BSSimpleArray<PathingNode*,1024>` constructor: vtable `0106cc14`, then `006b3eb0(this, 0, 0)`.
+#[test]
+fn node_array_new() {
+    Diff::new(entry!(
+        0x006d_c100,
+        arrays::node_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006d_c100)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The 0x20-byte construct loop skips a refused placement new.
+#[test]
+fn construct_dc130() {
+    Diff::new(entry!(0x006d_c130, arrays::construct_dc130(Ptr, Ptr, u32)))
+        .common()
+        .plain(0x006d_c130)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, placement_new_refusing_4000);
+            e.register(0x006d_4550, |_, _| Ret::default());
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The sized init reserves `max(capacity, count)` 0x20-byte elements and constructs `count`.
+#[test]
+fn init_dc1d0() {
+    Diff::new(entry!(0x006d_c1d0, arrays::init_dc1d0(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006d_c1d0)
+        .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            e.register(0x006d_4550, |_, _| Ret::default());
+            let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
+            vec![a, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The add-slot grows through slot 1 with capacity 4 when empty, else takes the next capacity and
+/// resizes through `006d0680`; the old size is returned either way.
+#[test]
+fn add_slot_dc260() {
+    Diff::new(entry!(0x006d_c260, arrays::add_slot_dc260(Ptr<_>) -> u32))
+        .common()
+        .plain(0x006d_c260)
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 4])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.map(0x3000_0000, 0x1000);
+            e.mem.set_u32(0x3000_0000, case.word(0));
+            e.register(0x0043_8b90, |e, _| ret(e.mem.u32(0x3000_0000)));
+            e.register(0x009a_3910, |_, _| ret(8));
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x2020_0000 + i);
+            }
+            let capacity = case.word(1);
+            let a = array(e, u32::from(capacity > 0) * 0x2000, 2, capacity);
+            vec![a]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `BSSimpleArray<float,1024>` constructor: vtable `0106cc64`, then `006b3eb0(this, 0, 0)`.
+#[test]
+fn float_array_new() {
+    Diff::new(entry!(
+        0x006d_c2f0,
+        arrays::float_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006d_c2f0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The float push: the slot from `00761540`, initialized by `00726bf0`, then the value copied
+/// quieted.
+#[test]
+fn push_float() {
+    Diff::new(entry!(0x006d_c320, arrays::push_float(Ptr<_>, Ptr) -> u32))
+        .common()
+        .plain(0x006d_c320)
+        .inputs(&[Input::Of(&[0x3f80_0000, 0x7f80_0001])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x0076_1540, |_, _| ret(3));
+            e.register(0x0072_6bf0, |_, _| Ret::default());
+            e.map(0x2000, 0x1000);
+            let a = array(e, 0x2000, 2, 8);
+            let value = e.mem.alloc(4);
+            e.mem.set_u32(value, case.word(0));
+            vec![a, value]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `BSSimpleArray<CrossedTriangle,1024>` constructor: vtable `0106cc8c`, then `006dc440(this, 0, 0)`.
+#[test]
+fn crossed_triangle_array_new() {
+    Diff::new(entry!(
+        0x006d_c370,
+        arrays::crossed_triangle_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x006d_c370)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The 8-byte construct loop skips a refused placement new.
+#[test]
+fn construct_dc3a0() {
+    Diff::new(entry!(0x006d_c3a0, arrays::construct_dc3a0(Ptr, Ptr, u32)))
+        .common()
+        .plain(0x006d_c3a0)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, placement_new_refusing_4000);
+            vec![case.word(0), case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The sized init reserves `max(capacity, count)` 8-byte elements and constructs `count`.
+#[test]
+fn init_dc440() {
+    Diff::new(entry!(0x006d_c440, arrays::init_dc440(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006d_c440)
+        .inputs(&[Input::Of(&[0, 4, 8]), Input::Of(&[0, 1, 2])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+            let a = array(e, 0x6b6b_6b6b, 0x6b6b_6b6b, 0x6b6b_6b6b);
+            vec![a, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The scalar deleting destructor frees only on bit 0 of the flags.
+#[test]
+fn element_dc4d0_delete() {
+    Diff::new(entry!(0x006d_c4d0, arrays::element_dc4d0_delete(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006d_c4d0)
+        .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x006d_32c0, |_, _| Ret::default());
+            e.register(0x0040_1030, |_, _| Ret::default());
+            vec![e.mem.alloc(0x20), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The add-slot grows through slot 1 with capacity 4 when empty, else takes the next capacity and
+/// resizes through `006dbfc0`; the old size is returned either way.
+#[test]
+fn add_slot_dc500() {
+    Diff::new(entry!(0x006d_c500, arrays::add_slot_dc500(Ptr<_>) -> u32))
+        .common()
+        .plain(0x006d_c500)
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 4])])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.map(0x3000_0000, 0x1000);
+            e.mem.set_u32(0x3000_0000, case.word(0));
+            e.register(0x0043_8b90, |e, _| ret(e.mem.u32(0x3000_0000)));
+            e.register(0x009a_3910, |_, _| ret(8));
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x5454_0000 + i);
+            }
+            let capacity = case.word(1);
+            let a = array(e, u32::from(capacity > 0) * 0x2000, 2, capacity);
+            vec![a]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 12-byte-element array's grow: allocate, reallocate through slot 0xc, or allocate and move.
+#[test]
+fn grow_dc590() {
+    Diff::new(entry!(0x006d_c590, arrays::grow_dc590(Ptr<_>, u32, u32)))
+        .common()
+        .plain(0x006d_c590)
+        .inputs(&[
+            Input::Of(&[0, 0x2000]),
+            Input::Of(&[0, 4, 6]),
+            Input::Of(&[0, 2, 4]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            e.map(0x2000, 0x1000);
+            for i in 0..0x400 {
+                e.mem.set_u32(0x2000 + 4 * i, 0x0c0c_0000 + i);
+            }
+            let a = array(e, case.word(0), 3, case.word(1));
+            vec![a, case.word(1), case.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0x20-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_dc640() {
+    Diff::new(entry!(0x006d_c640, arrays::move_dc640(Ptr, u32, u32, u32)))
+        .common()
+        .plain(0x006d_c640)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x3000, 0x4000]),
+            Input::Of(&[0x3000, 0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            for page in [0x3000u32, 0x4000, 0x5000] {
+                e.map(page, 0x1000);
+                for i in 0..0x400 {
+                    e.mem.set_u32(page + 4 * i, 0x2020_0000 + page + i);
+                }
+            }
+            vec![case.word(0), case.word(1), case.word(2), case.word(3)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The 0xc-byte element move: forward, backward, equal and zero count.
+#[test]
+fn move_dc6e0() {
+    Diff::new(entry!(0x006d_c6e0, arrays::move_dc6e0(Ptr, u32, u32, u32)))
+        .common()
+        .plain(0x006d_c6e0)
+        .inputs(&[
+            Input::Word,
+            Input::Of(&[0x3000, 0x4000]),
+            Input::Of(&[0x3000, 0x4000, 0x5000]),
+            Input::Of(&[0, 1, 2, 3]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            e.register(0x00ec_7230, memmove);
+            for page in [0x3000u32, 0x4000, 0x5000] {
+                e.map(page, 0x1000);
+                for i in 0..0x400 {
+                    e.mem.set_u32(page + 4 * i, 0x0c0c_0000 + page + i);
                 }
             }
             vec![case.word(0), case.word(1), case.word(2), case.word(3)]

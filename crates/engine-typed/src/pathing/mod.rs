@@ -372,6 +372,32 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006b_fdd0, arrays::construct_1c(Ptr, u32, u32)),
         entry!(0x006b_ff60, arrays::grow_bff60(Ptr<SimpleArray>, u32, u32)),
         entry!(0x006c_0010, arrays::move_c0010(Ptr, u32, u32, u32)),
+        // The virtual-pathing-node and pathing-location arrays of run_006cfe30.
+        entry!(0x006c_fe30, arrays::destruct_fe30(Ptr, u32, u32)),
+        entry!(0x006c_fe70, arrays::grow_fe70(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x006c_ff20, arrays::destruct_ff20(Ptr, u32, u32)),
+        entry!(0x006d_00a0, arrays::construct_d00a0(Ptr, u32, u32)),
+        entry!(0x006d_0140, arrays::init_d0140(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x006c_ff60, arrays::set_size_cff60(Ptr<SimpleArray>, u32, u8)),
+        entry!(0x006d_01d0, arrays::set_size_d01d0(Ptr<SimpleArray>, u32, u8)),
+        // The BSSimpleArray template code of run_006dc100.
+        entry!(0x006d_c100, arrays::node_array_new(Ptr<SimpleArray>) -> Ptr<SimpleArray>),
+        entry!(0x006d_c130, arrays::construct_dc130(Ptr, Ptr, u32)),
+        entry!(0x006d_c1d0, arrays::init_dc1d0(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x006d_c260, arrays::add_slot_dc260(Ptr<SimpleArray>) -> u32),
+        entry!(0x006d_c2f0, arrays::float_array_new(Ptr<SimpleArray>) -> Ptr<SimpleArray>),
+        entry!(0x006d_c320, arrays::push_float(Ptr<SimpleArray>, Ptr) -> u32),
+        entry!(
+            0x006d_c370,
+            arrays::crossed_triangle_array_new(Ptr<SimpleArray>) -> Ptr<SimpleArray>
+        ),
+        entry!(0x006d_c3a0, arrays::construct_dc3a0(Ptr, Ptr, u32)),
+        entry!(0x006d_c440, arrays::init_dc440(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x006d_c4d0, arrays::element_dc4d0_delete(Ptr, u32) -> Ptr),
+        entry!(0x006d_c500, arrays::add_slot_dc500(Ptr<SimpleArray>) -> u32),
+        entry!(0x006d_c590, arrays::grow_dc590(Ptr<SimpleArray>, u32, u32)),
+        entry!(0x006d_c640, arrays::move_dc640(Ptr, u32, u32, u32)),
+        entry!(0x006d_c6e0, arrays::move_dc6e0(Ptr, u32, u32, u32)),
         // The point-of-view search.
         entry!(0x0069_85f0, pov::copy_pair(Ptr<Point2>, Ptr<Point2>) -> Ptr<Point2>),
         entry!(0x006b_c8b0, pov::queue_pair_new(Ptr) -> Ptr),

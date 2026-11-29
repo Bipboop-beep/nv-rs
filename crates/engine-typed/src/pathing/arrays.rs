@@ -2,7 +2,7 @@
 //! placement-`new` construct loops and the element moves of the `BSSimpleArray` buffers, and the
 //! concrete arrays' constructors, sized initialisers, grows and next-slot pushes.
 
-use super::layout::SimpleArray;
+use super::layout::{PathingLocation, SimpleArray};
 use super::search::{
     array_grow, construct_small_elements, free_data, init_array, init_nodes, next_of,
     small_element_new,
@@ -11,6 +11,7 @@ use super::{pov, FAMILY};
 use crate::extra_data;
 use engine_core::ptr::Ptr;
 use engine_core::typed::leaf;
+use engine_core::x87::x87_quiet_bits;
 use engine_core::{args, typed_call, Engine};
 
 /// `006e6da0` (`cdecl`: size, place): placement `new`, answers the place.
@@ -27,8 +28,6 @@ const GROW_5EFA80: u32 = 0x005e_fa80;
 const MEMBER_CTOR: u32 = 0x0063_3c90;
 /// `006c8d00` (`thiscall`; element, flags): the 0x10-byte element's destructor body.
 const ELEMENT_DESTRUCT_6C8D00: u32 = 0x006c_8d00;
-/// `006dc440` (`thiscall`, `RET 8`): run with 0, 0 by `006d04e0`.
-const ARRAY_RESET: u32 = 0x006d_c440;
 /// `0069b940` (`thiscall`, `RET 8`): the empty initialisation of `006d0420`.
 const ARRAY_B_INIT: u32 = 0x0069_b940;
 /// `operator delete` (`00401030`, cdecl).
@@ -180,7 +179,7 @@ pub fn element_delete_0510(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 /// class's vtable `0106c9e0`, then `006dc440(this, 0, 0)`.
 pub fn array_dtor_04e0(e: &mut Engine, this: Ptr<SimpleArray>) -> Ptr<SimpleArray> {
     e.set(this, SimpleArray::vtable, FAST_TRI_ARRAY_VTABLE);
-    e.call(ARRAY_RESET, &args![this, 0u32, 0u32]);
+    typed_call!(FAMILY, 0x006d_c440, init_dc440(e, this, 0, 0));
     this
 }
 
@@ -367,9 +366,6 @@ pub fn element_ctor_26e0(e: &mut Engine, this: Ptr) -> Ptr {
 
 /// The 0x54-byte element constructor of `006dbe40` (`006d3200`).
 const ELEMENT_CTOR_6D3200: u32 = 0x006d_3200;
-/// The 0x54-byte element destructor of `006dbee0` (`006dc4d0`).
-const ELEMENT_DESTRUCT_6DC4D0: u32 = 0x006d_c4d0;
-
 // Typed from 006dbde0
 /// Destroys the elements of the 0x54-byte array ([`destruct_bde0`]) and sets its size to 0; with
 /// `free_buffer` nonzero it also frees the buffer (`006a8500`) and clears the buffer pointer and
@@ -412,7 +408,11 @@ pub fn construct_bde0(e: &mut Engine, _this: Ptr, elements: u32, count: u32) {
 pub fn destruct_bde0(e: &mut Engine, _this: Ptr, elements: u32, count: u32) {
     for index in 0..count {
         let slot = index.wrapping_mul(0x54).wrapping_add(elements);
-        e.call(ELEMENT_DESTRUCT_6DC4D0, &args![slot, 0u32]);
+        typed_call!(
+            FAMILY,
+            0x006d_c4d0,
+            element_dc4d0_delete(e, Ptr::new(slot), 0)
+        );
     }
 }
 
@@ -577,4 +577,469 @@ pub fn grow_bff60(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, size: u
 /// (`thiscall`, `RET 0xc`).
 pub fn move_c0010(e: &mut Engine, _this: Ptr, destination: u32, source: u32, count: u32) {
     move_elements(e, destination, source, count, 0x1c);
+}
+
+/// Destroys `count` elements of `stride` bytes from `first` on with `006d0510(element, 0)`.
+fn destroy_elements(e: &mut Engine, first: u32, count: u32, stride: u32) {
+    for index in 0..count {
+        let element = index.wrapping_mul(stride).wrapping_add(first);
+        typed_call!(
+            FAMILY,
+            0x006d_0510,
+            element_delete_0510(e, Ptr::new(element), 0)
+        );
+    }
+}
+
+// Typed from 006cfe30
+/// Destroys `count` 0x30-byte elements (`VirtualPathingNode`s) from `first` on (`thiscall`,
+/// `RET 8`).
+pub fn destruct_fe30(e: &mut Engine, _unused: Ptr, first: u32, count: u32) {
+    destroy_elements(e, first, count, 0x30);
+}
+
+// Typed from 006cfe70
+/// Reallocates the 0x30-byte-element array (`thiscall(this, capacity, count)`): with no buffer,
+/// the buffer is the array's slot +4 with `capacity` and the capacity becomes `capacity`; when
+/// `count` equals the capacity, slot +0xc reallocates the buffer; otherwise slot +4 gives a new
+/// buffer, `006d0540` moves the `count` elements, `006a8500` frees the old buffer and the new one
+/// is stored.
+pub fn grow_fe70(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, count: u32) {
+    let base = this.addr();
+    if e.get(this, SimpleArray::data) == 0 {
+        let buffer = e.vcall(base, SLOT_ALLOCATE, &args![capacity]).u32();
+        e.set(this, SimpleArray::data, buffer);
+        e.set(this, SimpleArray::capacity, capacity);
+    } else if count == e.get(this, SimpleArray::capacity) {
+        let old = e.get(this, SimpleArray::data);
+        let buffer = e.vcall(base, 0xc, &args![old, capacity]).u32();
+        e.set(this, SimpleArray::data, buffer);
+    } else {
+        let buffer = e.vcall(base, SLOT_ALLOCATE, &args![capacity]).u32();
+        let old = e.get(this, SimpleArray::data);
+        typed_call!(
+            FAMILY,
+            0x006d_0540,
+            move_0540(e, this.cast(), buffer, old, count)
+        );
+        typed_call!(FAMILY, 0x006a_8500, free_data(e, this));
+        e.set(this, SimpleArray::data, buffer);
+    }
+}
+
+// Typed from 006cff20
+/// Destroys `count` 0x3c-byte elements from `first` on (`thiscall`, `RET 8`).
+pub fn destruct_ff20(e: &mut Engine, _unused: Ptr, first: u32, count: u32) {
+    destroy_elements(e, first, count, 0x3c);
+}
+
+// Typed from 006d00a0
+/// Constructs `count` `PathingLocation`s (0x28 bytes) from `first` on (`thiscall`, `RET 8`):
+/// placement `new` (`006e6da0`) and, when it gives an address, the `PathingLocation` constructor
+/// (`006dcbb0`).
+pub fn construct_d00a0(e: &mut Engine, _unused: Ptr, first: u32, count: u32) {
+    for index in 0..count {
+        let place = e
+            .call(
+                PLACEMENT_NEW,
+                &args![0x28, index.wrapping_mul(0x28).wrapping_add(first)],
+            )
+            .u32();
+        if place != 0 {
+            typed_call!(
+                FAMILY,
+                0x006d_cbb0,
+                super::location::new(e, Ptr::<PathingLocation>::new(place))
+            );
+        }
+    }
+}
+
+// Typed from 006d0140
+/// The `PathingLocation` array's initialisation (`thiscall(this, size, used)`): clears the
+/// buffer, size and capacity; `size` is raised to `used` (unsigned); with a non-zero size the
+/// buffer is slot +4 (allocate) and the capacity `size`; with a non-zero `used` that many
+/// locations are constructed (`006d00a0`) and the size is `used`.
+pub fn init_d0140(e: &mut Engine, this: Ptr<SimpleArray>, size: u32, used: u32) {
+    init_array(e, this, size, used, |e, data, used| {
+        typed_call!(
+            FAMILY,
+            0x006d_00a0,
+            construct_d00a0(e, this.cast(), data, used)
+        );
+    });
+}
+
+/// The shared body of [`set_size_cff60`] and [`set_size_d01d0`]: sets the size of the array whose
+/// buffer is at `+4`, size at `+8` and capacity at `+0xc` to `size`, with elements of `stride`
+/// bytes.
+/// Constructs `count` elements from `first` on through the registered `construct`.
+fn construct_range(e: &mut Engine, this: Ptr<SimpleArray>, construct: u32, first: u32, count: u32) {
+    match construct {
+        0x006d_00a0 => {
+            typed_call!(
+                FAMILY,
+                0x006d_00a0,
+                construct_d00a0(e, this.cast(), first, count)
+            );
+        }
+        0x006d_05e0 => {
+            typed_call!(
+                FAMILY,
+                0x006d_05e0,
+                construct_05e0(e, this.cast(), first, count)
+            );
+        }
+        _ => {
+            e.call(construct, &args![this, first, count]);
+        }
+    }
+}
+
+/// Destroys `count` elements from `first` on through the registered `destroy`.
+fn destroy_range(e: &mut Engine, this: Ptr<SimpleArray>, destroy: u32, first: u32, count: u32) {
+    if destroy == 0x006a_c070 {
+        typed_call!(
+            FAMILY,
+            0x006a_c070,
+            super::search::destruct_elements_28(e, this.cast(), first, count)
+        );
+    } else {
+        e.call(destroy, &args![this, first, count]);
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // The two element layouts share the body.
+fn set_size(
+    e: &mut Engine,
+    this: Ptr<SimpleArray>,
+    size: u32,
+    shrink: u8,
+    stride: u32,
+    empty: u32,
+    grow: u32,
+    construct: u32,
+    destroy: u32,
+) {
+    let base = this.addr();
+    if size == 0 {
+        if empty == 0x006a_c010 {
+            typed_call!(
+                FAMILY,
+                0x006a_c010,
+                super::search::array_clear_sized(e, this, shrink)
+            );
+        } else if empty == 0x0084_54f0 {
+            typed_call!(
+                crate::dispatch::FAMILY,
+                0x0084_54f0,
+                crate::dispatch::refs::array_clear(e, this.cast(), shrink)
+            );
+        } else {
+            e.call(empty, &args![this, u32::from(shrink)]);
+        }
+    } else if size > e.get(this, SimpleArray::capacity) {
+        if e.get(this, SimpleArray::capacity) == 0 {
+            let buffer = e.vcall(base, SLOT_ALLOCATE, &args![size]).u32();
+            e.set(this, SimpleArray::data, buffer);
+            e.set(this, SimpleArray::capacity, size);
+        } else {
+            let count = e.get(this, SimpleArray::size);
+            if grow == 0x006d_0680 {
+                typed_call!(FAMILY, 0x006d_0680, grow_0680(e, this, size, count));
+            } else {
+                e.call(grow, &args![this, size, count]);
+            }
+            e.set(this, SimpleArray::capacity, size);
+        }
+        let added = size.wrapping_sub(e.get(this, SimpleArray::size));
+        let first = e
+            .get(this, SimpleArray::size)
+            .wrapping_mul(stride)
+            .wrapping_add(e.get(this, SimpleArray::data));
+        construct_range(e, this, construct, first, added);
+        e.set(this, SimpleArray::size, size);
+    } else if size < e.get(this, SimpleArray::size) {
+        let removed = e.get(this, SimpleArray::size).wrapping_sub(size);
+        let first = size
+            .wrapping_mul(stride)
+            .wrapping_add(e.get(this, SimpleArray::data));
+        destroy_range(e, this, destroy, first, removed);
+        e.set(this, SimpleArray::size, size);
+        if shrink != 0 && size <= e.get(this, SimpleArray::capacity) >> 2 {
+            if grow == 0x006d_0680 {
+                typed_call!(FAMILY, 0x006d_0680, grow_0680(e, this, size, size));
+            } else {
+                e.call(grow, &args![this, size, size]);
+            }
+            e.set(this, SimpleArray::capacity, size);
+        }
+    } else {
+        let added = size.wrapping_sub(e.get(this, SimpleArray::size));
+        let first = e
+            .get(this, SimpleArray::size)
+            .wrapping_mul(stride)
+            .wrapping_add(e.get(this, SimpleArray::data));
+        construct_range(e, this, construct, first, added);
+        e.set(this, SimpleArray::size, size);
+    }
+}
+
+// Typed from 006cff60
+/// Sets the size of the `PathingLocation` array (`thiscall(this, size, shrink)`): size 0 empties
+/// it (`006ac010` with the byte); a size above the capacity first gets a buffer (slot +4, when
+/// the capacity is 0) or grows it (`005efa80` with the size and the old count), the capacity
+/// becoming the size; growing constructs the new locations (`006d00a0`); shrinking destroys the
+/// dropped ones (`006ac070`) and, when the byte is set and the size is at most a quarter of the
+/// capacity, reallocates to the size (`005efa80`).
+pub fn set_size_cff60(e: &mut Engine, this: Ptr<SimpleArray>, size: u32, shrink: u8) {
+    set_size(
+        e,
+        this,
+        size,
+        shrink,
+        0x28,
+        0x006a_c010,
+        0x005e_fa80,
+        0x006d_00a0,
+        0x006a_c070,
+    );
+}
+
+// Typed from 006d01d0
+/// The same for an array of 0x18-byte elements (`thiscall(this, size, shrink)`): emptying through
+/// `008454f0`, growing through `006d0680`, constructing through `006d05e0` and the dropped range
+/// through `0072ba80`.
+pub fn set_size_d01d0(e: &mut Engine, this: Ptr<SimpleArray>, size: u32, shrink: u8) {
+    set_size(
+        e,
+        this,
+        size,
+        shrink,
+        0x18,
+        0x0084_54f0,
+        0x006d_0680,
+        0x006d_05e0,
+        0x0072_ba80,
+    );
+}
+
+/// The `BSSimpleArray<PathingNode*,1024>` (`0106cc14`), `<float,1024>` (`0106cc64`) and
+/// `<CrossedTriangle,1024>` (`0106cc8c`) vtables.
+const PATHING_NODE_ARRAY_VTABLE: u32 = 0x0106_cc14;
+const FLOAT_ARRAY_VTABLE: u32 = 0x0106_cc64;
+const CROSSED_TRIANGLE_ARRAY_VTABLE: u32 = 0x0106_cc8c;
+/// `006d4550` (`thiscall`): the 0x20-byte element constructor.
+const WIDE_ELEMENT_CTOR: u32 = 0x006d_4550;
+/// `00761540` (`thiscall`): reserves one more slot of the array and returns its index.
+const ADD_SLOT: u32 = 0x0076_1540;
+/// `00726bf0` (`thiscall(array, address, count)`): the 4-byte element initialization loop.
+const WORD_ELEMENTS_INIT: u32 = 0x0072_6bf0;
+/// `006d32c0` (`thiscall`): the destructor `006dc4d0` runs.
+const ELEMENT_DTOR_6D32C0: u32 = 0x006d_32c0;
+
+// Typed from 006dc100
+/// The `BSSimpleArray<PathingNode*,1024>` constructor (`thiscall(this) -> this`): stores its
+/// vtable (`0106cc14`) and runs `006b3eb0(this, 0, 0)`.
+pub fn node_array_new(e: &mut Engine, this: Ptr<SimpleArray>) -> Ptr<SimpleArray> {
+    e.set(this, SimpleArray::vtable, PATHING_NODE_ARRAY_VTABLE);
+    typed_call!(
+        FAMILY,
+        0x006b_3eb0,
+        super::search::init_vertices(e, this, 0, 0)
+    );
+    this
+}
+
+// Typed from 006dc130
+/// Constructs `count` 0x20-byte elements from `array` (`thiscall`, `RET 8`): `006e6da0(0x20,
+/// element)`, then `006d4550` unless that returned 0.
+pub fn construct_dc130(e: &mut Engine, _this: Ptr, array: Ptr, count: u32) {
+    for index in 0..count {
+        let address = array.addr().wrapping_add(index.wrapping_mul(0x20));
+        let element = e.call(PLACEMENT_NEW, &args![0x20, address]).u32();
+        if element != 0 {
+            e.call(WIDE_ELEMENT_CTOR, &args![element]);
+        }
+    }
+}
+
+// Typed from 006dc1d0
+/// Clears the array and reserves `max(capacity, count)` 0x20-byte elements through vtable slot
+/// +4; when `count` is not zero, constructs that many (`006dc130`) and sets the size to it
+/// (`thiscall(this, capacity, count)`).
+pub fn init_dc1d0(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, count: u32) {
+    init_array(e, this, capacity, count, |e, data, count| {
+        typed_call!(
+            FAMILY,
+            0x006d_c130,
+            construct_dc130(e, this.cast(), Ptr::new(data), count)
+        );
+    });
+}
+
+// Typed from 006dc260
+/// Reserves one more element and returns its index (`thiscall(this) -> u32`): when full
+/// (`00438b90`), an array without capacity gets 4 elements through vtable slot +4, otherwise
+/// `006d0680(this, grown, size)` resizes it to the grown capacity (`009a3910`); then the size
+/// grows by one and its old value is returned.
+pub fn add_slot_dc260(e: &mut Engine, this: Ptr<SimpleArray>) -> u32 {
+    if e.call(IS_FULL, &args![this]).u8() != 0 {
+        if e.get(this, SimpleArray::capacity) == 0 {
+            let n = 4u32;
+            let buffer = e.vcall(this.addr(), SLOT_ALLOCATE, &args![n]).u32();
+            e.set(this, SimpleArray::data, buffer);
+            e.set(this, SimpleArray::capacity, n);
+        } else {
+            let n = e.call(GROWN_CAPACITY, &args![this]).u32();
+            let count = e.get(this, SimpleArray::size);
+            typed_call!(FAMILY, 0x006d_0680, grow_0680(e, this, n, count));
+            e.set(this, SimpleArray::capacity, n);
+        }
+    }
+    let size = e.get(this, SimpleArray::size).wrapping_add(1);
+    e.set(this, SimpleArray::size, size);
+    e.get(this, SimpleArray::size).wrapping_sub(1)
+}
+
+// Typed from 006dc2f0
+/// The `BSSimpleArray<float,1024>` constructor (`thiscall(this) -> this`): stores its vtable
+/// (`0106cc64`) and runs `006b3eb0(this, 0, 0)`.
+pub fn float_array_new(e: &mut Engine, this: Ptr<SimpleArray>) -> Ptr<SimpleArray> {
+    e.set(this, SimpleArray::vtable, FLOAT_ARRAY_VTABLE);
+    typed_call!(
+        FAMILY,
+        0x006b_3eb0,
+        super::search::init_vertices(e, this, 0, 0)
+    );
+    this
+}
+
+// Typed from 006dc320
+/// Appends the 4-byte value at `value` to the array and returns its index
+/// (`thiscall(this, value) -> u32`): the slot comes from `00761540`, is initialized by
+/// `00726bf0(this, &buffer[index], 1)`, then the value is copied quieted (as the exe's FLD/FSTP
+/// quiets a signalling NaN).
+pub fn push_float(e: &mut Engine, this: Ptr<SimpleArray>, value: Ptr) -> u32 {
+    let index = e.call(ADD_SLOT, &args![this]).u32();
+    let buffer = e.get(this, SimpleArray::data);
+    let slot = buffer.wrapping_add(index.wrapping_mul(4));
+    e.call(WORD_ELEMENTS_INIT, &args![this, slot, 1u32]);
+    let buffer = e.get(this, SimpleArray::data);
+    let bits = x87_quiet_bits(e.mem.u32(value.addr()));
+    e.mem
+        .set_u32(buffer.wrapping_add(index.wrapping_mul(4)), bits);
+    index
+}
+
+// Typed from 006dc370
+/// The `BSSimpleArray<CrossedTriangle,1024>` constructor (`thiscall(this) -> this`): stores its
+/// vtable (`0106cc8c`) and runs `006dc440(this, 0, 0)`.
+pub fn crossed_triangle_array_new(e: &mut Engine, this: Ptr<SimpleArray>) -> Ptr<SimpleArray> {
+    e.set(this, SimpleArray::vtable, CROSSED_TRIANGLE_ARRAY_VTABLE);
+    typed_call!(FAMILY, 0x006d_c440, init_dc440(e, this, 0, 0));
+    this
+}
+
+// Typed from 006dc3a0
+/// Constructs `count` 8-byte elements from `array` (`thiscall`, `RET 8`): `006e6da0(8, element)`,
+/// then `006815c0` unless that returned 0.
+pub fn construct_dc3a0(e: &mut Engine, _this: Ptr, array: Ptr, count: u32) {
+    for index in 0..count {
+        let address = array.addr().wrapping_add(index.wrapping_mul(8));
+        let element = e.call(PLACEMENT_NEW, &args![8, address]).u32();
+        if element != 0 {
+            typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, element));
+        }
+    }
+}
+
+// Typed from 006dc440
+/// Clears the array and reserves `max(capacity, count)` 8-byte elements through vtable slot +4;
+/// when `count` is not zero, constructs that many (`006dc3a0`) and sets the size to it
+/// (`thiscall(this, capacity, count)`).
+pub fn init_dc440(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, count: u32) {
+    init_array(e, this, capacity, count, |e, data, count| {
+        typed_call!(
+            FAMILY,
+            0x006d_c3a0,
+            construct_dc3a0(e, this.cast(), Ptr::new(data), count)
+        );
+    });
+}
+
+// Typed from 006dc4d0
+/// A scalar deleting destructor (`thiscall(this, flags) -> this`): runs `006d32c0` on `this` and
+/// frees it with `operator delete` when bit 0 of `flags` is set.
+pub fn element_dc4d0_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
+    e.call(ELEMENT_DTOR_6D32C0, &args![this]);
+    if flags & 1 != 0 {
+        e.call(OPERATOR_DELETE, &args![this]);
+    }
+    this
+}
+
+// Typed from 006dc500
+/// Reserves one more element and returns its index (`thiscall(this) -> u32`), like `006dc260`
+/// but resizing a full array with `006dbfc0(this, grown, size)`.
+pub fn add_slot_dc500(e: &mut Engine, this: Ptr<SimpleArray>) -> u32 {
+    if e.call(IS_FULL, &args![this]).u8() != 0 {
+        if e.get(this, SimpleArray::capacity) == 0 {
+            let n = 4u32;
+            let buffer = e.vcall(this.addr(), SLOT_ALLOCATE, &args![n]).u32();
+            e.set(this, SimpleArray::data, buffer);
+            e.set(this, SimpleArray::capacity, n);
+        } else {
+            let n = e.call(GROWN_CAPACITY, &args![this]).u32();
+            let count = e.get(this, SimpleArray::size);
+            typed_call!(FAMILY, 0x006d_bfc0, grow_bfc0(e, this, n, count));
+            e.set(this, SimpleArray::capacity, n);
+        }
+    }
+    let size = e.get(this, SimpleArray::size).wrapping_add(1);
+    e.set(this, SimpleArray::size, size);
+    e.get(this, SimpleArray::size).wrapping_sub(1)
+}
+
+// Typed from 006dc590
+/// Reallocates a 12-byte-element array to `capacity` (`thiscall(this, capacity, count)`): without
+/// a buffer, a new buffer from vtable slot +4 and the reserved size = `capacity`; when `count`
+/// equals the reserved size, the buffer is replaced by vtable slot +0xc; otherwise a new buffer
+/// from slot +4, the `count` old elements moved (`006dc6e0`), the old buffer freed (`006a8500`)
+/// and the new one stored.
+pub fn grow_dc590(e: &mut Engine, this: Ptr<SimpleArray>, capacity: u32, count: u32) {
+    let base = this.addr();
+    if e.get(this, SimpleArray::data) == 0 {
+        let buffer = e.vcall(base, SLOT_ALLOCATE, &args![capacity]).u32();
+        e.set(this, SimpleArray::data, buffer);
+        e.set(this, SimpleArray::capacity, capacity);
+    } else if count == e.get(this, SimpleArray::capacity) {
+        let old = e.get(this, SimpleArray::data);
+        let buffer = e.vcall(base, 0xc, &args![old, capacity]).u32();
+        e.set(this, SimpleArray::data, buffer);
+    } else {
+        let buffer = e.vcall(base, SLOT_ALLOCATE, &args![capacity]).u32();
+        let old = e.get(this, SimpleArray::data);
+        typed_call!(
+            FAMILY,
+            0x006d_c6e0,
+            move_dc6e0(e, this.cast(), buffer, old, count)
+        );
+        typed_call!(FAMILY, 0x006a_8500, free_data(e, this));
+        e.set(this, SimpleArray::data, buffer);
+    }
+}
+
+// Typed from 006dc640
+/// Moves `count` 0x20-byte elements from `source` to `destination` in the safe direction
+/// (`thiscall`, `RET 0xc`).
+pub fn move_dc640(e: &mut Engine, _this: Ptr, destination: u32, source: u32, count: u32) {
+    move_elements(e, destination, source, count, 0x20);
+}
+
+// Typed from 006dc6e0
+/// Moves `count` 0xc-byte elements from `source` to `destination` in the safe direction
+/// (`thiscall`, `RET 0xc`).
+pub fn move_dc6e0(e: &mut Engine, _this: Ptr, destination: u32, source: u32, count: u32) {
+    move_elements(e, destination, source, count, 0xc);
 }
