@@ -38,6 +38,7 @@ use layout::{
     TeleportPath,
 };
 
+pub mod activation_listener;
 pub mod arrays;
 pub mod covered_move;
 pub mod layout;
@@ -544,6 +545,12 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006d_f5f0, mark_set::mark_set_is_marked(Ptr, Ptr) -> bool),
         entry!(0x006d_f760, mark_set::index_getter_f760(Ptr) -> u16),
         entry!(0x006d_f780, mark_set::mark_set_mark(Ptr, Ptr, u8) -> bool),
+        // The hkpEntityActivationListener interface of run_006c00d0.
+        entry!(0x006c_0100, activation_listener::activation_listener_new(Ptr) -> Ptr),
+        entry!(0x006c_0150, activation_listener::activation_listener_destructor(Ptr)),
+        entry!(0x006c_0170, activation_listener::activation_listener_forwarder(Ptr)),
+        entry!(0x006c_00d0, activation_listener::deleting_destructor_00d0(Ptr, u32) -> Ptr),
+        entry!(0x006c_0120, activation_listener::deleting_destructor_0120(Ptr, u32) -> Ptr),
         // The 0x1c-byte obstacle vertex/edge array's init, dtors, push, construct, grow and move.
         entry!(0x006b_fe70, arrays::init_1c(Ptr<SimpleArray>, u32, u32)),
         entry!(

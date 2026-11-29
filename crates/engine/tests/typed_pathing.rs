@@ -17,8 +17,8 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::typed::{MAIN_THREAD, OTHER_THREADS};
 use engine_typed::extra_data::EXTRA_DATA;
 use engine_typed::pathing::{
-    self, arrays, covered_move, location, mark_set, navmesh, navsearch, point, pov, requests,
-    search, smoother, teleport,
+    self, activation_listener, arrays, covered_move, location, mark_set, navmesh, navsearch, point,
+    pov, requests, search, smoother, teleport,
 };
 use std::cell::Cell;
 
@@ -8457,4 +8457,114 @@ fn ms_mark() {
         })
         .run()
         .assert_same();
+}
+
+// ---- The hkpEntityActivationListener interface (run_006c00d0) ----
+
+/// The interface object: `this` allocated with a garbage first word, so the vtable store is
+/// seen. `operator delete` stands in as a no-op: the call's words compare in the call log.
+fn al_case(e: &mut Engine, word: u32) -> u32 {
+    e.register(0x0040_1030, |_, _| Ret::default());
+    let this = e.mem.alloc(8);
+    e.mem.set_u32(this, word);
+    this
+}
+
+/// The constructor: the vtable `0106c3c4` stored at `+0`, `this` answered.
+#[test]
+fn al_new() {
+    Diff::new(entry!(
+        0x006c_0100,
+        activation_listener::activation_listener_new(Ptr) -> Ptr
+    ))
+    .common()
+    .plain(0x006c_0100)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![al_case(e, 0xdead_beef)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The destructor body: the vtable `0106c3c4` re-stored at `+0`.
+#[test]
+fn al_destructor() {
+    Diff::new(entry!(
+        0x006c_0150,
+        activation_listener::activation_listener_destructor(Ptr)
+    ))
+    .common()
+    .plain(0x006c_0150)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![al_case(e, 0x1234_5678)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The forwarder: hands `this` to the destructor body `006c0150`, which stores the vtable.
+#[test]
+fn al_forwarder() {
+    Diff::new(entry!(
+        0x006c_0170,
+        activation_listener::activation_listener_forwarder(Ptr)
+    ))
+    .common()
+    .plain(0x006c_0170)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![al_case(e, 0x1234_5678)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The scalar deleting destructor (plain `RET`): the forwarder `006c0170` (the vtable through
+/// `006c0150`), the object freed (`00401030`) when bit 0 of `flags` is set, `this` answered.
+#[test]
+fn al_delete_00d0() {
+    Diff::new(entry!(
+        0x006c_00d0,
+        activation_listener::deleting_destructor_00d0(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006c_00d0)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2, 3, 0xffff_fffe, 0xffff_ffff]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        vec![al_case(e, 0x1234_5678), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The scalar deleting destructor (`thiscall`, `RET 4`): the destructor body `006c0150`
+/// directly (the vtable), the object freed (`00401030`) when bit 0 of `flags` is set, `this`
+/// answered.
+#[test]
+fn al_delete_0120() {
+    Diff::new(entry!(
+        0x006c_0120,
+        activation_listener::deleting_destructor_0120(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006c_0120)
+    .inputs(&[
+        Input::Word,
+        Input::Of(&[0, 1, 2, 3, 0xffff_fffe, 0xffff_ffff]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        vec![al_case(e, 0x1234_5678), case.word(1)]
+    })
+    .run()
+    .assert_same();
 }
