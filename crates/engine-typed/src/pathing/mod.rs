@@ -69,6 +69,12 @@ pub mod message_queue;
 pub mod navmesh;
 pub mod navmesh_misc;
 pub mod navmesh_records;
+pub mod navmesh_util_doors;
+pub mod navmesh_util_edges;
+pub mod navmesh_util_grid;
+pub mod navmesh_util_maps;
+pub mod navmesh_util_query;
+pub mod navmesh_util_repair;
 pub mod navmeshmath;
 pub mod navsearch;
 pub mod obstacle;
@@ -940,6 +946,55 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0069_a730, navmesh_misc::embedded_lists_new(Ptr) -> Ptr),
         entry!(0x0069_a700, navmesh_misc::pack_edge_descriptor(Ptr, Ptr)),
         entry!(0x0069_ae60, navmesh_misc::compare_keys(Ptr, Ptr) -> u32),
+        // The navmesh_util repair and grid helpers.
+        entry!(0x0069_53b0, navmesh_util_repair::nav_mesh_fix_portals_from_nav_mesh_deletion(Ptr)),
+        entry!(0x0069_5660, navmesh_util_repair::flip_triangle(Ptr<NavMesh>, u16)),
+        entry!(0x0069_57f0, navmesh_util_repair::mesh_bounds(Ptr<NavMesh>, Ptr, Ptr)),
+        entry!(0x0069_59b0, navmesh_util_repair::rebuild_grid(Ptr<NavMesh>)),
+        entry!(0x0069_6500, navmesh_util_grid::grid_cell_insert(Ptr<NavMeshGrid>, u32, u32, u32)),
+        entry!(0x0069_6540, navmesh_util_grid::segments_intersect_2d(Ptr, Ptr, Ptr, Ptr) -> bool),
+        entry!(0x0069_65d0, navmesh_util_grid::grid_range_insert(Ptr<NavMesh>, u16, u16) -> bool),
+        entry!(0x0069_67f0, navmesh_util_grid::grid_range_remove(Ptr<NavMesh>, u16, u16) -> bool),
+        entry!(0x0069_6ca0, navmesh_util_grid::copy_20(Ptr, Ptr) -> Ptr),
+        // The navmesh_util point and triangle queries.
+        entry!(0x0069_7010, navmesh_util_query::fn_00697010(Ptr<NavMesh>, Ptr, f32, Ptr, Ptr, bool) -> bool),
+        entry!(0x0069_7290, navmesh_util_query::fn_00697290(Ptr<NavMesh>, Ptr, u16) -> Ptr),
+        entry!(0x0069_7440, navmesh_util_query::fn_00697440(Ptr<NavMesh>, u16, Ptr)),
+        entry!(0x0069_7590, navmesh_util_query::nav_mesh_find_portal_triangles(Ptr<NavMesh>, Ptr, Ptr) -> bool),
+        entry!(0x0069_7670, navmesh_util_query::fn_00697670(Ptr<NavMesh>, Ptr, Ptr) -> bool),
+        entry!(0x0069_76a0, navmesh_util_query::fn_006976a0(Ptr<NavMesh>, u16, i32) -> Ptr),
+        entry!(0x0069_7730, navmesh_util_query::fn_00697730(Ptr<NavMesh>, u16, Ptr, Ptr, f32, f32) -> bool),
+        entry!(0x0069_7810, navmesh_util_query::fn_00697810(Ptr<NavMesh>, u16, Ptr, Ptr, Ptr) -> bool),
+        entry!(0x0069_7b70, navmesh_util_query::fn_00697b70(Ptr<NavMesh>, Ptr, f32, f32, Ptr) -> bool),
+        entry!(0x0069_7c10, navmesh_util_query::fn_00697c10(Ptr<NavMesh>, Ptr, f32, Ptr) -> bool),
+        entry!(0x0069_7d40, navmesh_util_query::fn_00697d40(Ptr<NavMesh>, Ptr, Ptr, f32) -> Ptr),
+        // The navmesh_util edge and obstacle helpers.
+        entry!(0x0069_8160, navmesh_util_edges::nav_mesh_find_interecting_edge2(Ptr<NavMesh>, Ptr, u16, i32, u32, Ptr) -> Ptr),
+        entry!(0x0069_8300, navmesh_util_edges::fn_00698300(Ptr) -> Ptr),
+        entry!(0x0069_8580, navmesh_util_edges::fn_00698580(Ptr, Ptr, Ptr) -> Ptr),
+        entry!(0x0069_85c0, navmesh_util_edges::fn_006985c0(Ptr) -> Ptr),
+        entry!(0x0069_86d0, navmesh_util_edges::fn_006986d0(Ptr) -> bool),
+        entry!(0x0069_87d0, navmesh_util_edges::fn_006987d0(Ptr<NavMesh>, Ptr, Ptr, Ptr)),
+        entry!(0x0069_8f40, navmesh_util_edges::nav_mesh_add_obstacle(Ptr<NavMesh>, Ptr, Ptr) -> bool),
+        // The navmesh_util door and obstacle records.
+        entry!(0x0069_8fc0, navmesh_util_maps::undo_apply_for_key(Ptr<NavMesh>, Ptr, Ptr) -> u32),
+        entry!(0x0069_9000, navmesh_util_doors::remove_undo_record(Ptr<NavMesh>, u32, Ptr) -> u32),
+        entry!(0x0069_93c0, navmesh_util_maps::obstacle_map_clear(Ptr<NavMesh>)),
+        entry!(0x0069_9450, navmesh_util_maps::map_pair_new(Ptr) -> Ptr),
+        entry!(0x0069_94b0, navmesh_util_maps::map_pair_drop(Ptr)),
+        entry!(0x0069_9510, navmesh_util_maps::obstacle_map_copy(Ptr, Ptr) -> u32),
+        entry!(0x0069_95c0, navmesh_util_maps::undo_index_of_form(Ptr<NavMesh>, Ptr) -> u32),
+        entry!(0x0069_9630, navmesh_util_maps::undo_record_for_key(Ptr<NavMesh>, Ptr, Ptr) -> u32),
+        entry!(0x0069_9690, navmesh_util_doors::obstacle_record_max_type(Ptr<NavMesh>, Ptr) -> u32),
+        entry!(0x0069_97e0, navmesh_util_doors::collect_closed_door_triangles(Ptr<NavMesh>, Ptr, Ptr) -> bool),
+        entry!(0x0069_9a30, navmesh_util_doors::remove_closed_door_records(Ptr<NavMesh>, u32) -> bool),
+        entry!(0x0069_9af0, navmesh_util_doors::nav_mesh_get_closed_door_info_for_triangle(Ptr<NavMesh>, u16) -> Ptr),
+        entry!(0x0069_a7a0, navmesh_util_doors::destruct_and_delete(Ptr, u32) -> Ptr),
+        entry!(0x0069_a830, navmesh_util_doors::add_triangle_unique_edges(Ptr<NavMesh>, u16, Ptr) -> u32),
+        entry!(0x0069_a940, navmesh_util_doors::add_triangle_map_edges(Ptr<NavMesh>, u16, Ptr) -> u32),
+        entry!(0x0069_a9d0, navmesh_util_doors::obstacle_map_insert(Ptr, u16, Ptr) -> bool),
+        entry!(0x0069_aa20, navmesh_util_doors::repair_neighbour_portal_record(Ptr<NavMesh>) -> bool),
+        entry!(0x0069_ad40, navmesh_util_maps::vertex_map_new(Ptr, u32) -> Ptr),
         // The navmesh's record helpers.
         entry!(0x0068_ef50, navmesh_records::get_save_parent_cell(Ptr) -> u32),
         entry!(0x0069_0860, navmesh_records::info_get_mesh(Ptr, Ptr) -> bool),

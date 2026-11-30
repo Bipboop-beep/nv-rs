@@ -20,7 +20,8 @@ use engine_typed::pathing::{
     circle, cover_request, covered_move, element_array, geometry, loadsave, location, los,
     los_grid, los_map, los_request, manager_events, manager_messages, manager_result,
     manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_misc, navmesh_records,
-    navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors, obstacle_listeners,
+    navmesh_util_edges, navmesh_util_grid, navmesh_util_maps, navmesh_util_repair, navmeshmath,
+    navsearch, obstacle, obstacle_data, obstacle_listener_ctors, obstacle_listeners,
     obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors, point, pov,
     pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search, search_variants,
     slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport, triangle,
@@ -204,10 +205,6 @@ fn stand_ins(e: &mut Engine) {
         e.mem.set_u32(a[1], m);
         ret(u32::from(m != 0))
     });
-    // The heights in and near a triangle: a float from the triangle's index, found for all but every
-    // third.
-    e.register(0x0069_7810, |e, a| height(e, a[1] & 0xffff, a[3]));
-    e.register(0x0069_7730, |e, a| height(e, (a[1] & 0xffff) + 1, a[3]));
     // The water's height.
     e.register(0x0054_7250, |e, a| {
         e.mem.set_u32(a[2], TEN);
@@ -290,13 +287,6 @@ fn stand_ins(e: &mut Engine) {
     e.register(0x009b_0bd0, |e, a| {
         ret_f(f64::from(f32::from_bits(e.mem.u32(a[0] + 0x74))))
     });
-}
-
-/// A height for triangle `t` into `out`: a float from its index, found for all but every third.
-fn height(e: &mut Engine, t: u32, out: u32) -> Ret {
-    let h = [0x4100_0000u32, 0xc348_0000, 0x4220_0000, 0x42a0_0000][(t & 3) as usize];
-    e.mem.set_u32(out, h);
-    ret(u32::from(t % 3 != 2))
 }
 
 /// A vtable of 0x40 slots, each the stand-in for its slot.
@@ -497,7 +487,10 @@ fn world(e: &mut Engine) -> World {
 /// - the goal test `006a79c0`: FMUL float (006a7a37), FMUL double 0.25 (006a7a4b) and FMUL double
 ///   (006a7a62) before the FCOMPP (006a7a68);
 /// - the crossed edge `00698320`: the side tests' FSUB/FMULP/FSUBP and FSTP float (00698409..00698440,
-///   00698450..00698487), found by `crossed_edge_rounding`.
+///   00698450..00698487), found by `crossed_edge_rounding`;
+/// - the circumcenters `00697290` and `00697440` and the random point's disc draw `00697c10` (batch 25):
+///   their translations take the circumcenter's and the radius-square chains in plain `f64`, which
+///   parts from the exe's 24-bit main-thread word on extreme sweep values.
 const MAIN_WORD_DIFFERS: &[u32] = &[
     0x006b_9e90,
     0x0069_8060,
@@ -505,6 +498,9 @@ const MAIN_WORD_DIFFERS: &[u32] = &[
     0x006a_0660,
     0x006a_79c0,
     0x0069_8320,
+    0x0069_7290,
+    0x0069_7440,
+    0x0069_7c10,
 ];
 
 /// Functions whose translations pick another NaN than the exe's x87 (a signalling one passed on
@@ -954,8 +950,8 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006b_3570, &[0x006b_3eb0]),
     (0x006b_3730, &[0x006a_eb70]),
     (0x006b_3800, &[0x006b_3eb0]),
-    (0x0069_6c30, &[0x0069_6ca0]),
-    (0x0069_6c60, &[0x0069_6ca0]),
+    (0x0069_6c30, &[]),
+    (0x0069_6c60, &[]),
     (0x0069_0860, &[0x0069_0890]),
     (0x0069_0e90, &[0x0068_f1d0, 0x0068_f2c0]),
     (0x0069_f920, &[0x006a_1920]),
@@ -1949,9 +1945,28 @@ fn triangle_for() {
             0x0069_6a50,
             navmesh::triangle_for(Ptr<_>, Ptr<_>, u32) -> u16
         ))
-        .common()
+        // Only the leaves' family is named here; the pathing family's members the run reaches go
+        // by address (their own tests run them native), as in `obstacle_footprint_scan`: the
+        // now-native `00697810` subtree's `typed_call!`s would otherwise have to be dropped from
+        // the typed side's calls at one depth and kept at another, which no listing does.
+        .family(&leaf::LEAVES)
+        .ignore_calls(&[0x00ec_6054])
+        .max_calls(MAX_CALLS)
         .by(base)
         .plain(0x0069_6a50)
+        .goes_by_address(&[
+            0x0040_8840,
+            0x0055_82d0,
+            0x0055_82f0,
+            0x0055_8dd0,
+            0x0068_f0a0,
+            0x0069_1140,
+            0x0069_7730,
+            0x0069_7810,
+            0x0069_d370,
+            0x0069_dec0,
+            0x006b_9cf0,
+        ])
         .inputs(&inputs(&[&P3, &[Input::Flag]]))
         .float_sweep(FLOAT_SWEEP)
         .setup(|e, case| {
@@ -1962,7 +1977,9 @@ fn triangle_for() {
                 e.mem.set_u32(w.mesh + 0x24, w.info);
             }
             let p = case_point(e, case, 0);
-            vec![w.mesh, p, 0x1234]
+            // No callback: the now-real `00697810` would call its virtual slot 0 through it (the
+            // callback path has its own test, `util_query_height_callback`).
+            vec![w.mesh, p, 0]
         })
         .run()
         .assert_same();
@@ -1976,9 +1993,33 @@ fn closest_triangle() {
             0x0069_6cf0,
             navmesh::closest_triangle(Ptr<_>, Ptr<_>, Ptr, Ptr) -> bool
         ))
-        .common()
+        // Only the leaves' family is named here; the pathing family's members the run reaches go
+        // by address (their own tests run them native), as in `obstacle_footprint_scan`: the
+        // now-native `00697730` subtree's `typed_call!`s would otherwise have to be dropped from
+        // the typed side's calls at one depth and kept at another, which no listing does. For the
+        // same reason `.plain`'s `005582d0`/`005582f0` entries are left off: the `00697730`
+        // translation reaches both by address, so they are logged on both sides now.
+        .family(&leaf::LEAVES)
+        .ignore_calls(&[0x00ec_6054])
+        .max_calls(MAX_CALLS)
         .by(base)
-        .plain(0x0069_6cf0)
+        .translation_calls_plainly(&[0x0040_19d0, 0x0040_8860])
+        .goes_by_address(&[
+            0x0040_8840,
+            0x0043_9ef0,
+            0x004a_7290,
+            0x0055_8220,
+            0x0055_82d0,
+            0x0055_82f0,
+            0x0055_8dd0,
+            0x0068_f0a0,
+            0x0069_1140,
+            0x0069_7730,
+            0x0069_7810,
+            0x0069_d370,
+            0x0069_dec0,
+            0x006b_9cf0,
+        ])
         .inputs(&inputs(&[&P3, &[Input::Flag]]))
         .float_sweep(FLOAT_SWEEP)
         .setup(|e, case| {
@@ -5185,13 +5226,31 @@ fn closest_triangle_by_centre() {
             0x0069_6cf0,
             navmesh::closest_triangle(Ptr<_>, Ptr<_>, Ptr, Ptr) -> bool
         ))
-        .common()
+        // As `closest_triangle`: the leaves' family only, the pathing members by address.
+        .family(&leaf::LEAVES)
+        .ignore_calls(&[0x00ec_6054])
+        .max_calls(MAX_CALLS)
         .by(base)
-        .plain(0x0069_6cf0)
+        .translation_calls_plainly(&[0x0040_19d0, 0x0040_8860])
+        .goes_by_address(&[
+            0x0040_8840,
+            0x0043_9ef0,
+            0x004a_7290,
+            0x0055_8220,
+            0x0055_82d0,
+            0x0055_82f0,
+            0x0055_8dd0,
+            0x0068_f0a0,
+            0x0069_1140,
+            0x0069_7730,
+            0x0069_7810,
+            0x0069_d370,
+            0x0069_dec0,
+            0x006b_9cf0,
+        ])
         .inputs(&FIXED)
         .setup(|e, _| {
             let w = world(e);
-            e.register(0x0069_7730, |_, _| ret(0));
             let p = point(e, [0x4168_0000, 0x40d0_0000, 0]);
             let o = outs(e);
             vec![w.mesh, p, o, o + 4]
@@ -5204,29 +5263,39 @@ fn closest_triangle_by_centre() {
 #[test]
 fn triangle_for_under_water() {
     // A mesh with water (its height 10, so the limit is 60) and the point at height 0, under it: the
-    // only found height, triangle 0's -190 (below -180), counts there; above the water it would not.
+    // ray test `00697810` now runs for real and finds triangle 0 at the point (2, 2), whose height
+    // there is under the water's limit, so it counts; above the water it would not.
     for base in ROUNDING_BY_THREAD {
         Diff::new(entry!(
             0x0069_6a50,
             navmesh::triangle_for(Ptr<_>, Ptr<_>, u32) -> u16
         ))
-        .common()
+        // As `triangle_for`: the leaves' family only, the pathing members by address.
+        .family(&leaf::LEAVES)
+        .ignore_calls(&[0x00ec_6054])
+        .max_calls(MAX_CALLS)
         .by(base)
         .plain(0x0069_6a50)
+        .goes_by_address(&[
+            0x0040_8840,
+            0x0055_82d0,
+            0x0055_82f0,
+            0x0055_8dd0,
+            0x0068_f0a0,
+            0x0069_1140,
+            0x0069_7730,
+            0x0069_7810,
+            0x0069_d370,
+            0x0069_dec0,
+            0x006b_9cf0,
+        ])
         .inputs(&FIXED)
         .setup(|e, _| {
             let w = world(e);
             e.mem.set_u32(w.mesh + 0x24, w.info);
-            e.register(0x0069_7810, |e, a| {
-                if a[1] & 0xffff == 0 {
-                    e.mem.set_u32(a[3], 0xc33e_0000);
-                    ret(1)
-                } else {
-                    ret(0)
-                }
-            });
             let p = point(e, [TWO, TWO, 0]);
-            vec![w.mesh, p, 0x1234]
+            // No callback: the now-real `00697810` would call its virtual slot 0 through it.
+            vec![w.mesh, p, 0]
         })
         .run()
         .assert_same();
@@ -5466,13 +5535,31 @@ fn closest_triangle_game_size() {
             0x0069_6cf0,
             navmesh::closest_triangle(Ptr<_>, Ptr<_>, Ptr, Ptr) -> bool
         ))
-        .common()
+        // As `closest_triangle`: the leaves' family only, the pathing members by address.
+        .family(&leaf::LEAVES)
+        .ignore_calls(&[0x00ec_6054])
+        .max_calls(MAX_CALLS)
         .by(base)
-        .plain(0x0069_6cf0)
+        .translation_calls_plainly(&[0x0040_19d0, 0x0040_8860])
+        .goes_by_address(&[
+            0x0040_8840,
+            0x0043_9ef0,
+            0x004a_7290,
+            0x0055_8220,
+            0x0055_82d0,
+            0x0055_82f0,
+            0x0055_8dd0,
+            0x0068_f0a0,
+            0x0069_1140,
+            0x0069_7730,
+            0x0069_7810,
+            0x0069_d370,
+            0x0069_dec0,
+            0x006b_9cf0,
+        ])
         .inputs(&FIXED)
         .setup(|e, _| {
             let w = world(e);
-            e.register(0x0069_7730, |_, _| ret(0));
             let p = point(e, [FAR_X.to_bits(), FAR_Y.to_bits(), 0x40b0_0000]);
             let o = outs(e);
             vec![w.mesh, p, o, o + 4]
@@ -6946,10 +7033,6 @@ fn obstacle_stubs(e: &mut Engine) {
         log(e, 0x0ec0, a[0]);
         ret(0)
     });
-    e.register(0x0069_94b0, |e, a| {
-        log(e, 0x94b0, a[0]);
-        ret(0)
-    });
     e.register(0x0042_fa40, |e, a| {
         log(e, 0xfa40, a[0]);
         ret(0)
@@ -8315,6 +8398,10 @@ fn copy_assign_54() {
     ))
     .common()
     .plain(0x0069_6c30)
+    // The now-native `00696ca0` (`copy_20`) typed_call!s the dispatch family's `copy_16`
+    // (`004a3c90`); no family named here holds it (`stand_ins` registers a dispatch member, so
+    // `DISPATCH` can't be named), so it goes by address - another test runs it native.
+    .goes_by_address(&[0x004a_3c90])
     .inputs(&[Input::Word])
     .setup(|e, case| {
         stand_ins(e);
@@ -8329,6 +8416,10 @@ fn copy_44() {
     Diff::new(entry!(0x0069_6c60, navmesh_misc::copy_44(Ptr, Ptr) -> Ptr))
         .common()
         .plain(0x0069_6c60)
+        // The now-native `00696ca0` (`copy_20`) typed_call!s the dispatch family's `copy_16`
+        // (`004a3c90`); no family named here holds it (`stand_ins` registers a dispatch member, so
+        // `DISPATCH` can't be named), so it goes by address - another test runs it native.
+        .goes_by_address(&[0x004a_3c90])
         .inputs(&[Input::Word])
         .setup(|e, case| {
             stand_ins(e);
@@ -17767,7 +17858,7 @@ fn slp_run_word_c340() {
 /// (`011a9484`), the by-address callees' stand-ins (the straight line `006d7350` answers `clear`,
 /// the height `00697730` stores `height`), the holder chain, the dispatch and crt callees, and the
 /// search `this` with its request floats (far 20, near 0.5, base 2, width 2) and target location.
-fn slp_case(e: &mut Engine, clear: bool, height: u32) -> (World, u32) {
+fn slp_case(e: &mut Engine, clear: bool, _height: u32) -> (World, u32) {
     let w = world(e);
     e.map(0x0102_0000, 0x1000);
     e.map(0x0103_2000, 0x1000);
@@ -17821,20 +17912,6 @@ fn slp_case(e: &mut Engine, clear: bool, height: u32) -> (World, u32) {
         }
         ret(a[1])
     });
-    // `00697440`: the triangle's center into out.
-    e.register(0x0069_7440, |e, a| {
-        let tdata = e.mem.u32(a[0] + 0x38 + 4) + 0x10 * (a[1] & 0xffff);
-        let vdata = e.mem.u32(a[0] + 0x28 + 4);
-        for axis in 0..3u32 {
-            let mut sum = 0.0f32;
-            for j in 0..3u32 {
-                let v = e.mem.u16(tdata + 2 * j);
-                sum += e.mem.f32(vdata + 0xc * u32::from(v) + 4 * axis);
-            }
-            e.mem.set_f32(a[2] + 4 * axis, sum / 3.0);
-        }
-        ret(a[2])
-    });
     // `0068f160`: the addresses of the triangle's three vertex positions.
     e.register(0x0068_f160, |e, a| {
         let tdata = e.mem.u32(a[0] + 0x38 + 4) + 0x10 * (a[1] & 0xffff);
@@ -17862,10 +17939,6 @@ fn slp_case(e: &mut Engine, clear: bool, height: u32) -> (World, u32) {
     e.register(0x004e_7560, |e, a| {
         let (x, y) = (e.mem.f32(a[0]), e.mem.f32(a[0] + 4));
         ret_f(f64::from((x * x + y * y).sqrt()))
-    });
-    e.register_double(0x0069_7730, move |e, a| {
-        e.mem.set_u32(a[3], height);
-        ret(1)
     });
     // The holder chain the navmesh lookup runs.
     e.register(0x0042_fb00, |e, a| {
@@ -18294,4 +18367,2175 @@ fn circle_test() {
         .run()
         .assert_same();
     }
+}
+
+// ---- The navmesh deletion repair and the mesh rebuild (pathing::navmesh_util_repair) ----
+// Append to crates/engine/tests/typed_pathing.rs; the coordinator adds `navmesh_util_repair`
+// to that file's `use engine_typed::pathing::{...}` list.
+
+/// `FixPortalsFromNavMeshDeletion` (`006953b0`): a null info does nothing; otherwise every
+/// collected info's adjacent and preferred entries equal to it are removed (`006bf8f0`),
+/// and the info's loaded mesh (from `+0x54`, or looked up by its form id) loses the extra
+/// edge infos whose portal names it, after the virtual slot `0xc8` call.
+#[test]
+fn fix_portals_from_nav_mesh_deletion() {
+    Diff::new(entry!(
+        0x006953b0,
+        navmesh_util_repair::nav_mesh_fix_portals_from_nav_mesh_deletion(Ptr)
+    ))
+    .common()
+    .plain(0x006953b0)
+    // The `00690860` translation reaches the holder `00690890` as a plain Rust call, and the
+    // `00690e90` translation `0068f1d0`/`0068f2c0` plainly; the typed side `typed_call!`s them.
+    .translation_calls_plainly(&[0x0069_0890, 0x0068_f1d0, 0x0068_f2c0])
+    // The holder locals: the `00690890` translation's temporary frame is 8 bytes where the native
+    // `hold` keeps 4, so the smart-pointer callees' stack words compare as locals.
+    .local_at(0x0042_fdc0, 1, 4)
+    .local_at(0x0042_fd70, 0, 4)
+    .local_at(0x0046_4ff0, 0, 4)
+    .local_at(0x0042_f4c0, 1, 4)
+    .local_at(0x0042_fa40, 0, 4)
+    .local_at(0x0042_fda0, 0, 4)
+    .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
+    .setup(|e, case| {
+        let w = world(e);
+        // The mesh's reference count, which the smart-pointer release reads at `+0x1c + 4`: kept
+        // high so the holder's final release (`0042fa40`) never reaches zero and deletes the mesh
+        // through the null word at `+0x1c`.
+        e.mem.set_u32(w.mesh + 0x20, 0x100);
+        // The mesh's vtable with a callable slot 0xc8.
+        let big_vt = e.mem.alloc(0x100);
+        for slot in (0..0x100).step_by(4) {
+            e.mem.set_u32(big_vt + slot, VT_FN + slot);
+        }
+        e.register(VT_FN + 0xc8, |_, _| ret(0));
+        e.mem.set_u32(w.mesh, big_vt);
+        // The first collected info: adjacent [other_info, info], preferred [other_info].
+        let info_a = e.mem.alloc(0x58);
+        e.mem.set_u32(info_a, 0x0800_1234); // its form id
+        let adj = e.mem.alloc(8);
+        e.mem.set_u32(adj, w.other_info);
+        e.mem.set_u32(adj + 4, w.info);
+        let pref = e.mem.alloc(4);
+        e.mem.set_u32(pref, w.other_info);
+        let info_vt = vtable(e);
+        for (off, data, n) in [(0x24u32, adj, 2u32), (0x34, pref, 1)] {
+            e.mem.set_u32(info_a + off, info_vt);
+            e.mem.set_u32(info_a + off + 4, data);
+            e.mem.set_u32(info_a + off + 8, n);
+            e.mem.set_u32(info_a + off + 0xc, n);
+        }
+        // Its navmesh: held at +0x54, or looked up by the form id when it is null.
+        e.mem
+            .set_u32(info_a + 0x54, if case.word(1) == 0 { w.mesh } else { 0 });
+        // The list's constructor and destructor, the map collect and the entry removal.
+        e.register(0x0069_aee0, |e, a| {
+            for i in 0..4u32 {
+                e.mem.set_u32(a[0] + 4 * i, 0);
+            }
+            ret(a[0])
+        });
+        e.register(0x0069_af10, |_, _| Ret::default());
+        let infos = [info_a, w.info];
+        e.register_double(0x006b_7910, move |e, a| {
+            let data = e.mem.alloc(8);
+            for (i, info) in infos.iter().enumerate() {
+                e.mem.set_u32(data + 4 * i as u32, *info);
+            }
+            e.mem.set_u32(a[1] + 4, data);
+            e.mem.set_u32(a[1] + 8, 2);
+            e.mem.set_u32(a[1] + 0xc, 2);
+            Ret::default()
+        });
+        e.register(0x006b_f8f0, |e, a| {
+            log(e, 0xf8f0, a[1]);
+            let size = e.mem.u32(a[0] + 8);
+            let buffer = e.mem.u32(a[0] + 4);
+            for i in a[1]..size.saturating_sub(1) {
+                let v = e.mem.u32(buffer + 4 * (i + 1));
+                e.mem.set_u32(buffer + 4 * i, v);
+            }
+            e.mem.set_u32(a[0] + 8, size.saturating_sub(1));
+            ret(0)
+        });
+        // The form lookup answers with the mesh, so the unloaded path finds it too.
+        let mesh = w.mesh;
+        e.register_double(0x0048_39c0, move |_, _| ret(mesh));
+        let deleted = match case.word(0) {
+            0 => 0,
+            1 => w.other_info,
+            2 => w.info,
+            _ => 0x5000_0000,
+        };
+        vec![deleted]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The triangle flip (`00695660`): vertices 0 and 1 and edges 0 and 1 swap, the packed
+/// edge bits too when the triangle carries them (`0x0fff0000` of the flags).
+#[test]
+fn flip_triangle() {
+    Diff::new(entry!(
+        0x00695660,
+        navmesh_util_repair::flip_triangle(Ptr<_>, u16)
+    ))
+    .common()
+    .plain(0x00695660)
+    .inputs(&[
+        Input::Of(TRIANGLES),
+        Input::Of(&[
+            0,
+            1,
+            2,
+            3,
+            0x0fff_0000,
+            0x0041_0000,
+            0x0002_0000,
+            0xffff_ffff,
+        ]),
+    ])
+    .setup(|e, case| {
+        let w = world(e);
+        let t = e.mem.u32(w.mesh + 0x3c) + 0x10 * case.word(0);
+        e.mem.set_u32(t + 0xc, case.word(1));
+        vec![w.mesh, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The mesh's vertex bounds through its triangles (`006957f0`), or nothing written when the
+/// mesh has no triangles.
+#[test]
+fn mesh_bounds() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006957f0,
+            navmesh_util_repair::mesh_bounds(Ptr<_>, Ptr, Ptr)
+        ))
+        .common()
+        .by(base)
+        .plain(0x006957f0)
+        .inputs(&inputs(&[&P3, &P3, &[Input::Flag]]))
+        .float_sweep(FLOAT_SWEEP)
+        .max_cases(256)
+        .setup(|e, case| {
+            let w = world(e);
+            for v in 0..3u32 {
+                vertex_from(e, w.mesh, v, case, 0);
+                vertex_from(e, w.mesh, v + 3, case, 3);
+            }
+            if case.word(6) != 0 {
+                e.mem.set_u32(w.mesh + 0x40, 0); // no triangles
+            }
+            let min = e.mem.alloc(0xc);
+            let max = e.mem.alloc(0xc);
+            point_at(e, min, [0x7f7f_ffff, 0, 0x1234_5678]);
+            point_at(e, max, [0xff7f_ffff, 0, 0x8765_4321]);
+            vec![w.mesh, min, max]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The search grid's rebuild (`006959b0`): the grid cleared (operator delete or the cells'
+/// vtable slot 0), sized from the mesh bounds, and every triangle listed in each cell it
+/// touches - one cell, a vertex's cell, a vertex inside the cell, a corner ray hit or a
+/// side crossing.
+#[test]
+fn rebuild_grid() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x006959b0,
+            navmesh_util_repair::rebuild_grid(Ptr<_>)
+        ))
+        .common()
+        .by(base)
+        .plain(0x006959b0)
+        // The 2D point constructor `00452dc0` is the dispatch family's `point2_new`; no family
+        // names it here (`stand_ins` registers a dispatch member, so `DISPATCH` can't be
+        // named), so the `typed_call!`s at it go by address.
+        .goes_by_address(&[0x0045_2dc0])
+        .inputs(&inputs(&[
+            &P3,
+            &P3,
+            &[Input::Flag],           // no triangles
+            &[Input::Of(&[0, 1, 2])], // the old grid's reset path
+        ]))
+        .float_sweep(FLOAT_SWEEP)
+        .max_cases(256)
+        .setup(|e, case| {
+            let w = world(e);
+            for v in 0..3u32 {
+                vertex_from(e, w.mesh, v, case, 0);
+                vertex_from(e, w.mesh, v + 3, case, 3);
+            }
+            if case.word(6) != 0 {
+                e.mem.set_u32(w.mesh + 0x40, 0); // no triangles
+            }
+            // The old grid's cells behind a count word we control.
+            let g = w.mesh + 0xa8;
+            let block = e.mem.alloc(0x44);
+            e.mem.set_u32(block, u32::from(case.word(7) == 1) * 2);
+            e.mem.set_u32(g + 0x24, block + 4);
+            let block_vt = vtable(e);
+            for c in 0..4u32 {
+                let cell = block + 4 + 0x10 * c;
+                e.mem.set_u32(cell, block_vt);
+                e.mem.set_u32(cell + 4, 0);
+                e.mem.set_u32(cell + 8, 0);
+                e.mem.set_u32(cell + 0xc, 0);
+            }
+            e.register(0x0040_1030, |_, _| Ret::default());
+            e.register(VT_FN, |_, _| Ret::default());
+            e.register_double(0x0040_1000, |e, a| e.mem.alloc(a[0].max(1)).into_ret());
+            // The C runtime's float floor `00406ce0` stands in: under the main thread's
+            // one-ulp tolerance the two sides' cell offsets can part by an ulp, and the
+            // double it forwards to `00ec6940` would then compare a raw word against the
+            // float sentinel. The floor itself is exact, so this loses nothing.
+            e.register_double(0x0040_6ce0, |_, a| {
+                ret_f(f64::from(f32::from_bits(a[0]).floor()))
+            });
+            let vt = vtable(e);
+            e.register_double(0x00ec_782f, move |e, a| {
+                for i in 0..a[2] {
+                    let cell = a[0] + 0x10 * i;
+                    e.mem.set_u32(cell, vt);
+                    let cell_data = e.mem.alloc(0x40);
+                    e.mem.set_u32(cell + 4, cell_data);
+                    e.mem.set_u32(cell + 8, 0);
+                    e.mem.set_u32(cell + 0xc, 8);
+                }
+                Ret::default()
+            });
+            vec![w.mesh]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+// ---- The search grid's cell insert and triangle-range tests, the copied 2D segment test, and
+// ---- the 0x20-byte copy (navmesh_util_grid). Appended to this file; the coordinator adds
+// ---- `navmesh_util_grid` to the `use engine_typed::pathing::{...}` list above.
+
+/// The `006912a0` stand-in for the grid-range tests: the column (from x) and the row (from y) are
+/// 1 when the coordinate reaches one cell length past the grid's minimum, else 0 (a NaN counts as
+/// 0, so a NaN vertex leaves the low corner above the high one and the rectangle empty).
+fn grid_cell_of_point_stand_in(e: &mut Engine) {
+    e.register(0x0069_12a0, |e, a| {
+        let x = e.mem.f32(a[1]);
+        let y = e.mem.f32(a[1] + 4);
+        let column = u32::from(x - e.mem.f32(a[0] + 0x0c) >= e.mem.f32(a[0] + 4));
+        let row = u32::from(y - e.mem.f32(a[0] + 0x10) >= e.mem.f32(a[0] + 8));
+        e.mem.set_u32(a[3], column);
+        e.mem.set_u32(a[2], row);
+        ret(0)
+    });
+}
+
+#[test]
+fn grid_cell_insert() {
+    Diff::new(entry!(
+        0x0069_6500,
+        navmesh_util_grid::grid_cell_insert(Ptr<_>, u32, u32, u32)
+    ))
+    .common()
+    .plain(0x0069_6500)
+    .inputs(&[Input::Word, Input::Of(&[0, 1]), Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        let w = world(e);
+        vec![w.mesh + 0xa8, case.word(0), case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn segments_intersect_2d() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_6540,
+            navmesh_util_grid::segments_intersect_2d(Ptr, Ptr, Ptr, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        // The 2D point constructor `00452dc0` is the dispatch family's `point2_new`; no `stand_ins`
+        // here, it registers a dispatch member (`00853130`).
+        .family(&engine_typed::dispatch::DISPATCH)
+        .plain(0x0069_6540)
+        .inputs(&inputs(&[&P3, &P3, &P3, &P3]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            // The maps and globals only, no registrations: `stand_ins` registers a dispatch
+            // member (`00853130`), and the translation's `006ba010` reads the double 0.0 at
+            // `01012060`, which the native side's `product_*` tests take as a literal.
+            stand_ins_maps(e);
+            vec![
+                case_point(e, case, 0),
+                case_point(e, case, 3),
+                case_point(e, case, 6),
+                case_point(e, case, 9),
+            ]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+#[test]
+fn grid_range_insert() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_65d0,
+            navmesh_util_grid::grid_range_insert(Ptr<_>, u16, u16) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_65d0)
+        // The translation reaches the cell address `006967c0` as a plain Rust call.
+        .translation_calls_plainly(&[0x0069_67c0])
+        .inputs(&inputs(&[
+            &[Input::Of(TRIANGLES), Input::Of(&[0, 1, 3])],
+            &P3,
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            grid_cell_of_point_stand_in(e);
+            vertex_from(e, w.mesh, 0, case, 2);
+            vec![w.mesh, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+#[test]
+fn grid_range_remove() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_67f0,
+            navmesh_util_grid::grid_range_remove(Ptr<_>, u16, u16) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_67f0)
+        // The translation reaches the cell address `006967c0` as a plain Rust call.
+        .translation_calls_plainly(&[0x0069_67c0])
+        .inputs(&inputs(&[
+            &[Input::Of(TRIANGLES), Input::Of(&[0, 1, 3])],
+            &P3,
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            grid_cell_of_point_stand_in(e);
+            // The word lookup in the cell's list: the first index holding the key, else all ones.
+            e.register(0x0069_b240, |e, a| {
+                log(e, 0xb240, a[1]);
+                let (list, key) = (a[0], e.mem.u32(a[1]) & 0xffff);
+                let size = e.mem.u32(list + 8);
+                let data = e.mem.u32(list + 4);
+                let mut i = 0u32;
+                while i < size && e.mem.u16(data + 2 * i) != key as u16 {
+                    i += 1;
+                }
+                ret(if i < size { i } else { u32::MAX })
+            });
+            // The removal of `count` words from `index`: the rest shifted down, the size lowered.
+            e.register(0x0069_add0, |e, a| {
+                log(e, 0xadd0, a[1]);
+                let (list, index, count) = (a[0], a[1], a[2]);
+                let size = e.mem.u32(list + 8);
+                let data = e.mem.u32(list + 4);
+                if index < size && count <= size - index {
+                    let mut i = index;
+                    while i + count < size {
+                        e.mem
+                            .set_u16(data + 2 * i, e.mem.u16(data + 2 * (i + count)));
+                        i += 1;
+                    }
+                    e.mem.set_u32(list + 8, size - count);
+                }
+                ret(0)
+            });
+            vertex_from(e, w.mesh, 0, case, 2);
+            vec![w.mesh, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+#[test]
+fn copy_20() {
+    Diff::new(entry!(0x0069_6ca0, navmesh_util_grid::copy_20(Ptr, Ptr) -> Ptr))
+        .common()
+        // The 16-byte copy `004a3c90` is the dispatch family's `copy_16`; no `stand_ins` here, it
+        // registers a dispatch member (`00853130`).
+        .family(&engine_typed::dispatch::DISPATCH)
+        .plain(0x0069_6ca0)
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            let (a, b) = (e.mem.alloc(0x20), e.mem.alloc(0x20));
+            for i in 0..8 {
+                e.mem.set_u32(b + 4 * i, case.word(0).wrapping_mul(i + 1));
+            }
+            vec![a, b]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- navmesh_util_query: the point-to-triangle / edge queries (batch 25c) ----
+//
+// Appended verbatim to the end of crates/engine/tests/typed_pathing.rs; the coordinator adds
+// `pub mod navmesh_util_query;` to crates/engine-typed/src/pathing/mod.rs (and the module to that
+// file's `use engine_typed::pathing::{...}` list, or these tests' full `pathing::navmesh_util_query::`
+// paths work as they are).
+//
+// Note for the wiring: `stand_ins` registers stubs at `0x0069_7810` and `0x0069_7730`, which this
+// group registers natively; once the module is in `mod.rs` those two `e.register`s in `stand_ins`
+// must be dropped (the harness refuses a setup that replaces a family member), and the heights run
+// for real on both sides.
+
+/// The exe's data this group reads past `stand_ins`'s maps: the double 180 (`0104ed58`), the double
+/// 0.5 (`01011588`), the float 0.5 (`01016248`) and the random-point base's three words
+/// (`011f426c`).
+fn util_query_data(e: &mut Engine) {
+    e.map(0x0104_e000, 0x1000);
+    // The random-point base's page is past `stand_ins_maps`'s maps.
+    e.map(0x011f_4000, 0x1000);
+    e.mem.set_u64(0x0104_ed58, 180.0f64.to_bits());
+    e.mem.set_u64(0x0101_1588, 0.5f64.to_bits());
+    e.mem.set_u32(0x0101_6248, HALF);
+    e.mem.set_u32(0x011f_426c, 0);
+    e.mem.set_u32(0x011f_4270, 0);
+    e.mem.set_u32(0x011f_4274, TEN);
+}
+
+/// The stand-ins for the word-array operations of `FindPortalTriangles`'s result array (not in any
+/// typed family): set the size, reserve room, append a dword.
+fn util_query_array_stubs(e: &mut Engine) {
+    e.register(0x006f_2290, |e, a| {
+        e.mem.set_u32(a[0] + 8, a[1]);
+        ret(0)
+    });
+    e.register(0x0084_b5c0, |e, a| {
+        if e.mem.u32(a[0] + 4) == 0 {
+            let buf = e.mem.alloc(a[1].max(1) * 4);
+            e.mem.set_u32(a[0] + 4, buf);
+        }
+        e.mem.set_u32(a[0] + 0xc, a[1]);
+        ret(0)
+    });
+    e.register(0x007c_b2e0, |e, a| {
+        let size = e.mem.u32(a[0] + 8);
+        let data = e.mem.u32(a[0] + 4);
+        e.mem.set_u32(data + 4 * size, e.mem.u32(a[1]));
+        e.mem.set_u32(a[0] + 8, size + 1);
+        ret(0)
+    });
+}
+
+/// The stand-ins for the dispatch and point callees the query functions reach by address. No
+/// `stand_ins` where these are needed alongside: it registers a dispatch member (`00853130`), so
+/// the dispatch `typed_call!`s go by address on these (`goes_by_address`), as the slpoint tests'
+/// do.
+fn util_query_dispatch_stubs(e: &mut Engine) {
+    // `0045bb20` (`this`, out, scalar): out = this * scalar.
+    e.register(0x0045_bb20, |e, a| {
+        let s = f32::from_bits(a[2]);
+        for i in 0..3u32 {
+            let v = e.mem.f32(a[0] + 4 * i) * s;
+            e.mem.set_f32(a[1] + 4 * i, v);
+        }
+        ret(a[1])
+    });
+    // `004a0c10` (`this`): unitize in place.
+    e.register(0x004a_0c10, |e, a| {
+        let v = [e.mem.f32(a[0]), e.mem.f32(a[0] + 4), e.mem.f32(a[0] + 8)];
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if l > 0.0 {
+            for i in 0..3u32 {
+                e.mem.set_f32(a[0] + 4 * i, v[i as usize] / l);
+            }
+        }
+        ret(a[0])
+    });
+    // `004b3800` (`this`, out, other): out = this x other.
+    e.register(0x004b_3800, |e, a| {
+        let (x1, y1, z1) = (e.mem.f32(a[0]), e.mem.f32(a[0] + 4), e.mem.f32(a[0] + 8));
+        let (x2, y2, z2) = (e.mem.f32(a[2]), e.mem.f32(a[2] + 4), e.mem.f32(a[2] + 8));
+        e.mem.set_f32(a[1], y1 * z2 - z1 * y2);
+        e.mem.set_f32(a[1] + 4, z1 * x2 - x1 * z2);
+        e.mem.set_f32(a[1] + 8, x1 * y2 - y1 * x2);
+        ret(a[1])
+    });
+    // `0053d1a0` (`this`, out, other): out = unit(this x other).
+    e.register(0x0053_d1a0, |e, a| {
+        let (x1, y1, z1) = (e.mem.f32(a[0]), e.mem.f32(a[0] + 4), e.mem.f32(a[0] + 8));
+        let (x2, y2, z2) = (e.mem.f32(a[2]), e.mem.f32(a[2] + 4), e.mem.f32(a[2] + 8));
+        let (cx, cy, cz) = (y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2);
+        let l = (cx * cx + cy * cy + cz * cz).sqrt();
+        if l > 0.0 {
+            e.mem.set_f32(a[1], cx / l);
+            e.mem.set_f32(a[1] + 4, cy / l);
+            e.mem.set_f32(a[1] + 8, cz / l);
+        } else {
+            e.mem.set_f32(a[1], 0.0);
+            e.mem.set_f32(a[1] + 4, 0.0);
+            e.mem.set_f32(a[1] + 8, 0.0);
+        }
+        ret(a[1])
+    });
+}
+
+/// `0x00697010`: the closest border edge of a point.
+#[test]
+fn util_query_closest_edge() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7010,
+            pathing::navmesh_util_query::fn_00697010(Ptr<_>, Ptr, f32, Ptr, Ptr, bool) -> bool
+        ))
+        .common()
+        // `0045bb20` (the midpoint scale) is the dispatch family's; no family names it here, so it
+        // goes by address on the stand-in.
+        .goes_by_address(&[0x0045_bb20])
+        .by(base)
+        .plain(0x0069_7010)
+        // The `0068f040` translation reaches `0068efd0` and `0068f0a0` plainly; the typed one
+        // `typed_call!`s them.
+        .translation_calls_plainly(&[0x0068_efd0, 0x0068_f0a0])
+        .inputs(&inputs(&[
+            &P3,
+            &[
+                Input::F32Swept(0x4120_0000),
+                Input::F32Swept(0x4080_0000),
+                Input::F32Swept(0),
+            ],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            util_query_data(e);
+            util_query_dispatch_stubs(e);
+            let p = case_point(e, case, 0);
+            let o = outs(e);
+            vec![w.mesh, p, bits(case, 3), o, o + 4, case.word(6)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// `0x00697290`: the circumcenter of a triangle, with the largest vertex z.
+#[test]
+fn util_query_circumcenter() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7290,
+            pathing::navmesh_util_query::fn_00697290(Ptr<_>, Ptr, u16) -> Ptr
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_7290)
+        // The translation computes in plain `f64`, so under the main thread's 24-bit word it parts
+        // from the exe by more than a ulp in the extreme cases (a `MAIN_WORD_DIFFERS` function):
+        // run under the other threads' word only.
+        .control_words(&[OTHER_THREADS])
+        .inputs(&inputs(&[&P3, &[Input::Of(TRIANGLES)]]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            util_query_data(e);
+            // Vertex 3 from the case's point: varied, at times degenerate, triangles.
+            vertex_from(e, w.mesh, 3, case, 0);
+            let out = e.mem.alloc(0xc);
+            vec![w.mesh, out, case.word(3)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// `0x00697440`: the circumcenter of a triangle in x and y, z = 0.
+#[test]
+fn util_query_circumcenter_flat() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7440,
+            pathing::navmesh_util_query::fn_00697440(Ptr<_>, u16, Ptr)
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_7440)
+        // As `00697290`: the translation is plain `f64`, run under the other threads' word only.
+        .control_words(&[OTHER_THREADS])
+        .inputs(&inputs(&[&P3, &[Input::Of(TRIANGLES)]]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            util_query_data(e);
+            vertex_from(e, w.mesh, 3, case, 0);
+            let out = e.mem.alloc(0xc);
+            vec![w.mesh, case.word(3), out]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// `0x00697590`: `NavMesh::FindPortalTriangles`.
+#[test]
+fn util_query_portal_triangles() {
+    Diff::new(entry!(
+        0x0069_7590,
+        pathing::navmesh_util_query::nav_mesh_find_portal_triangles(Ptr<_>, Ptr, Ptr) -> bool
+    ))
+    .common()
+    .plain(0x0069_7590)
+    .inputs(&[Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        let w = world(e);
+        util_query_array_stubs(e);
+        // The info the found portals lead to, or one they do not.
+        let info = if case.word(0) == 0 {
+            w.other_info
+        } else {
+            w.info
+        };
+        let result_data = e.mem.alloc(0x100);
+        let result = array(e, result_data, 0, 0);
+        vec![w.mesh, info, result]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `0x00697670`: whether `00696a50` finds a triangle for the point.
+#[test]
+fn util_query_has_triangle() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7670,
+            pathing::navmesh_util_query::fn_00697670(Ptr<_>, Ptr, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_7670)
+        // The translation reaches `00696a50` with a plain Rust call.
+        .translation_calls_plainly(&[0x0069_6a50])
+        .inputs(&inputs(&[&P3, &[Input::Flag]]))
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            // A callback object whose virtual slot 0 is the stand-in (else null).
+            e.register(VT_FN, |e, a| {
+                log(e, 0x7810, a[0]);
+                ret(1)
+            });
+            let p = case_point(e, case, 0);
+            let second = if case.word(3) == 0 {
+                0
+            } else {
+                let c = e.mem.alloc(4);
+                let c_vt = vtable(e);
+                e.mem.set_u32(c, c_vt);
+                c
+            };
+            vec![w.mesh, p, second]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// `0x006976a0`: the edge's extra info, created and reset when the edge had none.
+#[test]
+fn util_query_edge_info() {
+    Diff::new(entry!(
+        0x0069_76a0,
+        pathing::navmesh_util_query::fn_006976a0(Ptr<_>, u16, i32) -> Ptr
+    ))
+    .common()
+    .plain(0x0069_76a0)
+    // The `0068f230` translation reaches `0068f1d0` and `0068f2c0` plainly; the typed one
+    // `typed_call!`s them.
+    .translation_calls_plainly(&[0x0068_f1d0, 0x0068_f2c0])
+    .inputs(&inputs(&[
+        &[Input::Of(TRIANGLES)],
+        &[Input::Of(&[0, 1, 2])],
+    ]))
+    .setup(|e, case| {
+        let w = world(e);
+        // The extra-info append (`00691c10`, not in any typed family): copies the 12 bytes at the
+        // old size, returns it.
+        e.register(0x0069_1c10, |e, a| {
+            let size = e.mem.u32(a[0] + 8);
+            let data = e.mem.u32(a[0] + 4);
+            for i in 0..3u32 {
+                e.mem
+                    .set_u32(data + 0xc * size + 4 * i, e.mem.u32(a[1] + 4 * i));
+            }
+            e.mem.set_u32(a[0] + 8, size + 1);
+            ret(size)
+        });
+        // Room in the edge-info array for the appended entry.
+        let old = e.mem.u32(w.mesh + 0x48 + 4);
+        let data = e.mem.alloc(0xc * 8);
+        for i in 0..3u32 {
+            e.mem.set_u32(data + 4 * i, e.mem.u32(old + 4 * i));
+        }
+        e.mem.set_u32(w.mesh + 0x48 + 4, data);
+        e.mem.set_u32(w.mesh + 0x48 + 0xc, 8);
+        vec![w.mesh, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `0x00697730`: the ray test of a point against a triangle with two limits.
+#[test]
+fn util_query_ray_test() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7730,
+            pathing::navmesh_util_query::fn_00697730(Ptr<_>, u16, Ptr, Ptr, f32, f32) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_7730)
+        .inputs(&inputs(&[
+            &[Input::Of(TRIANGLES)],
+            &P3,
+            &[
+                Input::F32Swept(0x4334_0000),
+                Input::F32Swept(0x4280_0000),
+                Input::F32Swept(0),
+            ],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            vertex_from(e, w.mesh, 2, case, 1);
+            let p = case_point(e, case, 1);
+            let h = e.mem.alloc(4);
+            vec![w.mesh, case.word(0), p, h, bits(case, 4), bits(case, 5)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// `0x00697810`: the height in a triangle with `FLT_MAX` limits, and the callback's virtual slot 0
+/// on a hit.
+#[test]
+fn util_query_height_callback() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7810,
+            pathing::navmesh_util_query::fn_00697810(Ptr<_>, u16, Ptr, Ptr, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_7810)
+        // The translation reaches `00697730` by address (`e.call`), so its words compare too: no
+        // `translation_calls_plainly` for it.
+        .inputs(&inputs(&[&[Input::Of(TRIANGLES)], &P3, &[Input::Flag]]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            vertex_from(e, w.mesh, 2, case, 1);
+            // The callback's virtual slot 0.
+            e.register(VT_FN, |e, a| {
+                log(e, 0x7810, a[0]);
+                ret(1)
+            });
+            let p = case_point(e, case, 1);
+            let h = e.mem.alloc(4);
+            let callback = if case.word(4) == 0 {
+                0
+            } else {
+                let c = e.mem.alloc(4);
+                let c_vt = vtable(e);
+                e.mem.set_u32(c, c_vt);
+                c
+            };
+            vec![w.mesh, case.word(0), p, h, callback]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// `0x00697b70`: whether the point lies over any triangle of its grid cell.
+#[test]
+fn util_query_cell_height() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7b70,
+            pathing::navmesh_util_query::fn_00697b70(Ptr<_>, Ptr, f32, f32, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_7b70)
+        // The translation reaches `00697980` with a plain Rust call.
+        .translation_calls_plainly(&[0x0069_7980])
+        .inputs(&inputs(&[
+            &P3,
+            &[Input::F32Swept(0x4334_0000), Input::F32Swept(0x4280_0000)],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            if case.word(5) == 0 {
+                // No grid cell for the point: the grid's x maximum below every swept x.
+                e.mem.set_u32(w.mesh + 0xa8 + 0x18, 0);
+            }
+            let p = case_point(e, case, 0);
+            let h = e.mem.alloc(4);
+            vec![w.mesh, p, bits(case, 3), bits(case, 4), h]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// The random-float stand-in's call count cell (`0x00476b70` is not in any typed family and its
+/// translation chains into the unregistered `00aa5230`).
+const RAND_CTR: u32 = 0x0301_0000;
+
+/// `0x00697c10`: a random walkable point near the point.
+#[test]
+fn util_query_random_point() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7c10,
+            pathing::navmesh_util_query::fn_00697c10(Ptr<_>, Ptr, f32, Ptr) -> bool
+        ))
+        .common()
+        // The push reaches `0045bb20` and `004a0c10`, the dispatch family's; no family names it
+        // here, so they go by address on the stand-ins.
+        .goes_by_address(&[0x0045_bb20, 0x004a_0c10])
+        .by(base)
+        .plain(0x0069_7c10)
+        // The translation computes the disc's `radius² - x²` in plain `f64`, so under the main
+        // thread's 24-bit word it parts from the exe by more than a ulp in the extreme cases (a
+        // `MAIN_WORD_DIFFERS` function): run under the other threads' word only.
+        .control_words(&[OTHER_THREADS])
+        // The translation reaches `00697670` and `00697d40` by address (`e.call`), but through them
+        // `00696a50` and `006971e0` plainly, and `0068f040`'s translation reaches `0068efd0`
+        // plainly; the typed ones `typed_call!` them.
+        .translation_calls_plainly(&[0x0069_6a50, 0x0069_71e0, 0x0068_efd0])
+        // `0068f0a0` is reached both plainly (under `0068f040`, unlogged, so its callee `006a1440`
+        // stays logged) and by address (the corner pointer): both sides' calls to the two go.
+        .ignore_calls(&[0x0068_f0a0, 0x006a_1440])
+        // The `00696a50` subtree's out locals, as the `00696a50` entry's LOCALS entry has them:
+        // under this entry their frames land at other addresses, so their unwritten bytes differ.
+        // `00697810`'s height slot by identity only: it holds the previous hit's height, whose NaN
+        // the x87 and the native code pick with the other sign (`allow_nan_payloads` covers the
+        // words and the memory, not the bytes behind a stack word).
+        .local_at(0x0069_7810, 3, 0)
+        .local_at(0x0069_7730, 3, 0)
+        .local_at(0x006b_9cf0, 4, 0)
+        .local_at(0x0069_d370, 2, 4)
+        .local_at(0x0054_7250, 2, 4)
+        .inputs(&inputs(&[
+            &P3,
+            &[
+                Input::F32Swept(0x4080_0000),
+                Input::F32Swept(0x4120_0000),
+                Input::F32Swept(0),
+            ],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            util_query_data(e);
+            util_query_dispatch_stubs(e);
+            e.map(RAND_CTR, 0x1000);
+            // A varying point in [min, max], one per call.
+            e.register(0x0047_6b70, |e, a| {
+                let n = e.mem.u32(RAND_CTR);
+                e.mem.set_u32(RAND_CTR, n + 1);
+                let lo = f32::from_bits(a[0]);
+                let hi = f32::from_bits(a[1]);
+                ret_f(f64::from(lo + (hi - lo) * ((n % 7) as f32 / 6.0)))
+            });
+            let p = case_point(e, case, 0);
+            let r = e.mem.alloc(0xc);
+            vec![w.mesh, p, bits(case, 3), r]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+/// `0x00697d40`: the push away from the border edges near the position.
+#[test]
+fn util_query_push_from_border() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_7d40,
+            pathing::navmesh_util_query::fn_00697d40(Ptr<_>, Ptr, Ptr, f32) -> Ptr
+        ))
+        .common()
+        // `0045bb20` and `004a0c10` are the dispatch family's; no family names it here, so they go
+        // by address on the stand-ins.
+        .goes_by_address(&[0x0045_bb20, 0x004a_0c10])
+        .by(base)
+        .plain(0x0069_7d40)
+        // The translation reaches `00696a50` and `006971e0` with plain Rust calls, and `0068f040`'s
+        // translation reaches `0068efd0` plainly; the typed ones `typed_call!` them (their own
+        // calls still compare).
+        .translation_calls_plainly(&[0x0069_6a50, 0x0069_71e0, 0x0068_efd0])
+        // `0068f0a0` is reached both plainly (under `0068f040`, unlogged, so its callee `006a1440`
+        // stays logged) and by address (the corner pointer): both sides' calls to the two go.
+        .ignore_calls(&[0x0068_f0a0, 0x006a_1440])
+        .inputs(&inputs(&[
+            &P3,
+            &[
+                Input::F32Swept(0x4080_0000),
+                Input::F32Swept(0x4120_0000),
+                Input::F32Swept(0),
+            ],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            util_query_dispatch_stubs(e);
+            if case.word(6) == 0 {
+                // No triangle under the position: the grid's x maximum below every swept x.
+                e.mem.set_u32(w.mesh + 0xa8 + 0x18, 0);
+            }
+            let p = case_point(e, case, 0);
+            let r = e.mem.alloc(0xc);
+            vec![w.mesh, r, p, bits(case, 3)]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+// ---- batch25d: navmesh_util_edges (the edge/segment intersection, the segment record helpers,
+// ---- and the obstacle add/scan) ----
+// Appended to typed_pathing.rs by the coordinator, which also adds `navmesh_util_edges` to the
+// `use engine_typed::pathing::{...}` list. The word-only functions run once; the two that reach
+// float maths (`00698160` through `006ba240`, `006987d0` through its stand-ins) run under both
+// control words.
+
+/// The case-word cell the stand-ins read their answers from (`0300_2000`, inside the log's map).
+const B25D_CELL: u32 = 0x0300_2000;
+/// The call counter of the cell-of-point stand-in (`0300_2004`).
+const B25D_COUNT: u32 = 0x0300_2004;
+
+/// `NiPoint3::operator==` (`0043_90c0`): the three words at `a` and `b` equal.
+fn b25d_point_equals(e: &mut Engine) {
+    e.register(0x0043_90c0, |e, a| {
+        ret(u32::from((0..3).all(|i| {
+            e.mem.u32(a[0] + 4 * i) == e.mem.u32(a[1] + 4 * i)
+        })))
+    });
+}
+
+#[test]
+fn intersecting_edge2() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_8160,
+            navmesh_util_edges::nav_mesh_find_interecting_edge2(
+                Ptr<_>,
+                Ptr,
+                u16,
+                i32,
+                u32,
+                Ptr,
+            ) -> Ptr
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_8160)
+        // The segment test `006ba240`'s locals sit in other frames than its translation's.
+        .local_at(0x0041_6870, 0, 0xc)
+        .local_at(0x0043_9ef0, 1, 0xc)
+        .local_at(0x004a_3760, 0, 0xc)
+        .local_at(0x004a_3760, 2, 0xc)
+        .local_at(0x0043_9e90, 1, 0xc)
+        .local_at(0x0043_9e90, 2, 0xc)
+        .inputs(&inputs(&[
+            &P3,
+            &P3,
+            &P3,
+            &[Input::Of(TRIANGLES)],
+            &[Input::Of(EDGES)],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            b25d_point_equals(e);
+            vertex_from(e, w.mesh, 2, case, 6);
+            let p = case_point(e, case, 0);
+            let first = point(e, [bits(case, 3), bits(case, 4), bits(case, 5)]);
+            let result = e.mem.alloc(0x14);
+            for i in 0..5 {
+                e.mem.set_u32(result + 4 * i, 0x5a5a_5a5a);
+            }
+            vec![w.mesh, result, case.word(9), case.word(10), first, p]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+#[test]
+fn intersection_result_new() {
+    Diff::new(entry!(
+        0x0069_8300,
+        navmesh_util_edges::fn_00698300(Ptr) -> Ptr
+    ))
+    .common()
+    .plain(0x0069_8300)
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        let this = e.mem.alloc(0x14);
+        for i in 0..5 {
+            e.mem.set_u32(
+                this + 4 * i,
+                0x5a5a_5a5au32.wrapping_add(case.word(0)).wrapping_add(i),
+            );
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn segment_new() {
+    Diff::new(entry!(
+        0x0069_8580,
+        navmesh_util_edges::fn_00698580(Ptr, Ptr, Ptr) -> Ptr
+    ))
+    .common()
+    .plain(0x0069_8580)
+    .inputs(&inputs(&[&P3, &P3]))
+    .setup(|e, case| {
+        stand_ins(e);
+        let this = e.mem.alloc(0x18);
+        for i in 0..6 {
+            e.mem.set_u32(this + 4 * i, 0x5a5a_5a5a);
+        }
+        let a = case_point(e, case, 0);
+        let b = case_point(e, case, 3);
+        vec![this, a, b]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn pair_array_new() {
+    Diff::new(entry!(
+        0x0069_85c0,
+        navmesh_util_edges::fn_006985c0(Ptr) -> Ptr
+    ))
+    .common()
+    .plain(0x0069_85c0)
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        // The `_vector_constructor_iterator_`: the element constructor over each element.
+        e.register(0x0040_1050, |e, a| {
+            log(e, 0x1050, a[0]);
+            log(e, 0x1051, a[1]);
+            log(e, 0x1052, a[2]);
+            log(e, 0x1053, a[3]);
+            for i in 0..a[2] {
+                e.call(a[3], &[a[0] + a[1] * i]);
+            }
+            ret(a[0])
+        });
+        let this = e.mem.alloc(0x24);
+        for i in 0..9 {
+            e.mem.set_u32(
+                this + 4 * i,
+                0x5a5a_5a5au32.wrapping_add(case.word(0)).wrapping_add(i),
+            );
+        }
+        vec![this]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn ensure_info() {
+    Diff::new(entry!(
+        0x0069_86d0,
+        navmesh_util_edges::fn_006986d0(Ptr) -> bool
+    ))
+    .common()
+    .plain(0x0069_86d0)
+    // The map lookup's found slot sits in another frame than its translation's.
+    .local_at(0x0085_3130, 2, 4)
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        let w = world(e);
+        // The zero point the info constructor copies lives at `011f426c`.
+        e.map(0x011f_4000, 0x1000);
+        for i in 0..3 {
+            e.mem.set_u32(0x011f_426c + 4 * i, 0x1100 + i);
+        }
+        // The info map's bucket map, so the `00853130` stand-in's read is mapped.
+        let map = e.mem.u32(e.mem.u32(0x011d_ea10) + 0x10);
+        let inner = e.mem.alloc(0x20);
+        e.mem.set_u32(inner + 0x10, 0x0abc_0000);
+        e.mem.set_u32(map + 0x1c, inner);
+        e.mem.set_u32(B25D_CELL, case.word(0));
+        // The heap: null when the case's bit 1 says so.
+        e.register(0x0040_1000, |e, a| {
+            log(e, 0x1000, a[0]);
+            if e.mem.u32(B25D_CELL) & 2 != 0 {
+                ret(0)
+            } else {
+                ret(e.mem.alloc(a[0].max(4)))
+            }
+        });
+        e.register(0x006b_5560, |e, a| {
+            log(e, 0x5560, a[0]);
+            log(e, 0x5561, a[1]);
+            ret(0)
+        });
+        e.register(0x006d_3100, |e, a| {
+            log(e, 0x3100, a[0]);
+            log(e, 0x3101, a[1]);
+            ret(0)
+        });
+        e.register(0x005a_8040, |e, a| {
+            log(e, 0x8040, a[0]);
+            log(e, 0x8041, a[1]);
+            ret(0)
+        });
+        e.register(0x006b_6940, |e, a| {
+            log(e, 0x6940, a[0]);
+            log(e, 0x6941, a[1]);
+            ret(0)
+        });
+        let mesh = w.mesh;
+        if case.word(0) & 1 != 0 {
+            // No info yet: the create branch.
+            e.mem.set_u32(mesh + 0x104, 0);
+        }
+        vec![mesh]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn add_obstacle() {
+    Diff::new(entry!(
+        0x0069_8f40,
+        navmesh_util_edges::nav_mesh_add_obstacle(Ptr<_>, Ptr, Ptr) -> bool
+    ))
+    .common()
+    .plain(0x0069_8f40)
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        let w = world(e);
+        e.mem.set_u32(B25D_CELL, case.word(0));
+        // The cutter's constructor, run and destructor.
+        e.register(0x006b_bb80, |e, a| {
+            log(e, 0xbb80, a[0]);
+            ret(a[0])
+        });
+        e.register(0x006b_bd30, |e, a| {
+            log(e, 0xbd30, a[0]);
+            log(e, 0xbd31, a[1]);
+            log(e, 0xbd32, a[2]);
+            log(e, 0xbd33, a[3]);
+            ret(e.mem.u32(B25D_CELL) & 1)
+        });
+        e.register(0x006b_bc50, |e, a| {
+            log(e, 0xbc50, a[0]);
+            ret(0)
+        });
+        let obstacle = e.mem.alloc(0x30);
+        let data = e.mem.alloc(0x30);
+        for i in 0..0x30 / 4 {
+            e.mem.set_u32(obstacle + 4 * i, 0x6b6b_6b6b + i);
+            e.mem.set_u32(data + 4 * i, 0x5a5a_5a5a + i);
+        }
+        vec![w.mesh, obstacle, data]
+    })
+    .run()
+    .assert_same();
+}
+
+/// Stand-ins for the obstacle-footprint scan's callees outside the family: the cell-of-point
+/// (a counter gives the min cell then the max cell, the max from the case word), the 16-bit array
+/// find, the triangle-list element slot, the two float min/max, the box overlap and the
+/// center-inside (from the case word's bits), and the point-by-matrix transform (a copy).
+fn b25d_scan_stubs(e: &mut Engine) {
+    e.register(0x0069_12a0, |e, a| {
+        let n = e.mem.u32(B25D_COUNT);
+        e.mem.set_u32(B25D_COUNT, n + 1);
+        let w = e.mem.u32(B25D_CELL);
+        if n % 2 == 0 {
+            e.mem.set_u32(a[2], 0);
+            e.mem.set_u32(a[3], 0);
+        } else {
+            e.mem.set_u32(a[2], w & 1);
+            e.mem.set_u32(a[3], (w >> 1) & 1);
+        }
+        ret(0)
+    });
+    e.register(0x0069_b240, |e, a| {
+        let size = e.mem.u32(a[0] + 8);
+        let data = e.mem.u32(a[0] + 4);
+        let key = e.mem.u16(a[1]);
+        let mut i = a[2];
+        while i < size {
+            if e.mem.u16(data + 2 * i) == key {
+                return ret(i);
+            }
+            i += 1;
+        }
+        ret(u32::MAX)
+    });
+    e.register(0x005e_eda0, |e, a| ret(e.mem.u32(a[0] + 4) + 2 * a[1]));
+    e.register(0x0040_ebd0, |_, a| {
+        ret_f(f64::from(f32::from_bits(a[0]).min(f32::from_bits(a[1]))))
+    });
+    e.register(0x0040_4010, |_, a| {
+        ret_f(f64::from(f32::from_bits(a[0]).max(f32::from_bits(a[1]))))
+    });
+    e.register(0x006d_93d0, |e, a| {
+        log(e, 0x93d0, a[0]);
+        ret(u32::from(e.mem.u32(B25D_CELL) & 4 != 0))
+    });
+    e.register(0x006c_3570, |e, a| {
+        log(e, 0x3570, a[0]);
+        ret(u32::from(e.mem.u32(B25D_CELL) & 8 != 0))
+    });
+    e.register(0x004b_3ae0, |e, a| {
+        for i in 0..3u32 {
+            let v = e.mem.u32(a[2] + 4 * i);
+            e.mem.set_u32(a[1] + 4 * i, v);
+        }
+        ret(a[1])
+    });
+}
+
+#[test]
+fn obstacle_footprint_scan() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_87d0,
+            navmesh_util_edges::fn_006987d0(Ptr<_>, Ptr, Ptr, Ptr)
+        ))
+        // Only the leaves' family is named here; the pathing family's members the run reaches go
+        // by address (their own tests run them native). This function's translation calls
+        // `005582f0` by address itself, while `GetCenter`'s translation reaches `005582f0` and
+        // `005582d0` with plain Rust calls: with the pathing family named, the same address would
+        // have to be dropped from the typed side's calls at one depth and kept at another, which
+        // no listing does, so the family is left off and the addresses are listed here.
+        .family(&leaf::LEAVES)
+        .ignore_calls(&[0x00ec_6054])
+        .max_calls(MAX_CALLS)
+        .by(base)
+        .plain(0x0069_87d0)
+        .goes_by_address(&[
+            0x0043_9e90,
+            0x0043_9ef0,
+            0x0055_82d0,
+            0x0055_82f0,
+            0x0055_8220,
+            0x0068_f0a0,
+            0x0069_1140,
+            0x0069_1820,
+            0x0069_67c0,
+            0x0069_6540,
+            0x0069_7730,
+            0x0069_dec0,
+        ])
+        // The translation reaches `006967c0` (`navmesh::grid_cell`) with a plain Rust call;
+        // `00696540` it reaches by address (`e.call`), so its words compare too.
+        .translation_calls_plainly(&[0x0069_67c0])
+        // `GetCenter` (`0055_8220`)'s locals sit in other frames than its translation's.
+        .local_at(0x0063_c8a0, 0, 0xc)
+        .local_at(0x0043_9180, 0, 0xc)
+        .inputs(&inputs(&[&P3, &P3, &P3, &P3, &P3, &[Input::Word]]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            // The double the bound z is padded with (`0102e430`).
+            e.map(0x0102_e000, 0x1000);
+            e.mem.set_u64(0x0102_e430, 2.0f64.to_bits());
+            e.mem.set_u32(B25D_CELL, case.word(15));
+            e.mem.set_u32(B25D_COUNT, 0);
+            b25d_scan_stubs(e);
+            // The reference object (0x80 bytes): the probe point at +0x10, the rotation matrix at
+            // +0x1c, the footprint corners at +0x40/+0x4c, the height at +0x48, the two grid points
+            // at +0x58/+0x64, and the heights at +0x60/+0x6c.
+            let object = e.mem.alloc(0x80);
+            point_at(
+                e,
+                object + 0x10,
+                [bits(case, 0), bits(case, 1), bits(case, 2)],
+            );
+            for i in 0..3u32 {
+                e.mem.set_u32(object + 0x1c + 4 * i, ONE);
+            }
+            point_at(e, object + 0x40, [0, 0, 0]);
+            point_at(e, object + 0x4c, [bits(case, 3), bits(case, 4), 0]);
+            e.mem.set_u32(object + 0x48, bits(case, 5));
+            point_at(e, object + 0x58, [bits(case, 6), bits(case, 7), 0]);
+            e.mem.set_u32(object + 0x60, bits(case, 10));
+            point_at(e, object + 0x64, [bits(case, 8), bits(case, 9), 0]);
+            e.mem.set_u32(object + 0x6c, bits(case, 11));
+            let reference = e.mem.alloc(4);
+            e.mem.set_u32(reference, object);
+            let adjustment = case_point(e, case, 12);
+            // The output triangle array, already holding triangle 1.
+            let tdata = e.mem.alloc(0x20);
+            e.mem.set_u16(tdata, 1);
+            let triangles = array(e, tdata, 1, 8);
+            vec![w.mesh, reference, adjustment, triangles]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+// ---- batch 25, group e1: navmesh_util_doors (the obstacle/door records) ----
+//
+// Self-contained code to append verbatim to the END of crates/engine/tests/typed_pathing.rs (it
+// uses that file's helpers: stand_ins, world, mesh, point, point_at, array, vtable, bits,
+// case_point, P3, inputs, BY_THREAD, ret, log, HOLDER, Diff/Common). The coordinator must also
+// add `navmesh_util_doors` to that file's `use engine_typed::pathing::{...}` list and declare
+// `pub mod navmesh_util_doors;` in crates/engine-typed/src/pathing/mod.rs with its ten entries;
+// the tests below name the module through `pathing::navmesh_util_doors`.
+
+/// Stand-ins for the out-of-family callees of the door/obstacle record functions: the cutter
+/// object's lifecycle and operations, the vector constructor/destructor iterators, the word copy,
+/// the undo-array removal (`0069b120`, 4-byte elements), the closed-door record removal
+/// (`00983720`, 8-byte elements), the array clear, the map helpers, the topology repair, the heap
+/// free, the bounds reference, the spatial collector and the closed-door record append.
+fn doors_stand_ins(e: &mut Engine) {
+    // The cutter (undo/redo context) object's lifecycle and operations.
+    for callee in [
+        0x006b_bb80,
+        0x006b_c3e0,
+        0x006b_c8e0,
+        0x006b_bc50,
+        0x006b_bd30,
+    ] {
+        e.register(callee, |_, _| ret(0));
+    }
+    // The vector constructor/destructor iterators over the captured stack block.
+    e.register(0x00ec_782f, |_, _| ret(0));
+    e.register(0x00ec_5fce, |_, _| ret(0));
+    // A word copy.
+    e.register(0x006e_5cc0, |e, a| {
+        e.mem.set_u32(a[0], e.mem.u32(a[1]));
+        ret(a[0])
+    });
+    // The undo-array removal: shifts the 4-byte elements down and lowers the size.
+    e.register(0x0069_b120, |e, a| {
+        let (array, index, count) = (a[0], a[1], a[2]);
+        let size = e.mem.u32(array + 8);
+        if index < size && count != 0 {
+            let data = e.mem.u32(array + 4);
+            let n = (size - index).min(count);
+            for i in index..size - n {
+                let v = e.mem.u32(data + 4 * (i + n));
+                e.mem.set_u32(data + 4 * i, v);
+            }
+            e.mem.set_u32(array + 8, size - n);
+        }
+        ret(0)
+    });
+    // The closed-door record removal: the same for 8-byte elements.
+    e.register(0x0098_3720, |e, a| {
+        let (array, index, count) = (a[0], a[1], a[2]);
+        let size = e.mem.u32(array + 8);
+        if index < size && count != 0 {
+            let data = e.mem.u32(array + 4);
+            let n = (size - index).min(count);
+            for i in index..size - n {
+                for w in 0..2u32 {
+                    let v = e.mem.u32(data + 8 * (i + n) + 4 * w);
+                    e.mem.set_u32(data + 8 * i + 4 * w, v);
+                }
+            }
+            e.mem.set_u32(array + 8, size - n);
+        }
+        ret(0)
+    });
+    // The array clear (`008454f0`).
+    e.register(0x0084_54f0, |_, _| ret(0));
+    // The map helpers: at-end reads the map's first word, insert answers the key's parity, find
+    // answers no-match for an even key.
+    e.register(0x0069_b080, |e, a| ret(e.mem.u32(a[0]) & 1));
+    e.register(0x0069_b0a0, |_, a| ret(a[1] & 1));
+    e.register(0x0069_b240, |e, a| {
+        ret(if e.mem.u16(a[1]) & 1 == 0 {
+            u32::MAX
+        } else {
+            0
+        })
+    });
+    // The topology repair (`00699b60`), logged on the object it runs on.
+    e.register(0x0069_9b60, |e, a| {
+        log(e, 0x9b60, a[0]);
+        ret(0)
+    });
+    // The heap free.
+    e.register(0x0040_1030, |_, _| ret(0));
+    // The bounds reference holds the bounds pointer.
+    e.register(0x0063_3c90, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        ret(a[0])
+    });
+    // The reference's drop. The spatial collector (`006987d0`, native in `navmesh_util_edges`)
+    // and the closed-door record append (`0069b030`) are not stubbed: the real functions run on
+    // both sides (the former is a family member, the latter's translation), so the setups give
+    // them what they need.
+    e.register(0x0045_cec0, |_, _| ret(0));
+}
+
+#[test]
+fn remove_undo_record() {
+    Diff::new(entry!(
+        0x0069_9000,
+        pathing::navmesh_util_doors::remove_undo_record(Ptr<_>, u32, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x0069_9000)
+    // The translation reaches `00699690` by address (`e.call`), so its words compare.
+    .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
+    .setup(|e, case| {
+        let w = world(e);
+        doors_stand_ins(e);
+        // The undo record array at mesh+0xd0: four records, each with a one-element triangle
+        // index array at +0x20 and an empty saved-triangle array at +0x30.
+        let vt = vtable(e);
+        let data = e.mem.alloc(16);
+        for i in 0..4u32 {
+            let record = e.mem.alloc(0x40);
+            e.mem.set_u32(data + 4 * i, record);
+            e.mem.set_u32(record, 0xdead_0000 + i);
+            e.mem.set_u16(record + 4, i as u16);
+            e.mem.set_u32(record + 8, [1u32, 3, 2, 1][i as usize]);
+            let elems = e.mem.alloc(2);
+            e.mem.set_u16(elems, 0);
+            e.mem.set_u32(record + 0x20, vt);
+            e.mem.set_u32(record + 0x24, elems);
+            e.mem.set_u32(record + 0x28, 1);
+            e.mem.set_u32(record + 0x2c, 1);
+            e.mem.set_u32(record + 0x30, vt);
+            let record_data = e.mem.alloc(0xc);
+            e.mem.set_u32(record + 0x34, record_data);
+            e.mem.set_u32(record + 0x38, 0);
+            e.mem.set_u32(record + 0x3c, 1);
+        }
+        e.mem.set_u32(w.mesh + 0xd0, vt);
+        e.mem.set_u32(w.mesh + 0xd4, data);
+        e.mem.set_u32(w.mesh + 0xd8, 4);
+        e.mem.set_u32(w.mesh + 0xdc, 4);
+        // Triangle 0's type is non-zero when the case says so.
+        if case.word(1) != 0 {
+            let t = e.mem.u32(w.mesh + 0x3c);
+            e.mem.set_u32(t + 0xc, 0xe000);
+        }
+        vec![w.mesh, case.word(0), e.mem.alloc(0x20)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn obstacle_record_max_type() {
+    Diff::new(entry!(
+        0x0069_9690,
+        pathing::navmesh_util_doors::obstacle_record_max_type(Ptr<_>, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x0069_9690)
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0, 1]),
+        Input::Flag,
+    ])
+    .setup(|e, case| {
+        let w = world(e);
+        let vt = vtable(e);
+        let record = e.mem.alloc(0x40);
+        // +0x20: two 2-byte elements with the case's triangle indices.
+        let elems = e.mem.alloc(4);
+        e.mem.set_u16(elems, case.word(0) as u16);
+        e.mem.set_u16(elems + 2, case.word(1) as u16);
+        e.mem.set_u32(record + 0x20, vt);
+        e.mem.set_u32(record + 0x24, elems);
+        e.mem.set_u32(record + 0x28, 2);
+        e.mem.set_u32(record + 0x2c, 2);
+        // +0x30: one 12-byte element when the case says so; its first half-word is the index.
+        let saved = e.mem.alloc(0xc);
+        e.mem.set_u16(saved, case.word(1) as u16);
+        e.mem.set_u32(record + 0x30, vt);
+        e.mem.set_u32(record + 0x34, saved);
+        e.mem.set_u32(record + 0x38, case.word(2));
+        e.mem.set_u32(record + 0x3c, 1);
+        // A non-zero triangle type on every triangle when the flag says so.
+        if case.word(3) != 0 {
+            let tdata = e.mem.u32(w.mesh + 0x3c);
+            for i in 0..4u32 {
+                e.mem.set_u32(tdata + 0x10 * i + 0xc, 0xe000);
+            }
+        }
+        vec![w.mesh, record]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn collect_closed_door_triangles() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_97e0,
+            pathing::navmesh_util_doors::collect_closed_door_triangles(Ptr<_>, Ptr, Ptr) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_97e0)
+        // The translation reaches `0069b030` with a plain Rust call, and `006987d0`'s
+        // translation (which `006997e0` calls by address) reaches `006967c0` plainly;
+        // `00699af0` and `0069_6540` are reached by address, so their words compare.
+        .translation_calls_plainly(&[0x0069_b030, 0x0069_67c0])
+        .inputs(&inputs(&[
+            &P3,
+            &P3,
+            &P3,
+            &P3,
+            &P3,
+            &P3,
+            &P3,
+            &P3,
+            // The scan's cell/count word: only values whose box-overlap bit (4) is clear, so the
+            // scan never reaches `GetCenter` — its translation calls `005582f0`/`005582d0`
+            // plainly where `006987d0`'s translation calls them by address, which no Diff list
+            // can reconcile.
+            &[Input::Of(&[0, 1, 2, 3])],
+        ]))
+        // The real `006987d0` scan runs per case on all three branches, so each run is heavy;
+        // the float sweep's random-mantissa cases carry the float coverage.
+        .max_cases(32)
+        .float_sweep(FLOAT_SWEEP)
+        .setup(|e, case| {
+            let w = world(e);
+            doors_stand_ins(e);
+            // The real `006987d0` runs on both sides (native here): its out-of-family callees
+            // take the batch-25 scan stubs, the z-pad double and the cell/count words.
+            e.map(0x0102_e000, 0x1000);
+            e.mem.set_u64(0x0102_e430, 2.0f64.to_bits());
+            e.mem.set_u32(B25D_CELL, case.word(24));
+            e.mem.set_u32(B25D_COUNT, 0);
+            b25d_scan_stubs(e);
+            e.map(0x011f_4000, 0x1000);
+            // The three floats the adjustment starts from.
+            for i in 0..3u32 {
+                e.mem
+                    .set_u32(0x011f_426c + 4 * i, bits(case, 21 + i as usize));
+            }
+            // The scale double.
+            e.mem.set_u64(0x0106_b168, 2.0f64.to_bits());
+            // The bounds, as `006987d0` reads it through the reference: the footprint corners at
+            // +0x40/+0x4c and the height z at +0x48, plus the probe point at +0x10, the rotation
+            // matrix at +0x1c, the two grid points at +0x58/+0x64 and the heights at +0x60/+0x6c.
+            let bounds = e.mem.alloc(0x80);
+            point_at(
+                e,
+                bounds + 0x40,
+                [bits(case, 0), bits(case, 1), bits(case, 2)],
+            );
+            point_at(
+                e,
+                bounds + 0x4c,
+                [bits(case, 3), bits(case, 4), bits(case, 5)],
+            );
+            point_at(
+                e,
+                bounds + 0x10,
+                [bits(case, 6), bits(case, 7), bits(case, 8)],
+            );
+            point_at(
+                e,
+                bounds + 0x1c,
+                [bits(case, 9), bits(case, 10), bits(case, 11)],
+            );
+            point_at(
+                e,
+                bounds + 0x58,
+                [bits(case, 12), bits(case, 13), bits(case, 14)],
+            );
+            e.mem.set_u32(bounds + 0x60, bits(case, 15));
+            point_at(
+                e,
+                bounds + 0x64,
+                [bits(case, 16), bits(case, 17), bits(case, 18)],
+            );
+            e.mem.set_u32(bounds + 0x6c, bits(case, 19));
+            e.mem.set_u32(bounds + 0x20, bits(case, 20));
+            // The door, and one existing closed-door record for triangle 1 of this door. The
+            // real `0069b030` appends through `00845460`/`006927d0`, so the array has room.
+            let door = e.mem.alloc(0x10);
+            let vt = vtable(e);
+            let records_data = e.mem.alloc(8 * 16);
+            let record = e.mem.alloc(8);
+            e.mem.set_u32(records_data, record);
+            e.mem.set_u32(record, door);
+            e.mem.set_u16(record + 4, 1);
+            e.mem.set_u32(w.mesh + 0x68, vt);
+            e.mem.set_u32(w.mesh + 0x6c, records_data);
+            e.mem.set_u32(w.mesh + 0x70, 1);
+            e.mem.set_u32(w.mesh + 0x74, 16);
+            vec![w.mesh, door, bounds]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+#[test]
+fn closed_door_info_for_triangle() {
+    Diff::new(entry!(
+        0x0069_9af0,
+        pathing::navmesh_util_doors::nav_mesh_get_closed_door_info_for_triangle(Ptr<_>, u16) -> Ptr
+    ))
+    .common()
+    .plain(0x0069_9af0)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff])])
+    .setup(|e, case| {
+        let w = world(e);
+        let vt = vtable(e);
+        let data = e.mem.alloc(8 * 3);
+        for i in 0..3u32 {
+            let record = e.mem.alloc(8);
+            e.mem.set_u32(data + 8 * i, record);
+            e.mem.set_u32(record, 0x1000 + i);
+            e.mem.set_u16(record + 4, [1u16, 0, 3][i as usize]);
+        }
+        e.mem.set_u32(w.mesh + 0x68, vt);
+        e.mem.set_u32(w.mesh + 0x6c, data);
+        e.mem.set_u32(w.mesh + 0x70, 3);
+        e.mem.set_u32(w.mesh + 0x74, 3);
+        vec![w.mesh, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn remove_closed_door_records() {
+    Diff::new(entry!(
+        0x0069_9a30,
+        pathing::navmesh_util_doors::remove_closed_door_records(Ptr<_>, u32) -> bool
+    ))
+    .common()
+    .plain(0x0069_9a30)
+    .inputs(&[Input::Of(&[0x111, 0x222, 0x333, 0x444])])
+    .setup(|e, case| {
+        let w = world(e);
+        doors_stand_ins(e);
+        // Three records: two of form 0x111 (triangle 0 in range, triangle 5 out of range) and one
+        // of form 0x222.
+        let vt = vtable(e);
+        let data = e.mem.alloc(8 * 4);
+        let forms = [0x111u32, 0x222, 0x111];
+        let tris = [0u16, 2, 5];
+        for i in 0..3u32 {
+            let record = e.mem.alloc(8);
+            e.mem.set_u32(data + 8 * i, record);
+            e.mem.set_u32(record, forms[i as usize]);
+            e.mem.set_u16(record + 4, tris[i as usize]);
+        }
+        e.mem.set_u32(w.mesh + 0x68, vt);
+        e.mem.set_u32(w.mesh + 0x6c, data);
+        e.mem.set_u32(w.mesh + 0x70, 3);
+        e.mem.set_u32(w.mesh + 0x74, 4);
+        vec![w.mesh, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn add_triangle_unique_edges() {
+    Diff::new(entry!(
+        0x0069_a830,
+        pathing::navmesh_util_doors::add_triangle_unique_edges(Ptr<_>, u16, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x0069_a830)
+    .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag, Input::Flag])
+    .setup(|e, case| {
+        let w = world(e);
+        doors_stand_ins(e);
+        // The edge map's at-end flag at mesh+0x88.
+        e.mem.set_u32(w.mesh + 0x88, case.word(1));
+        // The preferred-vertex array at mesh+0x98.
+        let vt = vtable(e);
+        let extras_data = e.mem.alloc(8);
+        e.mem.set_u16(extras_data, 0xffff);
+        e.mem.set_u16(extras_data + 2, 3);
+        e.mem.set_u16(extras_data + 4, 0xffff);
+        e.mem.set_u16(extras_data + 6, 7);
+        e.mem.set_u32(w.mesh + 0x98, vt);
+        e.mem.set_u32(w.mesh + 0x9c, extras_data);
+        e.mem
+            .set_u32(w.mesh + 0xa0, if case.word(2) == 0 { 0 } else { 4 });
+        e.mem.set_u32(w.mesh + 0xa4, 4);
+        let edge_data = e.mem.alloc(16);
+        let edge_list = array(e, edge_data, 0, 8);
+        vec![w.mesh, case.word(0), edge_list]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn add_triangle_map_edges() {
+    Diff::new(entry!(
+        0x0069_a940,
+        pathing::navmesh_util_doors::add_triangle_map_edges(Ptr<_>, u16, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x0069_a940)
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        let w = world(e);
+        doors_stand_ins(e);
+        let edge_data = e.mem.alloc(16);
+        let edge_list = array(e, edge_data, 0, 8);
+        vec![w.mesh, case.word(0), edge_list]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn obstacle_map_insert() {
+    Diff::new(entry!(
+        0x0069_a9d0,
+        pathing::navmesh_util_doors::obstacle_map_insert(Ptr, u16, Ptr) -> bool
+    ))
+    .common()
+    .plain(0x0069_a9d0)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 0xffff]), Input::Flag])
+    .setup(|e, case| {
+        // `stand_ins` maps the log page the topology-repair stand-in writes to.
+        stand_ins(e);
+        doors_stand_ins(e);
+        let this = e.mem.alloc(0x100);
+        e.mem.set_u32(this + 0x88, case.word(1));
+        vec![this, case.word(0), e.mem.alloc(8)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn destruct_and_delete() {
+    Diff::new(entry!(
+        0x0069_a7a0,
+        pathing::navmesh_util_doors::destruct_and_delete(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x0069_a7a0)
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 0x8000_0001])])
+    .setup(|e, case| {
+        doors_stand_ins(e);
+        let this = e.mem.alloc(0x20);
+        let vt = vtable(e);
+        e.mem.set_u32(this + 8, vt);
+        e.mem.set_u32(this + 0x18, vt);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn repair_neighbour_portal_record() {
+    for base in BY_THREAD {
+        Diff::new(entry!(
+            0x0069_aa20,
+            pathing::navmesh_util_doors::repair_neighbour_portal_record(Ptr<_>) -> bool
+        ))
+        .common()
+        .by(base)
+        .plain(0x0069_aa20)
+        // The translation reaches `0069ad00` with a plain Rust call, and `0068f0c0`'s
+        // translation (reached by address) calls `0068f0a0` plainly; `006976a0` is called by
+        // address, so its words compare.
+        .translation_calls_plainly(&[0x0069_ad00, 0x0068_f0a0])
+        .inputs(&inputs(&[
+            &P3,
+            &P3,
+            &P3,
+            &P3,
+            &P3,
+            // The distance limit is always 0.0, so the reversed-endpoint scan never makes
+            // exactly one candidate: `006976a0` (whose translation reaches `0068f230`, which
+            // calls `0068f1d0`/`0068f2c0` plainly where this function's translation calls them
+            // by address) then never runs.
+            &[Input::Of(&[0])],
+            // Mesh B's triangle flags: never exactly one edge flag, for the same reason.
+            &[Input::Of(&[0, 3, 5, 6, 7])],
+            &[Input::Flag],
+            &[Input::Flag],
+        ]))
+        .max_cases(256)
+        .float_sweep(FLOAT_SWEEP)
+        // The holder locals of the resolve inside land in other frames than the translation's.
+        .local_at(0x0042_fdc0, 1, 4)
+        .local_at(0x0042_fd70, 0, 4)
+        .local_at(0x0046_4ff0, 0, 4)
+        .local_at(0x0042_f4c0, 1, 4)
+        .local_at(0x0042_fa40, 0, 4)
+        .local_at(0x0042_fda0, 0, 4)
+        .setup(|e, case| {
+            let w = world(e);
+            doors_stand_ins(e);
+            // The vertices the edge points are read from: A's 4 and 5 (triangle 3's edge 0), B's
+            // 0 to 2 (triangle 0's edges).
+            vertex_from(e, w.mesh, 4, case, 0);
+            vertex_from(e, w.mesh, 5, case, 3);
+            vertex_from(e, w.other, 0, case, 6);
+            vertex_from(e, w.other, 1, case, 9);
+            vertex_from(e, w.other, 2, case, 12);
+            // The distance limit double.
+            let limit = [0.0f64, 25.0, 1e30][case.word(15) as usize];
+            e.mem.set_u64(0x0106_b178, limit.to_bits());
+            // Mesh B's reference count: the smart pointer `resolve` takes on it through the
+            // holder must not drop it to zero (that would vcall the destructor on a null
+            // vtable at +0x1c).
+            e.mem.set_u32(w.other + 0x20, 0x100);
+            // Mesh B's triangle 0: one or three candidate edges; links 0 on edges 0 and 2.
+            let tb = e.mem.u32(w.other + 0x3c);
+            e.mem.set_u32(tb + 0xc, case.word(16));
+            e.mem.set_u16(tb + 6, 0);
+            e.mem.set_u16(tb + 8, 0xffff);
+            e.mem.set_u16(tb + 10, 0);
+            // The other info is formless (the resolve fails) when the flag says so.
+            if case.word(17) != 0 {
+                e.mem.set_u32(w.other_info + 8, 0x10);
+            }
+            // Mesh B with no triangles: the other side's triangle lookup returns null.
+            if case.word(18) != 0 {
+                e.mem.set_u32(w.other + 0x3c, 0);
+            }
+            // Room in mesh B's edge-info array for the create path of `006976a0`.
+            let idata = e.mem.u32(w.other + 0x4c);
+            let bigger = e.mem.alloc(0x30);
+            for i in 0..0xcu32 {
+                e.mem.set_u8(bigger + i, e.mem.u8(idata + i));
+            }
+            e.mem.set_u32(w.other + 0x4c, bigger);
+            e.mem.set_u32(w.other + 0x54, 4);
+            vec![w.mesh]
+        })
+        .run()
+        .assert_same();
+    }
+}
+
+// ---- batch25e2: navmesh_util_maps (the small map/array helpers at the end of navmesh_util) ----
+// Appended to typed_pathing.rs by the coordinator, which also adds `navmesh_util_maps` to the
+// `use engine_typed::pathing::{...}` list. Word-only functions, so each test runs once.
+
+/// The obstacle undo array at `mesh + 0xd0`: `size` records, each with the kind word `kind` at
+/// +8, the form words `form_id + i` at +0xc, and empty +0x20/+0x30 arrays (so the undo apply's
+/// `00699690` scan returns 0 for a non-last index).
+fn undo_array(e: &mut Engine, mesh: u32, size: u32, kind: u32, form_id: u32) {
+    let data = e.mem.alloc(4 * size.max(1));
+    for i in 0..size {
+        let record = e.mem.alloc(0x40);
+        e.mem.set_u32(record + 8, kind);
+        e.mem.set_u32(record + 0xc, form_id + i);
+        let empty = array(e, 0, 0, 0);
+        e.mem.set_u32(record + 0x20, empty);
+        e.mem.set_u32(record + 0x30, empty);
+        e.mem.set_u32(data + 4 * i, record);
+    }
+    let undo = mesh + 0xd0;
+    let vt = vtable(e);
+    e.mem.set_u32(undo, vt);
+    e.mem.set_u32(undo + 4, data);
+    e.mem.set_u32(undo + 8, size);
+    e.mem.set_u32(undo + 0xc, size.max(1));
+}
+
+/// Stand-ins for the callees the undo apply's translation (`00699000`, reached by address) calls
+/// outside the family, so its tree stays shallow on both sides.
+fn undo_tree_stubs(e: &mut Engine) {
+    e.register(0x0069_af30, |e, a| {
+        log(e, 0xaf30, a[0]);
+        e.mem.set_u32(a[0] + 4, 0x99);
+        ret(a[0])
+    });
+    e.register(0x0069_af60, |e, a| {
+        log(e, 0xaf60, a[0]);
+        ret(0)
+    });
+    e.register(0x006b_bb80, |e, a| {
+        log(e, 0xbb80, a[0]);
+        ret(a[0])
+    });
+    e.register(0x006b_c3e0, |e, a| {
+        log(e, 0xc3e0, a[2]);
+        ret(0)
+    });
+    e.register(0x006b_c8e0, |e, a| {
+        log(e, 0xc8e0, a[2]);
+        ret(1)
+    });
+    e.register(0x006b_bc50, |e, a| {
+        log(e, 0xbc50, a[0]);
+        ret(0)
+    });
+    // `00699590` (`mesh_util::undo_remove`) is a family member and runs for real; its callee stands in.
+    e.register(0x0069_b120, |e, a| {
+        log(e, 0xb120, a[1]);
+        log(e, 0xb121, a[2]);
+        ret(0)
+    });
+    e.register(0x00ec_782f, |_, _| ret(0));
+    e.register(0x005e_eda0, |_, a| ret(a[0] + 4 * a[1]));
+}
+
+/// The form compare `004b0460`: the word at `pointer + 0xc` against the form argument.
+fn form_match_stub(e: &mut Engine) {
+    e.register(0x004b_0460, |e, a| {
+        log(e, 0x0460, a[0]);
+        ret(u32::from(e.mem.u32(a[0]) == a[1]))
+    });
+}
+
+#[test]
+fn vertex_map_new() {
+    Diff::new(entry!(
+        0x0069_ad40,
+        navmesh_util_maps::vertex_map_new(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x0069_ad40)
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0069_b360, |e, a| {
+            log(e, 0xb360, a[1]);
+            e.mem.set_u32(a[0] + 4, a[1]);
+            ret(a[0])
+        });
+        let this = e.mem.alloc(0x20);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn obstacle_map_clear() {
+    Diff::new(entry!(
+        0x0069_93c0,
+        navmesh_util_maps::obstacle_map_clear(Ptr<_>)
+    ))
+    .common()
+    .plain(0x0069_93c0)
+    // The translation reaches `00699450`, `006994b0`, `00699000` and `00699690` with `e.call`, so
+    // their words compare against the typed side's `typed_call!`s.
+    .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        stand_ins(e);
+        undo_tree_stubs(e);
+        let mesh = e.mem.alloc(0x108);
+        undo_array(e, mesh, case.word(0), case.word(1), 0x111);
+        vec![mesh]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn map_pair_new() {
+    Diff::new(entry!(0x0069_9450, navmesh_util_maps::map_pair_new(Ptr) -> Ptr))
+        .common()
+        .plain(0x0069_9450)
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0069_af30, |e, a| {
+                log(e, 0xaf30, a[0]);
+                e.mem.set_u32(a[0] + 4, 0x99);
+                ret(a[0])
+            });
+            let this = e.mem.alloc(0x20);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn map_pair_drop() {
+    Diff::new(entry!(0x0069_94b0, navmesh_util_maps::map_pair_drop(Ptr)))
+        .common()
+        .plain(0x0069_94b0)
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            stand_ins(e);
+            e.register(0x0069_af60, |e, a| {
+                log(e, 0xaf60, a[0]);
+                ret(0)
+            });
+            let this = e.mem.alloc(0x20);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn obstacle_map_copy() {
+    Diff::new(entry!(
+        0x0069_9510,
+        navmesh_util_maps::obstacle_map_copy(Ptr, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x0069_9510)
+    .inputs(&[Input::Of(&[0, 1, 2, 5]), Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0063_3c90, |e, a| {
+            log(e, 0x3c90, a[0]);
+            log(e, 0x3c91, a[1]);
+            e.mem.set_u32(a[0], 0x77);
+            ret(a[0])
+        });
+        // The operation's result: the undo array's size.
+        e.register(0x006c_61b0, |e, a| {
+            log(e, 0x61b0, a[0]);
+            ret(e.mem.u32(a[0] + 8))
+        });
+        e.register(0x0045_cec0, |e, a| {
+            log(e, 0xcec0, a[0]);
+            ret(0)
+        });
+        let this = e.mem.alloc(0xe0);
+        undo_array(e, this, case.word(0), 0, 0);
+        vec![this, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn undo_apply_for_key() {
+    Diff::new(entry!(
+        0x0069_8fc0,
+        navmesh_util_maps::undo_apply_for_key(Ptr<_>, Ptr, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x0069_8fc0)
+    // The translation reaches `00699630` and `00699000` with `e.call`, so their words compare.
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0x111, 0x222, 0x333, 0x999]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        undo_tree_stubs(e);
+        form_match_stub(e);
+        let mesh = e.mem.alloc(0x108);
+        undo_array(e, mesh, case.word(0), 0, 0x111);
+        let context = e.mem.alloc(0x20);
+        vec![mesh, case.word(1), context]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn undo_index_of_form() {
+    Diff::new(entry!(
+        0x0069_95c0,
+        navmesh_util_maps::undo_index_of_form(Ptr<_>, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x0069_95c0)
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0x111, 0x222, 0x333, 0x999]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        form_match_stub(e);
+        let mesh = e.mem.alloc(0x108);
+        undo_array(e, mesh, case.word(0), 0, 0x111);
+        vec![mesh, case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn undo_record_for_key() {
+    Diff::new(entry!(
+        0x0069_9630,
+        navmesh_util_maps::undo_record_for_key(Ptr<_>, Ptr, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x0069_9630)
+    // The translation reaches `006995c0` with `e.call`, so its words compare.
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3]),
+        Input::Of(&[0x111, 0x222, 0x333, 0x999]),
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        form_match_stub(e);
+        let mesh = e.mem.alloc(0x108);
+        undo_array(e, mesh, case.word(0), 0, 0x111);
+        let out = e.mem.alloc(4);
+        vec![mesh, case.word(1), out]
+    })
+    .run()
+    .assert_same();
 }

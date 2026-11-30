@@ -9,7 +9,7 @@
 //! answered the same way, and the tests run under both.
 
 use super::layout::{NavMesh, NavMeshInfo, NavMeshTriangle, PathingLocation, SearchLocation};
-use super::{location, navmesh, navsearch, point, search, FAMILY};
+use super::{location, navmesh, navmesh_util_query, navsearch, point, search, FAMILY};
 use crate::crt;
 use crate::culling::layout::NiPoint3;
 use crate::dispatch;
@@ -51,8 +51,6 @@ const LOCATION_FROM: u32 = 0x006d_d0d0;
 const STRAIGHT_LINE: u32 = 0x006d_7350;
 /// `005c3420` (`RET 4`: out): a location's position into `out`; returns `out`.
 const LOCATION_POSITION: u32 = 0x005c_3420;
-/// `00697440` (`RET 8`: triangle, out): a point of a triangle for the search into `out`.
-const TRIANGLE_POINT: u32 = 0x0069_7440;
 /// `0068f160` (`RET 0x10`: triangle, three outs): the addresses of a triangle's three vertex
 /// positions.
 const TRIANGLE_VERTICES: u32 = 0x0068_f160;
@@ -60,9 +58,6 @@ const TRIANGLE_VERTICES: u32 = 0x0068_f160;
 const UNITIZE_GET_LENGTH: u32 = 0x0045_7910;
 /// `004e4450` (cdecl, a float; ST0): rounds up.
 const ROUND_UP: u32 = 0x004e_4450;
-/// `00697730` (`RET 0x14`: triangle, point, height out, two floats): the height of a point over
-/// a triangle (AL).
-const TRIANGLE_HEIGHT: u32 = 0x0069_7730;
 /// `004e7560`: a 2D vector's length (ST0).
 const POINT2_LENGTH: u32 = 0x004e_7560;
 /// The `double` under which the segment counts as too short (`01032980`) and the `double` then
@@ -486,22 +481,26 @@ pub fn sl_point_test(
         }
         let tolerance = x87_quiet_bits(e.global::<u32>(HEIGHT_TOLERANCE));
         let tolerance_again = x87_quiet_bits(e.global::<u32>(HEIGHT_TOLERANCE));
-        let triangle_navmesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, holder));
+        let triangle_navmesh = Ptr::<NavMesh>::new(typed_call!(
+            leaf::FAMILY,
+            0x0055_9450,
+            leaf::word_at_0(e, holder)
+        ));
         let height = ebp - 0x164;
-        let over = e
-            .call(
-                TRIANGLE_HEIGHT,
-                &args![
-                    triangle_navmesh,
-                    u32::from(e.mem.u16(ebp - 0x170)),
-                    point,
-                    height,
-                    tolerance,
-                    tolerance_again
-                ],
+        let over = typed_call!(
+            FAMILY,
+            0x0069_7730,
+            navmesh_util_query::fn_00697730(
+                e,
+                triangle_navmesh,
+                e.mem.u16(ebp - 0x170),
+                Ptr::new(point),
+                Ptr::new(height),
+                f32::from_bits(tolerance),
+                f32::from_bits(tolerance_again)
             )
-            .u8();
-        e.mem.set_u8(ebp - 0x171, over);
+        );
+        e.mem.set_u8(ebp - 0x171, u8::from(over));
         let zero: f64 = e.global(ZERO);
         if x87_load32(e.mem.u32(height)) < zero {
             let above = x87_sub(
@@ -650,9 +649,15 @@ pub fn sl_point_is_goal(e: &mut Engine, this: Ptr, node: Ptr) -> bool {
         copy_words(e, offset, target);
         let near = ebp - 0x3c;
         typed_call!(leaf::FAMILY, 0x0068_15c0, leaf::same_word(e, near));
-        e.call(
-            TRIANGLE_POINT,
-            &args![e.mem.u32(ebp - 8), u32::from(e.mem.u16(ebp - 4)), near],
+        typed_call!(
+            FAMILY,
+            0x0069_7440,
+            navmesh_util_query::fn_00697440(
+                e,
+                Ptr::<NavMesh>::new(e.mem.u32(ebp - 8)),
+                e.mem.u16(ebp - 4),
+                Ptr::new(near)
+            )
         );
         e.call(POINT3_SUBTRACT, &args![offset, near]);
         let horizontal = f64::from(typed_call!(

@@ -3,13 +3,12 @@
 //! constructor, and the small edge-record pack and key compare.
 
 use super::layout::{NavMesh, NavMeshGrid};
-use super::{search, FAMILY};
+use super::{navmesh_util_grid, search, FAMILY};
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
 /// Callees.
 const GRID_FORWARDED: u32 = 0x0069_d4b0;
-const COPY_20: u32 = 0x0069_6ca0;
 const MAP_LOOKUP: u32 = 0x0069_afb0;
 
 // Typed from 00696a10
@@ -49,7 +48,11 @@ pub fn copy_assign_54(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
 /// Copy assignment of the 0x44-byte structure (`thiscall(this, other)`): `00696ca0` (the first
 /// 0x20 bytes), then the eight words at +0x20 and the word at +0x40. Returns `this`.
 pub fn copy_44(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
-    e.call(COPY_20, &args![this, other]);
+    typed_call!(
+        FAMILY,
+        0x0069_6ca0,
+        navmesh_util_grid::copy_20(e, this, other)
+    );
     for word in 0..8 {
         let value = e.mem.u32(other.addr() + 0x20 + 4 * word);
         e.mem.set_u32(this.addr() + 0x20 + 4 * word, value);
