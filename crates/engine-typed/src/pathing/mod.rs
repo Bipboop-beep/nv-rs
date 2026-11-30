@@ -72,6 +72,7 @@ pub mod navmesh_records;
 pub mod navmeshmath;
 pub mod navsearch;
 pub mod obstacle;
+pub mod obstacle_cutter;
 pub mod obstacle_data;
 pub mod obstacle_listener_ctors;
 pub mod obstacle_listeners;
@@ -98,6 +99,7 @@ pub mod requests;
 pub mod routing;
 pub mod search;
 pub mod search_variants;
+pub mod simple_arrays;
 pub mod slpoint;
 pub mod smoother;
 pub mod smoother_arrays;
@@ -109,6 +111,7 @@ pub mod task_group;
 pub mod task_messages;
 pub mod teleport;
 pub mod triangle;
+pub mod vertex_map;
 
 /// This family's bit: what each `typed_call!` of it names.
 pub const FAMILY: FamilyId = FamilyId::new(7);
@@ -946,6 +949,47 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0069_1000, navmesh_records::append_triangle(Ptr<NavMesh>, Ptr) -> u32),
         entry!(0x0069_1020, navmesh_records::append_edge_info(Ptr<NavMesh>, Ptr) -> u32),
         entry!(0x0069_0e90, navmesh_records::delete_extra_edge_info(Ptr<NavMesh>, u16)),
+        // The navmesh_util containers: the BSSimpleArray wrappers' operations and destructors.
+        entry!(0x0069_ada0, simple_arrays::vector_delete(Ptr, Ptr, u32) -> Ptr),
+        entry!(0x0069_add0, simple_arrays::remove_words(Ptr, u32, u32)),
+        entry!(0x0069_aeb0, simple_arrays::sort_words(Ptr, Ptr)),
+        entry!(0x0069_af30, simple_arrays::edge_handle_array_new(Ptr) -> Ptr),
+        entry!(0x0069_af60, simple_arrays::edge_handle_array_drop(Ptr)),
+        entry!(0x0069_b030, simple_arrays::append_edge_handle(Ptr, Ptr) -> u32),
+        entry!(0x0069_b120, simple_arrays::remove_dwords(Ptr, u32, u32)),
+        entry!(0x0069_b1b0, simple_arrays::words_equal(Ptr, Ptr) -> bool),
+        entry!(0x0069_b1d0, simple_arrays::boolean_array_drop(Ptr)),
+        entry!(0x0069_b1f0, simple_arrays::allocate_bools(Ptr, u32) -> Ptr),
+        entry!(0x0069_b220, simple_arrays::reallocate_buffer(Ptr, Ptr, Ptr) -> Ptr),
+        entry!(0x0069_b240, simple_arrays::find_word(Ptr, Ptr, u32, u32) -> i32),
+        entry!(0x0069_b2a0, simple_arrays::word_equals_dword(Ptr, Ptr) -> bool),
+        entry!(0x0069_b310, simple_arrays::append_fast_edge(Ptr, Ptr) -> u32),
+        entry!(0x0069_b7b0, simple_arrays::info_array_delete(Ptr, u32) -> Ptr),
+        entry!(0x0069_b7e0, simple_arrays::edge_handle_array_delete(Ptr, u32) -> Ptr),
+        entry!(0x0069_b810, simple_arrays::boolean_array_delete(Ptr, u32) -> Ptr),
+        entry!(0x0069_b840, simple_arrays::fast_edge_array_delete(Ptr, u32) -> Ptr),
+        // The navmesh_util maps: the obstacle map's lookup and the fast-vertex map.
+        entry!(0x0069_ad70, vertex_map::map_delete(Ptr, u32) -> Ptr),
+        entry!(0x0069_afb0, vertex_map::obstacle_map_get_at(Ptr, u16, Ptr) -> bool),
+        entry!(0x0069_b080, vertex_map::map_is_empty(Ptr) -> bool),
+        entry!(0x0069_b0a0, vertex_map::map_get_at(Ptr, u16, Ptr) -> bool),
+        entry!(0x0069_b360, vertex_map::vertex_map_base_new(Ptr, u32) -> Ptr),
+        entry!(0x0069_b3d0, vertex_map::vertex_map_set_at(Ptr, u32, u32, u32)),
+        entry!(0x0069_b4d0, vertex_map::vertex_map_get_at(Ptr, u32, u32, Ptr) -> bool),
+        entry!(0x0069_b560, vertex_map::vertex_map_next(Ptr, Ptr, Ptr, Ptr)),
+        entry!(0x0069_b620, vertex_map::vertex_key_hash_index(Ptr, u32, u32) -> u32),
+        entry!(0x0069_b640, vertex_map::vertex_key_hash(Ptr) -> u64),
+        entry!(0x0069_b680, vertex_map::vertex_keys_equal(Ptr, u32, u32, u32, u32) -> bool),
+        entry!(0x0069_b6a0, vertex_map::vertex_map_set_value(Ptr, Ptr, u32, u32, u32)),
+        entry!(0x0069_b6d0, vertex_map::map_destroy(Ptr)),
+        entry!(0x0069_b730, vertex_map::map_base_destroy(Ptr)),
+        entry!(0x0069_b760, vertex_map::map_item_alloc(Ptr) -> Ptr),
+        entry!(0x0069_b780, vertex_map::map_item_release(Ptr, Ptr)),
+        entry!(0x0069_b870, vertex_map::vertex_map_base_delete(Ptr, u32) -> Ptr),
+        entry!(0x0069_b8a0, vertex_map::map_item_new(Ptr) -> Ptr),
+        // The obstacle cutter of run_006bc8e0.
+        entry!(0x006b_c8e0, obstacle_cutter::cutter_prepare(Ptr, Ptr, Ptr) -> bool),
+        entry!(0x006b_d040, obstacle_cutter::cutter_add_obstacle(Ptr)),
         // The small accessors of pathfind.
         entry!(0x006d_1bc0, pathfind_accessors::set_embedded_location(Ptr, Ptr)),
         entry!(0x006d_1be0, pathfind_accessors::first_ignored_goal(Ptr) -> u32),

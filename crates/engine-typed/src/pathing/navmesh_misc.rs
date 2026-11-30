@@ -3,14 +3,13 @@
 //! constructor, and the small edge-record pack and key compare.
 
 use super::layout::{NavMesh, NavMeshGrid};
-use super::{search, FAMILY};
+use super::{search, vertex_map, FAMILY};
 use engine_core::ptr::Ptr;
 use engine_core::{args, typed_call, Engine};
 
 /// Callees.
 const GRID_FORWARDED: u32 = 0x0069_d4b0;
 const COPY_20: u32 = 0x0069_6ca0;
-const MAP_LOOKUP: u32 = 0x0069_afb0;
 
 // Typed from 00696a10
 /// `NavMeshGrid` method (`thiscall(grid, min, max)`): copies the bounds minimum to the three
@@ -65,7 +64,11 @@ pub fn copy_44(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
 /// was found.
 pub fn obstacle_map_lookup(e: &mut Engine, this: Ptr, key: u16, out: Ptr) -> bool {
     let map = e.mem.u32(this.addr() + 0xe0);
-    e.call(MAP_LOOKUP, &args![map, key, out]).bool()
+    typed_call!(
+        FAMILY,
+        0x0069_afb0,
+        vertex_map::obstacle_map_get_at(e, Ptr::new(map), key, out)
+    )
 }
 
 // Typed from 0069a730
