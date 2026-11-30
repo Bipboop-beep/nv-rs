@@ -3455,7 +3455,7 @@ pub fn fn_006b30e0(e: &mut Engine, this: Ptr, index: u32) -> Ptr {
 /// (`006b30e0(size - 1)`).
 pub fn fn_006b3100(e: &mut Engine, this: Ptr) -> Ptr {
     let last = e.mem.u32(this.addr() + 8).wrapping_sub(1);
-    fn_006b30e0(e, this, last)
+    e.call(0x006b_30e0, &args![this, last]).ptr()
 }
 
 // Translated from 006b3120 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3470,7 +3470,7 @@ pub fn fn_006b3120(e: &mut Engine, this: Ptr, index: u32) -> Ptr {
 /// Unnamed in the engine map: the last element of that array.
 pub fn fn_006b3140(e: &mut Engine, this: Ptr) -> Ptr {
     let last = e.mem.u32(this.addr() + 8).wrapping_sub(1);
-    fn_006b3120(e, this, last)
+    e.call(0x006b_3120, &args![this, last]).ptr()
 }
 
 // Translated from 006b3160 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3484,14 +3484,14 @@ pub fn fn_006b3160(e: &mut Engine, this: Ptr, index: u32) -> Ptr {
 // Translated from 006b3180 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: element 0 of that array.
 pub fn fn_006b3180(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_006b3160(e, this, 0)
+    e.call(0x006b_3160, &args![this, 0u32]).ptr()
 }
 
 // Translated from 006b31a0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: the last element of that array.
 pub fn fn_006b31a0(e: &mut Engine, this: Ptr) -> Ptr {
     let last = e.mem.u32(this.addr() + 8).wrapping_sub(1);
-    fn_006b3160(e, this, last)
+    e.call(0x006b_3160, &args![this, last]).ptr()
 }
 
 // Translated from 006b31c0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -3542,7 +3542,10 @@ pub fn fn_006b32f0(
 ) -> u32 {
     let p = this.addr();
     with_frame(e, 0xc, |e, l| {
-        match fn_006b3420(e, this, key, 0.0, Ptr::new(l.at(0x4))) {
+        match e
+            .call(0x006b_3420, &args![this, key, 0.0f32, l.at(0x4)])
+            .u32()
+        {
             0 => {
                 let node = e.mem.u32(l.at(0x4));
                 e.mem.set_f32(node + 4, x87_quiet(estimate));
@@ -3814,7 +3817,7 @@ pub fn astar_search_scalar_deleting_destructor(
     this: Ptr<AStarSearch>,
     flags: u32,
 ) -> Ptr<AStarSearch> {
-    fn_006b3270(e, this);
+    e.call(0x006b_3270, &args![this]);
     free_if_flagged(e, this.cast(), flags).cast()
 }
 
@@ -3910,9 +3913,9 @@ pub fn navmesh_array_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags
 pub fn fn_006b3a30(e: &mut Engine, this: Ptr<AStarSearch>) -> u32 {
     let queue = Ptr::new(this.addr() + SEARCH_QUEUE);
     e.with_stack(0x14, |e, scrap| {
-        fn_006b4220(e, scrap);
+        e.call(0x006b_4220, &args![scrap]);
         let result = search_loop(e, this, queue, scrap);
-        fn_006b42f0(e, scrap);
+        e.call(0x006b_42f0, &args![scrap]);
         result
     })
 }
@@ -3922,7 +3925,7 @@ pub fn fn_006b3a30(e: &mut Engine, this: Ptr<AStarSearch>) -> u32 {
 fn search_loop(e: &mut Engine, this: Ptr<AStarSearch>, queue: Ptr, scrap: Ptr) -> u32 {
     let p = this.addr();
     let mut last = e.get(this, AStarSearch::pLastSearchedNode);
-    let first = fn_006b4350(e, queue);
+    let first = e.call(0x006b_4350, &args![queue]).u32();
     e.set(this, AStarSearch::pLastSearchedNode, first);
     if first == 0 {
         return 0;
@@ -3959,7 +3962,7 @@ fn search_loop(e: &mut Engine, this: Ptr<AStarSearch>, queue: Ptr, scrap: Ptr) -
             }
             let child_node = Ptr::<PovAStarNode>::new(child);
             e.set(child_node, PovAStarNode::pParentAStarNode, node);
-            fn_006b3e10(e, queue, Ptr::new(child));
+            e.call(0x006b_3e10, &args![queue, child]);
             let child_value = e.call(0x006b_9130, &args![child]).f64();
             let best = e.get(this, AStarSearch::BestNodeSoFar);
             let best_value = e.call(0x006b_9130, &args![best]).f64();
@@ -3976,7 +3979,7 @@ fn search_loop(e: &mut Engine, this: Ptr<AStarSearch>, queue: Ptr, scrap: Ptr) -
             }
         }
         last = e.get(this, AStarSearch::pLastSearchedNode);
-        let next = fn_006b4350(e, queue);
+        let next = e.call(0x006b_4350, &args![queue]).u32();
         e.set(this, AStarSearch::pLastSearchedNode, next);
     }
     e.set(this, AStarSearch::pLastSearchedNode, last);
@@ -4008,7 +4011,7 @@ pub fn fn_006b3cb0(
         at = Ptr::new(e.get(at, PovAStarNode::pParentAStarNode));
     }
     e.call(0x006a_8890, &args![nodes, count, 1u32]);
-    fn_006b4450(e, links, count.wrapping_sub(1), 1);
+    e.call(0x006b_4450, &args![links, count.wrapping_sub(1), 1u32]);
     let mut at = node;
     let mut index = count.wrapping_sub(1);
     while at.addr() != 0 {
@@ -4016,8 +4019,10 @@ pub fn fn_006b3cb0(
         let slot = e.call(0x006a_1440, &args![nodes, index]).u32();
         copy3(e, slot, data);
         if (index as i32) > 0 {
-            let link = fn_006b30e0(e, links, index.wrapping_sub(1));
-            fn_006b3910(e, link, Ptr::new(at.addr() + 0x14));
+            let link = e
+                .call(0x006b_30e0, &args![links, index.wrapping_sub(1)])
+                .u32();
+            e.call(0x006b_3910, &args![link, at.addr() + 0x14]);
         }
         at = Ptr::new(e.get(at, PovAStarNode::pParentAStarNode));
         index = index.wrapping_sub(1);
@@ -4032,7 +4037,7 @@ pub fn fn_006b3cb0(
 pub fn fn_006b3d90(e: &mut Engine, this: Ptr) -> u32 {
     let block = e.call(0x006a_1f90, &args![0x68u32, this]).u32();
     if block != 0 {
-        fn_006b43f0(e, Ptr::new(block)).addr()
+        e.call(0x006b_43f0, &args![block]).u32()
     } else {
         0
     }
@@ -4124,7 +4129,7 @@ fn index_of_new(e: &mut Engine, this: Ptr, grow: impl FnOnce(&mut Engine, u32, u
 /// [`index_of_new`]; grows with `006b4590`).
 pub fn fn_006b3fd0(e: &mut Engine, this: Ptr) -> u32 {
     index_of_new(e, this, |e, capacity, size| {
-        fn_006b4590(e, this, capacity, size);
+        e.call(0x006b_4590, &args![this, capacity, size]);
     })
 }
 
@@ -4149,7 +4154,7 @@ pub fn fn_006b40f0(e: &mut Engine, _this: Ptr, buffer: u32, count: u32) {
         let slot = (index << 5).wrapping_add(buffer);
         let placed = e.call(0x006e_6da0, &args![0x20u32, slot]).u32();
         if placed != 0 {
-            fn_006aeb70(e, Ptr::new(placed));
+            e.call(0x006a_eb70, &args![placed]);
         }
         index += 1;
     }
@@ -4161,7 +4166,7 @@ pub fn fn_006b40f0(e: &mut Engine, _this: Ptr, buffer: u32, count: u32) {
 /// elements.
 pub fn fn_006b4190(e: &mut Engine, this: Ptr<BSSimpleArray>, reserved_hint: u32, size: u32) {
     init_array(e, this, reserved_hint, size, |e, buffer| {
-        fn_006b40f0(e, this.cast(), buffer, size);
+        e.call(0x006b_40f0, &args![this, buffer, size]);
     });
 }
 
@@ -4174,12 +4179,12 @@ pub fn fn_006b4190(e: &mut Engine, this: Ptr<BSSimpleArray>, reserved_hint: u32,
 /// `006b3eb0(0, 0)`. Returns `this`.
 // Translation incomplete: 006b4220 - C++ exception unwinding (FS:[0] frame) is not translated.
 pub fn fn_006b4220(e: &mut Engine, this: Ptr) -> Ptr {
-    fn_006b4670(e, this);
+    e.call(0x006b_4670, &args![this]);
     e.mem.set_u32(this.addr(), VTABLE_ASTAR_NODE_SCRAP_ARRAY);
     let manager = e.call(0x0040_1020, &[]).u32();
     let heap = e.call(0x00aa_42e0, &args![manager]).u32();
     e.mem.set_u32(this.addr() + 0x10, heap);
-    fn_006b3eb0(e, this.cast(), 0, 0);
+    e.call(0x006b_3eb0, &args![this, 0u32, 0u32]);
     this
 }
 
@@ -4196,7 +4201,7 @@ pub fn fn_006b42a0(e: &mut Engine, this: Ptr) {
 /// ::`scalar deleting destructor'` (Xbox PDB): the destructor `006b42a0`,
 /// then frees the object when bit 0 of `flags` is set; returns `this`.
 pub fn astar_node_array_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
-    fn_006b42a0(e, this);
+    e.call(0x006b_42a0, &args![this]);
     free_if_flagged(e, this, flags)
 }
 
@@ -4207,7 +4212,7 @@ pub fn astar_node_array_scalar_deleting_destructor(e: &mut Engine, this: Ptr, fl
 pub fn fn_006b42f0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), VTABLE_ASTAR_NODE_SCRAP_ARRAY);
     e.call(ARRAY_CLEAR, &args![this, 1u32]);
-    fn_006b42a0(e, this);
+    e.call(0x006b_42a0, &args![this]);
 }
 
 // Translated from 006b4350 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -4251,7 +4256,7 @@ pub fn fn_006b4350(e: &mut Engine, this: Ptr) -> u32 {
 pub fn fn_006b43f0(e: &mut Engine, this: Ptr<PovAStarNode>) -> Ptr<PovAStarNode> {
     e.set(this, PovAStarNode::fCost, 0.0);
     e.set(this, PovAStarNode::fHeuristic, 0.0);
-    fn_006b1d80(e, Ptr::new(this.addr() + 0x14));
+    e.call(0x006b_1d80, &args![this.addr() + 0x14]);
     e.set(this, PovAStarNode::pParentAStarNode, 0);
     e.set(this, PovAStarNode::ppPrevNode, 0);
     e.set(this, PovAStarNode::pNextNode, 0);
@@ -4282,7 +4287,7 @@ pub fn fn_006b4450(e: &mut Engine, this: Ptr, count: u32, shrink: u8) {
             e.mem.set_u32(p + 4, buffer);
         } else {
             let size = e.mem.u32(p + 8);
-            fn_006b4590(e, this, count, size);
+            e.call(0x006b_4590, &args![this, count, size]);
         }
         e.mem.set_u32(p + 0xc, count);
         let size = e.mem.u32(p + 8);
@@ -4294,7 +4299,7 @@ pub fn fn_006b4450(e: &mut Engine, this: Ptr, count: u32, shrink: u8) {
         e.call(0x0072_ba80, &args![this, first, size.wrapping_sub(count)]);
         e.mem.set_u32(p + 8, count);
         if shrink != 0 && count <= e.mem.u32(p + 0xc) >> 2 {
-            fn_006b4590(e, this, count, count);
+            e.call(0x006b_4590, &args![this, count, count]);
             e.mem.set_u32(p + 0xc, count);
         }
         return;
@@ -4343,7 +4348,7 @@ pub fn astar_node_scrap_array_scalar_deleting_destructor(
     this: Ptr,
     flags: u32,
 ) -> Ptr {
-    fn_006b42f0(e, this);
+    e.call(0x006b_42f0, &args![this]);
     free_if_flagged(e, this, flags)
 }
 
@@ -4352,7 +4357,9 @@ pub fn astar_node_scrap_array_scalar_deleting_destructor(
 /// `BSSimpleArray<AStarNode<PathSmootherPOVNode,PathSmootherPOVLink>*,1024>`
 /// constructor (vtable, `006b3eb0(0, 0)`). Returns `this`.
 pub fn fn_006b4670(e: &mut Engine, this: Ptr) -> Ptr {
-    construct_array(e, this, VTABLE_ASTAR_NODE_ARRAY, None)
+    e.mem.set_u32(this.addr(), VTABLE_ASTAR_NODE_ARRAY);
+    e.call(0x006b_3eb0, &args![this, 0u32, 0u32]);
+    this
 }
 
 /// This unit's translated functions, by exe address.
