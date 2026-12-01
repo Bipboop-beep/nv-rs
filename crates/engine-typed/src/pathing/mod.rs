@@ -73,6 +73,7 @@ pub mod max_cost;
 pub mod mesh_util;
 pub mod message_queue;
 pub mod navmesh;
+pub mod navmesh_loadsave;
 pub mod navmesh_misc;
 pub mod navmesh_records;
 pub mod navmeshmath;
@@ -1122,5 +1123,29 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006b_bad0, circle::random_in_triangle(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
         entry!(0x006b_b8b0, circle::circle_test(Ptr<Sphere>, Ptr, Ptr<Sphere>) -> bool),
 
+        // The navmesh load/save unit's small members and template instances (batch 31b): the
+        // mesh's altered setter, the u16 clamp, the obstacle and POV maps' SetAt/GetNext, the
+        // five SetSize instances, the int array's constructor, destructor and scalar deleting
+        // destructor, and the six array copies.
+        entry!(0x00694620, navmesh_loadsave::mesh_set_altered(Ptr<NavMesh>, u32)),
+        entry!(0x00694660, navmesh_loadsave::clamp_u16(Ptr, u16, u16)),
+        entry!(0x006946a0, navmesh_loadsave::obstacle_map_set_at(Ptr, u16, u32)),
+        entry!(0x006947e0, navmesh_loadsave::obstacle_map_get_next(Ptr, Ptr, Ptr, Ptr)),
+        entry!(0x00694890, navmesh_loadsave::vertex_array_set_size(Ptr<SimpleArray>, u32, bool)),
+        entry!(0x006949d0, navmesh_loadsave::triangle_array_set_size(Ptr<SimpleArray>, u32, bool)),
+        entry!(0x00694b10, navmesh_loadsave::edge_info_array_set_size(Ptr<SimpleArray>, u32, bool)),
+        entry!(0x00694c50, navmesh_loadsave::pov_map_set_at(Ptr, u16, u32)),
+        entry!(0x00694d30, navmesh_loadsave::pov_map_get_next(Ptr, Ptr, Ptr, Ptr)),
+        entry!(0x00694de0, navmesh_loadsave::int_array_new(Ptr<SimpleArray>) -> Ptr<SimpleArray>),
+        entry!(0x00694e10, navmesh_loadsave::int_array_dtor(Ptr<SimpleArray>)),
+        entry!(0x00694e30, navmesh_loadsave::copy_vertices(Ptr<SimpleArray>, Ptr<SimpleArray>)),
+        entry!(0x00694ea0, navmesh_loadsave::copy_triangles(Ptr<SimpleArray>, Ptr<SimpleArray>)),
+        entry!(0x00694f20, navmesh_loadsave::copy_edge_infos(Ptr<SimpleArray>, Ptr<SimpleArray>)),
+        entry!(0x00694f80, navmesh_loadsave::copy_unsigned_shorts(Ptr<SimpleArray>, Ptr<SimpleArray>)),
+        entry!(0x00694fe0, navmesh_loadsave::copy_obstacles(Ptr<SimpleArray>, Ptr<SimpleArray>)),
+        entry!(0x00695040, navmesh_loadsave::copy_closed_doors(Ptr<SimpleArray>, Ptr<SimpleArray>)),
+        entry!(0x006950a0, navmesh_loadsave::int_array_scalar_deleting_dtor(Ptr<SimpleArray>, u32) -> Ptr<SimpleArray>),
+        entry!(0x006950f0, navmesh_loadsave::door_portal_array_set_size(Ptr<SimpleArray>, u32, bool)),
+        entry!(0x00695230, navmesh_loadsave::obstacle_array_set_size(Ptr<SimpleArray>, u32, bool)),
     ]
 }

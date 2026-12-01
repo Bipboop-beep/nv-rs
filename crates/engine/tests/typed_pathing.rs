@@ -19,11 +19,12 @@ use engine_typed::pathing::{
     self, activation_listener, arrays, avoid_node, builder_accessors, builder_nodes, builder_run,
     circle, cover_request, covered_move, element_array, geometry, loadsave, location, los,
     los_grid, los_map, los_request, manager_events, manager_messages, manager_result,
-    manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_misc, navmesh_records,
-    navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors, obstacle_listeners,
-    obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors, point, pov,
-    pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search, search_variants,
-    slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport, triangle,
+    manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_loadsave, navmesh_misc,
+    navmesh_records, navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors,
+    obstacle_listeners, obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors,
+    point, pov, pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search,
+    search_variants, slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport,
+    triangle,
 };
 use std::cell::Cell;
 
@@ -265,6 +266,7 @@ fn stand_ins(e: &mut Engine) {
     // The arrays' vtables in the exe's data, each slot the stand-in for it.
     for vt in [
         0x0106_abe4u32,
+        0x0106_b0dc,
         0x0106_b1e0,
         0x0106_ba1c,
         0x0106_ba30,
@@ -957,6 +959,8 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
     (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
     (0x006b_b8b0, &[0x0069_85f0, 0x006a_06f0]),
+    // `mesh_set_altered`'s translation reaches the info flag setter `00693ef0` plainly.
+    (0x0069_4620, &[0x0069_3ef0]),
 ];
 
 trait Common {
@@ -19014,4 +19018,596 @@ fn circle_test() {
         .run()
         .assert_same();
     }
+}
+
+// ---- The navmesh load/save unit's members and template instances (batch 31b) ----
+
+/// The load/save unit's map doubles: the hash, key compare, item set and new-item slots of the
+/// map's vtable.
+const NLS_MAP_HASH: u32 = 0x7000_0304;
+const NLS_MAP_EQUAL: u32 = 0x7000_0308;
+const NLS_MAP_SET_ITEM: u32 = 0x7000_030c;
+const NLS_MAP_NEW_ITEM: u32 = 0x7000_0314;
+
+/// A map of `buckets` buckets whose items hold their value at `value_at` (+6 of the POV map,
+/// +8 of the obstacle map): the vtable's slots are doubles, hashing `key % buckets`.
+fn nls_map(e: &mut Engine, buckets: u32, value_at: u32) -> u32 {
+    let vt = vtable(e);
+    e.mem.set_u32(vt + 0x04, NLS_MAP_HASH);
+    e.mem.set_u32(vt + 0x08, NLS_MAP_EQUAL);
+    e.mem.set_u32(vt + 0x0c, NLS_MAP_SET_ITEM);
+    e.mem.set_u32(vt + 0x14, NLS_MAP_NEW_ITEM);
+    e.register(NLS_MAP_HASH, |e, a| ret(a[1] % e.mem.u32(a[0] + 4)));
+    e.register(NLS_MAP_EQUAL, |_, a| ret(u32::from(a[1] == a[2])));
+    e.register_double(NLS_MAP_SET_ITEM, move |e, a| {
+        e.mem.set_u16(a[1] + 4, a[2] as u16);
+        e.mem.set_u32(a[1] + value_at, a[3]);
+        Ret::default()
+    });
+    e.register(NLS_MAP_NEW_ITEM, |e, _| ret(e.mem.alloc(12)));
+    let map = e.mem.alloc(0x10);
+    e.mem.set_u32(map, vt);
+    e.mem.set_u32(map + 4, buckets);
+    let table = e.mem.alloc(4 * buckets);
+    e.mem.set_u32(map + 8, table);
+    map
+}
+
+/// A word copy for the `NiPointer` assign and copy doubles (`006e5cc0`, `00559a40`).
+fn nls_copy_word(e: &mut Engine, a: &[u32]) -> Ret {
+    let value = e.mem.u32(a[1]);
+    e.mem.set_u32(a[0], value);
+    Ret::default()
+}
+
+/// Three items in the map's buckets 0, 1 and 2 (keys 1, 9 and 5), each chaining nowhere.
+fn nls_map_items(e: &mut Engine, map: u32) -> [u32; 3] {
+    let table = e.mem.u32(map + 8);
+    let mut items = [0u32; 3];
+    for (bucket, (key, value)) in [(0u32, (1u16, 0x11u32)), (1, (9, 0x99)), (2, (5, 0x55))] {
+        let item = e.mem.alloc(12);
+        e.mem.set_u16(item + 4, key);
+        e.mem.set_u32(item + 8, value);
+        e.mem.set_u32(table + 4 * bucket, item);
+        items[bucket as usize] = item;
+    }
+    items
+}
+
+/// The mesh's altered setter: `004534f0(value)` on the form, then, with an info at +0x104, its
+/// flag 0x10 set to the mesh's flag 0x800.
+#[test]
+fn nls_mesh_set_altered() {
+    Diff::new(entry!(
+        0x0069_4620,
+        navmesh_loadsave::mesh_set_altered(Ptr<_>, u32)
+    ))
+    .common()
+    .plain(0x0069_4620)
+    .inputs(&[
+        Input::Of(&[0, 1]),              // an info at +0x104
+        Input::Of(&[0, 0x800, 0x1234]),  // the form flags at +8
+        Input::Of(&[0, 7, 0xffff_ffff]), // the value
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0045_34f0, |_, _| Ret::default());
+        let mesh = e.mem.alloc(0x108);
+        e.mem.set_u32(mesh + 8, case.word(1));
+        if case.word(0) != 0 {
+            let info = e.mem.alloc(0x10);
+            e.mem.set_u32(mesh + 0x104, info);
+        }
+        vec![mesh, case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `u16` clamp: above the maximum, below the minimum, within, and the maximum tested first
+/// (`minimum` above `maximum`).
+#[test]
+fn nls_clamp_u16() {
+    Diff::new(entry!(
+        0x0069_4660,
+        navmesh_loadsave::clamp_u16(Ptr, u16, u16)
+    ))
+    .common()
+    .plain(0x0069_4660)
+    .inputs(&[
+        Input::Of(&[0, 1, 5, 7, 9, 0xffff]), // the value
+        Input::Of(&[0, 1, 5]),               // the minimum
+        Input::Of(&[0, 7, 3, 0xffff]),       // the maximum
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        let value = e.mem.alloc(4);
+        e.mem.set_u16(value, case.word(0) as u16);
+        vec![value, case.word(1), case.word(2)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The obstacle map's `SetAt`: a new key links a new item at the bucket's head and counts it; an
+/// existing key gets the value assigned, and the by-value pointer is released either way.
+#[test]
+fn nls_obstacle_map_set_at() {
+    Diff::new(entry!(
+        0x006946a0,
+        navmesh_loadsave::obstacle_map_set_at(Ptr, u16, u32)
+    ))
+    .common()
+    // The pointer release `0045cec0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0045_cec0])
+    .plain(0x006946a0)
+    .inputs(&[
+        Input::Of(&[7, 12, 3, 0]), // the key
+        Input::Word,               // the value
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0045_cec0, |_, _| Ret::default());
+        e.register(0x006e_5cc0, nls_copy_word);
+        e.register(0x0055_9a40, nls_copy_word);
+        let map = nls_map(e, 5, 8);
+        // An item with key 7 already in bucket 2.
+        let item = e.mem.alloc(12);
+        e.mem.set_u16(item + 4, 7);
+        e.mem.set_u32(item + 8, 0xaaaa);
+        let table = e.mem.u32(map + 8);
+        e.mem.set_u32(table + 4 * 2, item);
+        e.mem.set_u32(map + 0xc, 1);
+        vec![map, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The obstacle map's `GetNext`: the key and value of the item at `*position`, then the position
+/// moved to the next in the chain, to a later bucket's head, or to 0.
+#[test]
+fn nls_obstacle_map_get_next() {
+    Diff::new(entry!(
+        0x006947e0,
+        navmesh_loadsave::obstacle_map_get_next(Ptr, Ptr, Ptr, Ptr)
+    ))
+    .common()
+    .plain(0x006947e0)
+    .inputs(&[Input::Of(&[0, 1, 2])]) // which item `*position` starts at
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006e_5cc0, nls_copy_word);
+        let map = nls_map(e, 3, 8);
+        let items = nls_map_items(e, map);
+        let slots = e.mem.alloc(12);
+        e.mem.set_u32(slots, items[case.word(0) as usize % 3]);
+        vec![map, slots, slots + 4, slots + 8]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The point-of-view map's `SetAt`: assigns the item with the key, or links a new one at the
+/// bucket's head and counts it.
+#[test]
+fn nls_pov_map_set_at() {
+    Diff::new(entry!(
+        0x00694c50,
+        navmesh_loadsave::pov_map_set_at(Ptr, u16, u32)
+    ))
+    .common()
+    .plain(0x00694c50)
+    .inputs(&[
+        Input::Of(&[4, 9, 1]), // the key
+        Input::Word,           // the value
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        let map = nls_map(e, 3, 6);
+        // An item with key 4 already in bucket 1.
+        let item = e.mem.alloc(12);
+        e.mem.set_u16(item + 4, 4);
+        e.mem.set_u32(item + 6, 0x1111);
+        let table = e.mem.u32(map + 8);
+        e.mem.set_u32(table + 4, item);
+        e.mem.set_u32(map + 0xc, 1);
+        vec![map, case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The point-of-view map's `GetNext`: the key and 4-byte value of the item at `*position`, then
+/// the position moved on.
+#[test]
+fn nls_pov_map_get_next() {
+    Diff::new(entry!(
+        0x00694d30,
+        navmesh_loadsave::pov_map_get_next(Ptr, Ptr, Ptr, Ptr)
+    ))
+    .common()
+    .plain(0x00694d30)
+    .inputs(&[Input::Of(&[0, 1, 2])]) // which item `*position` starts at
+    .setup(|e, case| {
+        stand_ins(e);
+        let map = nls_map(e, 3, 6);
+        let items = nls_map_items(e, map);
+        // The POV map keeps its value at +6.
+        for item in items {
+            let value = e.mem.u32(item + 8);
+            e.mem.set_u32(item + 6, value);
+        }
+        let slots = e.mem.alloc(12);
+        e.mem.set_u32(slots, items[case.word(0) as usize % 3]);
+        vec![map, slots, slots + 4, slots + 8]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The shared `SetSize` setup: an array over the seeded page 0x2000 (capacity 0 means empty),
+/// sized to `count` with or without `shrink`.
+fn nls_set_size_setup(
+    e: &mut Engine,
+    case: &Case,
+    doubles: &[u32],
+    placement_new: bool,
+) -> Vec<u32> {
+    stand_ins(e);
+    for address in doubles {
+        e.register(*address, |_, _| Ret::default());
+    }
+    if placement_new {
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+    }
+    e.register(0x00ec_7230, memmove);
+    e.map(0x2000, 0x1000);
+    for i in 0..0x400u32 {
+        e.mem.set_u32(0x2000 + 4 * i, 0x1212_0000 + i);
+    }
+    let capacity = case.word(2);
+    let (data, size) = if capacity == 0 { (0, 0) } else { (0x2000, 3) };
+    let a = array(e, data, size, capacity);
+    vec![a, case.word(0), case.word(1) & 1]
+}
+
+/// The vertex array's `SetSize` (12-byte elements): clear, allocate, reallocate through the
+/// native `006dc590`, construct and destroy.
+#[test]
+fn nls_vertex_set_size() {
+    Diff::new(entry!(
+        0x0069_4890,
+        navmesh_loadsave::vertex_array_set_size(Ptr<_>, u32, bool)
+    ))
+    .common()
+    // The clear `008454f0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0084_54f0, 0x00ec_7230])
+    .plain(0x0069_4890)
+    .inputs(&[
+        Input::Of(&[0, 2, 6, 9]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 4, 8]),
+    ])
+    .setup(|e, case| nls_set_size_setup(e, case, &[0x0069_b9d0, 0x0072_ba80], false))
+    .run()
+    .assert_same();
+}
+
+/// The triangle array's `SetSize` (16-byte elements): clear, allocate, reallocate through
+/// `009f6540`, construct and destroy.
+#[test]
+fn nls_triangle_set_size() {
+    Diff::new(entry!(
+        0x0069_49d0,
+        navmesh_loadsave::triangle_array_set_size(Ptr<_>, u32, bool)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x0069_49d0)
+    .inputs(&[
+        Input::Of(&[0, 2, 6, 9]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 4, 8]),
+    ])
+    .setup(|e, case| nls_set_size_setup(e, case, &[0x009f_6540, 0x0064_4490, 0x0072_ba80], false))
+    .run()
+    .assert_same();
+}
+
+/// The extra edge info array's `SetSize` (12-byte elements, constructed by the native `00692320`):
+/// clear, allocate, reallocate through the native `006dc590`, construct and destroy.
+#[test]
+fn nls_edge_info_set_size() {
+    Diff::new(entry!(
+        0x0069_4b10,
+        navmesh_loadsave::edge_info_array_set_size(Ptr<_>, u32, bool)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0, 0x00ec_7230])
+    .plain(0x0069_4b10)
+    .inputs(&[
+        Input::Of(&[0, 2, 6, 9]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 4, 8]),
+    ])
+    .setup(|e, case| nls_set_size_setup(e, case, &[0x0072_ba80], true))
+    .run()
+    .assert_same();
+}
+
+/// The door portal array's `SetSize` (8-byte elements, constructed by the native `006927d0`):
+/// clear, allocate, reallocate through `006a2770`, construct and destroy.
+#[test]
+fn nls_door_portal_set_size() {
+    Diff::new(entry!(
+        0x0069_50f0,
+        navmesh_loadsave::door_portal_array_set_size(Ptr<_>, u32, bool)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x0069_50f0)
+    .inputs(&[
+        Input::Of(&[0, 2, 6, 9]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 4, 8]),
+    ])
+    .setup(|e, case| nls_set_size_setup(e, case, &[0x006a_2770, 0x0072_ba80], true))
+    .run()
+    .assert_same();
+}
+
+/// The obstacle array's `SetSize` (4-byte elements): clear through `006c6200`, allocate,
+/// reallocate through the extra-data family's `0042fc00`, construct and destroy.
+#[test]
+fn nls_obstacle_set_size() {
+    Diff::new(entry!(
+        0x0069_5230,
+        navmesh_loadsave::obstacle_array_set_size(Ptr<_>, u32, bool)
+    ))
+    .common()
+    // The clear `006c6200` is no member; the reallocation `0042fc00` (extra-data family) goes by
+    // address.
+    .goes_by_address(&[0x0042_fc00])
+    .plain(0x0069_5230)
+    .inputs(&[
+        Input::Of(&[0, 2, 6, 9]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 4, 8]),
+    ])
+    .setup(|e, case| nls_set_size_setup(e, case, &[0x006c_6200, 0x0082_2780, 0x0082_2820], false))
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<int>` constructor: the vtable `0106b0dc`, then `006b3eb0(this, 0, 0)`.
+#[test]
+fn nls_int_array_new() {
+    Diff::new(entry!(
+        0x0069_4de0,
+        navmesh_loadsave::int_array_new(Ptr<_>) -> Ptr<_>
+    ))
+    .common()
+    .plain(0x0069_4de0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        vec![e.mem.alloc(0x10)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<int>` destructor: the vtable, then the clear `008454f0(this, 1)` that frees
+/// the buffer, with and without one.
+#[test]
+fn nls_int_array_dtor() {
+    Diff::new(entry!(
+        0x0069_4e10,
+        navmesh_loadsave::int_array_dtor(Ptr<_>)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x0069_4e10)
+    .inputs(&[
+        Input::Of(&[0, 1]), // a buffer
+        Input::Of(&[0, 3]), // the size
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0072_ba80, |_, _| Ret::default());
+        e.map(0x2000, 0x1000);
+        let data = if case.word(0) == 0 { 0 } else { 0x2000 };
+        let size = case.word(1);
+        let a = array(e, data, size, size);
+        vec![a]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `BSSimpleArray<int>` scalar deleting destructor: the destructor body, then `00401030`
+/// when bit 0 of `flags` is set; `this` comes back.
+#[test]
+fn nls_int_array_delete() {
+    Diff::new(entry!(
+        0x006950a0,
+        navmesh_loadsave::int_array_scalar_deleting_dtor(Ptr<_>, u32) -> Ptr<_>
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x006950a0)
+    .inputs(&[
+        Input::Of(&[0, 1, 3, 0xffff_ffff]), // the flags
+        Input::Of(&[0, 1]),                 // a buffer
+        Input::Of(&[0, 3]),                 // the size
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_1030, |_, _| Ret::default());
+        e.register(0x0072_ba80, |_, _| Ret::default());
+        e.map(0x2000, 0x1000);
+        let data = if case.word(1) == 0 { 0 } else { 0x2000 };
+        let size = case.word(2);
+        let a = array(e, data, size, size);
+        vec![a, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The shared array-copy setup: a source over a seeded buffer with `count` elements of `stride`
+/// bytes, and an empty destination with a buffer and room for 8.
+fn nls_copy_setup(e: &mut Engine, case: &Case, doubles: &[u32]) -> Vec<u32> {
+    stand_ins(e);
+    for address in doubles {
+        e.register(*address, |_, _| Ret::default());
+    }
+    let src_data = e.mem.alloc(0x100);
+    for i in 0..0x40u32 {
+        e.mem.set_u32(src_data + 4 * i, 0x5000_0000 + i);
+    }
+    let count = case.word(0).min(5);
+    let source = array(e, src_data, count, 8);
+    let dst_data = e.mem.alloc(0x100);
+    let destination = array(e, dst_data, 0, 8);
+    vec![source, destination]
+}
+
+/// The vertex array copy: `00694890` sizes the destination, then each 12-byte element copied word
+/// by word through `006a1440`.
+#[test]
+fn nls_copy_vertices() {
+    Diff::new(entry!(
+        0x0069_4e30,
+        navmesh_loadsave::copy_vertices(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x0069_4e30)
+    .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
+    .setup(|e, case| nls_copy_setup(e, case, &[0x0069_b9d0, 0x0072_ba80]))
+    .run()
+    .assert_same();
+}
+
+/// The triangle array copy: `006949d0` sizes the destination, then each 16-byte element copied
+/// word by word through `00558dd0`.
+#[test]
+fn nls_copy_triangles() {
+    Diff::new(entry!(
+        0x0069_4ea0,
+        navmesh_loadsave::copy_triangles(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x0069_4ea0)
+    .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
+    .setup(|e, case| nls_copy_setup(e, case, &[0x009f_6540, 0x0064_4490, 0x0072_ba80]))
+    .run()
+    .assert_same();
+}
+
+/// The extra edge info array copy: `00694b10` sizes the destination, then each 12-byte element
+/// assigned by `00691c60`.
+#[test]
+fn nls_copy_edge_infos() {
+    Diff::new(entry!(
+        0x0069_4f20,
+        navmesh_loadsave::copy_edge_infos(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0, 0x00ec_7230])
+    .plain(0x0069_4f20)
+    .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
+    .setup(|e, case| {
+        let v = nls_copy_setup(e, case, &[0x0072_ba80]);
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        v
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `unsigned short` array copy: `005eee80` sizes the destination, then each 2-byte element
+/// copied through `005eeda0`.
+#[test]
+fn nls_copy_unsigned_shorts() {
+    Diff::new(entry!(
+        0x0069_4f80,
+        navmesh_loadsave::copy_unsigned_shorts(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .plain(0x0069_4f80)
+    .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x005e_f6a0, |_, _| Ret::default());
+        e.register(0x005e_f650, |_, _| Ret::default());
+        e.register(0x0072_ba80, |_, _| Ret::default());
+        e.register(0x005e_eda0, |e, a| ret(e.mem.u32(a[0] + 4) + a[1] * 2));
+        let src_data = e.mem.alloc(0x100);
+        for i in 0..0x40u32 {
+            e.mem.set_u32(src_data + 4 * i, 0x6000_0000 + i);
+        }
+        let count = case.word(0).min(5);
+        let source = array(e, src_data, count, 8);
+        let dst_data = e.mem.alloc(0x100);
+        let destination = array(e, dst_data, 0, 8);
+        vec![source, destination]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The obstacle array copy: `00695230` sizes the destination, then each `NiPointer` element
+/// assigned through `006e5cc0`.
+#[test]
+fn nls_copy_obstacles() {
+    Diff::new(entry!(
+        0x0069_4fe0,
+        navmesh_loadsave::copy_obstacles(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .plain(0x0069_4fe0)
+    .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x006c_6200, |_, _| Ret::default());
+        e.register(0x0082_2780, |_, _| Ret::default());
+        e.register(0x0082_2820, |_, _| Ret::default());
+        e.register(0x006e_5cc0, nls_copy_word);
+        let src_data = e.mem.alloc(0x100);
+        for i in 0..0x40u32 {
+            e.mem.set_u32(src_data + 4 * i, 0x7000_0000 + i);
+        }
+        let count = case.word(0).min(5);
+        let source = array(e, src_data, count, 8);
+        let dst_data = e.mem.alloc(0x100);
+        let destination = array(e, dst_data, 0, 8);
+        vec![source, destination]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The closed-door (8-byte element) array copy: `006950f0` sizes the destination, then each
+/// element assigned by `0069a690`.
+#[test]
+fn nls_copy_closed_doors() {
+    Diff::new(entry!(
+        0x0069_5040,
+        navmesh_loadsave::copy_closed_doors(Ptr<_>, Ptr<_>)
+    ))
+    .common()
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x0069_5040)
+    .inputs(&[Input::Of(&[0, 2, 5])]) // the element count
+    .setup(|e, case| {
+        let v = nls_copy_setup(e, case, &[0x006a_2770, 0x0072_ba80]);
+        e.register(0x006e_6da0, |e, a| ret(e.mem.alloc(a[0].max(1))));
+        v
+    })
+    .run()
+    .assert_same();
 }
