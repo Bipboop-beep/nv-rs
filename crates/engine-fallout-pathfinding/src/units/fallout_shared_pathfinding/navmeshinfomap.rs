@@ -331,7 +331,7 @@ pub fn nav_mesh_info_map_nav_mesh_info_map(e: &mut Engine, this: Ptr) -> Ptr {
     e.call(TES_FORM_CTOR, &args![this]);
     e.mem.set_u32(base, NAV_MESH_INFO_MAP_VTABLE);
     e.mem.set_u8(base + 0x18, 0);
-    fn_006b7d90(e, Ptr::new(base + 0x1c), 0x2719);
+    e.call(0x006b_7d90, &args![base + 0x1c, 0x2719u32]);
     fn_006b7dc0(e, Ptr::new(base + 0x2c), 0x67);
     e.mem.set_u8(base + 0x3c, 0);
     e.call(SET_FORM_TYPE_004F15A0, &args![this, 0x38u32]);
@@ -356,7 +356,7 @@ pub fn fn_006b77b0(e: &mut Engine, this: Ptr) -> u32 {
 /// cast object `006b77b0` finds for `info`, or, when that is null, of the
 /// word at `info` + 0xC.
 pub fn fn_006b7b30(e: &mut Engine, info: Ptr) -> u32 {
-    let object = fn_006b77b0(e, info);
+    let object = e.call(0x006b_77b0, &args![info]).u32();
     if object != 0 {
         e.call(KEY_OF_00464F30, &args![object]).u32()
     } else {
@@ -423,7 +423,7 @@ pub fn nav_mesh_info_map_find_nav_mesh_info_for_cell(e: &mut Engine, this: Ptr, 
         return 0;
     }
     if e.call(CELL_IS_INTERIOR_00425FD0, &args![cell]).u8() != 0 {
-        return fn_006b78b0(e, this, cell);
+        return e.call(0x006b_78b0, &args![this, cell]).u32();
     }
     let y = e.call(CELL_GET_DATA_Y, &args![cell]).u32();
     let x = e.call(CELL_GET_DATA_X, &args![cell]).u32();
@@ -451,8 +451,8 @@ pub fn nav_mesh_info_map_add_info_to_cell_key_map(e: &mut Engine, this: Ptr, inf
         let inner_slot = locals.addr() + 4;
         let array_slot = locals.addr() + 8;
         e.mem.set_u32(info_slot, info);
-        let key = fn_006b7b30(e, Ptr::new(info));
-        let world = if fn_006b77b0(e, Ptr::new(info)) != 0 {
+        let key = e.call(0x006b_7b30, &args![info]).u32();
+        let world = if e.call(0x006b_77b0, &args![info]).u32() != 0 {
             0
         } else {
             e.mem.u32(info.wrapping_add(4))
@@ -706,7 +706,7 @@ pub fn nav_mesh_info_map_init_item(e: &mut Engine, this: Ptr) {
             } else {
                 let info = e.mem.u32(info_slot);
                 e.mem.set_u32(info.wrapping_add(0x1c), parent);
-                nav_mesh_info_map_add_info_to_cell_key_map(e, this, info);
+                e.call(0x006b_7980, &args![this, info]);
             }
             if e.mem.u8(this.addr() + 0x3c) == 0 {
                 let info = e.mem.u32(info_slot);
@@ -735,7 +735,7 @@ pub fn nav_mesh_info_map_init_item(e: &mut Engine, this: Ptr) {
             index = index.wrapping_add(1);
         }
         e.mem.set_u8(this.addr() + 0x3c, 1);
-        fn_006b7cb0(e, this);
+        e.call(0x006b_7cb0, &args![this]);
         e.call(ARRAY_DTOR_0069AF10, &args![array]);
     });
 }
@@ -898,7 +898,7 @@ pub fn fn_006b6910(e: &mut Engine, this: Ptr, form: Ptr) -> u32 {
 pub fn nav_mesh_info_map_add_nav_mesh_info(e: &mut Engine, this: Ptr, info: u32) {
     let id = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, info));
     e.call(MAP_SET_AT_00844700, &args![this.addr() + 0x1c, id, info]);
-    nav_mesh_info_map_add_info_to_cell_key_map(e, this, info);
+    e.call(0x006b_7980, &args![this, info]);
     e.vcall(this.addr(), SLOT_MAP_FINISH, &args![1u32]);
 }
 
@@ -920,7 +920,7 @@ pub fn fn_006b6990(e: &mut Engine, this: Ptr, key: u32) {
             .u8();
         if empty == 0 {
             let info = e.mem.u32(info_slot.addr());
-            fn_006b7b70(e, this, info);
+            e.call(0x006b_7b70, &args![this, info]);
         }
         e.vcall(this.addr(), SLOT_MAP_FINISH, &args![1u32]);
     });
@@ -946,7 +946,7 @@ pub fn nav_mesh_info_map_delete_nav_mesh_info(e: &mut Engine, this: Ptr, key: u3
             return;
         }
         let info = e.mem.u32(info_slot);
-        fn_006b7b70(e, this, info);
+        e.call(0x006b_7b70, &args![this, info]);
         let mut master = false;
         e.call(NI_POINTER_CONSTRUCT_0042FB00, &args![mesh]);
         let info = e.mem.u32(info_slot);
@@ -981,7 +981,7 @@ pub fn fn_006b7770(e: &mut Engine, info: Ptr) -> u32 {
         e.call(WORLD_SPACE_GET_CELL_FROM_KEY, &args![world, cell_key])
             .u32()
     } else {
-        fn_006b77b0(e, info)
+        e.call(0x006b_77b0, &args![info]).u32()
     }
 }
 
@@ -1022,8 +1022,8 @@ pub fn fn_006b7b70(e: &mut Engine, this: Ptr, info: u32) {
         let array_slot = locals.addr() + 4;
         let inner_slot = locals.addr() + 8;
         e.mem.set_u32(info_slot, info);
-        let key = fn_006b7b30(e, Ptr::new(info));
-        let world = if fn_006b77b0(e, Ptr::new(info)) != 0 {
+        let key = e.call(0x006b_7b30, &args![info]).u32();
+        let world = if e.call(0x006b_77b0, &args![info]).u32() != 0 {
             0
         } else {
             e.mem.u32(info.wrapping_add(4))
@@ -1071,8 +1071,8 @@ pub fn fn_006b7b70(e: &mut Engine, this: Ptr, info: u32) {
 /// cell, then `005b5e40(format, info id, name)`: the `in cell %s` warnings
 /// of `CheckMap` (the cell asked for twice, as the exe does).
 fn warn_with_cell(e: &mut Engine, format: u32, info: u32) {
-    let name = if fn_006b7770(e, Ptr::new(info)) != 0 {
-        let cell = fn_006b7770(e, Ptr::new(info));
+    let name = if e.call(0x006b_7770, &args![info]).u32() != 0 {
+        let cell = e.call(0x006b_7770, &args![info]).u32();
         e.vcall(cell, SLOT_CELL_NAME, &args![]).u32()
     } else {
         EMPTY_STRING
@@ -1477,7 +1477,7 @@ pub fn nav_mesh_info_map_check_map(e: &mut Engine, this: Ptr) {
             );
             let info = e.mem.u32(element);
             let id = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, info));
-            fn_006b6990(e, this, id);
+            e.call(0x006b_6990, &args![this, id]);
             let element = typed_call!(
                 leaf::FAMILY,
                 0x0087_7a30,
@@ -1571,7 +1571,7 @@ pub fn fn_006b6580(e: &mut Engine, this: Ptr) -> u8 {
             }
             e.call(NI_POINTER_DESTRUCT_0042FA40, &args![mesh]);
         }
-        nav_mesh_info_map_check_map(e, this);
+        e.call(0x006b_6c60, &args![this]);
     });
     1
 }

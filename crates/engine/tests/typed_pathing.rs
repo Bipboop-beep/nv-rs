@@ -19,11 +19,12 @@ use engine_typed::pathing::{
     self, activation_listener, arrays, avoid_node, builder_accessors, builder_nodes, builder_run,
     circle, cover_request, covered_move, element_array, geometry, loadsave, location, los,
     los_grid, los_map, los_request, manager_events, manager_messages, manager_result,
-    manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_misc, navmesh_records,
-    navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors, obstacle_listeners,
-    obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors, point, pov,
-    pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search, search_variants,
-    slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport, triangle,
+    manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_info_map, navmesh_misc,
+    navmesh_records, navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors,
+    obstacle_listeners, obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors,
+    point, pov, pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search,
+    search_variants, slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport,
+    triangle,
 };
 use std::cell::Cell;
 
@@ -226,7 +227,6 @@ fn stand_ins(e: &mut Engine) {
         log(e, 0x7630, a[1]);
         ret(a[1] & 0xff0)
     });
-    e.register(0x006b_77b0, |_, a| ret(a[0] + 0x40));
     e.register(0x0054_4c60, |_, a| ret(a[0] & 0xff));
     e.register(0x0054_4c30, |_, a| ret(a[0] >> 8 & 0xff));
     e.register(0x0058_7410, |_, a| ret(a[0] << 16 | a[1] | 1));
@@ -533,6 +533,9 @@ type LocalAt = (u32, usize, u32);
 
 const LOCALS: &[(u32, &[LocalAt])] = &[
     (0x0069_0860, &HOLDER),
+    (0x006b_6a00, &HOLDER),
+    (0x006b_6c60, &HOLDER),
+    (0x006b_6580, &HOLDER),
     (0x0069_0890, &HOLDER),
     (0x0069_ad00, &HOLDER),
     (0x006d_d610, &HOLDER),
@@ -903,8 +906,8 @@ const PLAIN: &[(u32, &[u32])] = &[
     // set-up inside it, the typed base does the work in place.
     (0x006a_d1b0, &[0x006a_bf60]),
     // `save_connections`'s translation reaches the mesh holder `00690890` plainly.
-    (0x006b_4e80, &[0x0069_0890]),
-    (0x0069_0800, &[0x0069_0830]),
+    (0x006b_4e80, &[]),
+    (0x0069_0800, &[]),
     (0x0069_6a50, &[0x0040_8860]),
     (0x0069_6cf0, &[0x0040_8860, 0x0055_82d0, 0x0055_82f0]),
     (0x0069_8620, &[0x0069_85f0]),
@@ -917,13 +920,13 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006a_6a40, &[0x006a_8380]),
     (0x006a_a620, &[0x006a_8380]),
     (0x006b_40f0, &[0x006a_eb70]),
-    (0x006b_77e0, &[0x006b_7850, 0x006b_78b0]),
+    (0x006b_77e0, &[0x006b_7850]),
     (0x006b_9b10, &[0x0040_19d0]),
     (0x006b_9e90, &[0x0040_8860]),
     (0x006b_b570, &[0x0040_19d0]),
-    (0x006d_6f40, &[0x006b_7850, 0x006b_78b0]),
+    (0x006d_6f40, &[0x006b_7850]),
     (0x006d_b4f0, &[0x006d_bbb0]),
-    (0x006d_cf20, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006d_cf20, &[0x006d_cfe0]),
     (0x006e_78b0, &[0x006e_8f40]),
     (0x006c_87c0, &[0x006c_8c70]),
     (0x006c_87f0, &[0x006c_8a30]),
@@ -935,7 +938,7 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006b_3800, &[0x006b_3eb0]),
     (0x0069_6c30, &[0x0069_6ca0]),
     (0x0069_6c60, &[0x0069_6ca0]),
-    (0x0069_0860, &[0x0069_0890]),
+    (0x0069_0860, &[]),
     (0x0069_0e90, &[0x0068_f1d0, 0x0068_f2c0]),
     (0x0069_f920, &[0x006a_1920]),
     (0x006c_b480, &[0x006c_f180]),
@@ -954,9 +957,23 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006c_9170, &[0x006e_8f40]),
     (0x006c_93f0, &[0x006e_8f40]),
     (0x006e_6320, &[0x0055_82d0, 0x0055_82f0]),
-    (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
-    (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
+    (0x006a_c8b0, &[0x006d_cfe0]),
+    (0x006a_c3f0, &[0x006d_cfe0]),
     (0x006b_b8b0, &[0x0069_85f0, 0x006a_06f0]),
+    // batch 32a (navmeshinfomap): the translations reach the chained map's iterator step,
+    // the cell map constructor, the info map's base constructor and `006b7850` plainly.
+    (0x006b_5c30, &[0x006b_7dc0, 0x006b_7eb0]),
+    (0x006b_7d90, &[0x006b_7eb0]),
+    (0x006b_7980, &[0x006b_7df0]),
+    (0x006b_6940, &[0x006b_7df0]),
+    (0x006b_63c0, &[0x006b_7f20, 0x006b_7df0]),
+    (0x006b_68b0, &[0x006b_7f20]),
+    (0x006b_6b20, &[0x006b_7f20]),
+    (0x006b_7910, &[0x006b_7f20]),
+    (0x006b_7cb0, &[0x006b_7f20]),
+    (0x006b_6740, &[0x006b_7f20]),
+    (0x006b_6c60, &[0x006b_7f20, 0x006b_7850]),
+    (0x006b_6580, &[0x006b_7f20, 0x006b_7850]),
 ];
 
 trait Common {
@@ -19014,4 +19031,792 @@ fn circle_test() {
         .run()
         .assert_same();
     }
+}
+
+// ---- NavMeshInfoMap (batch 32a, navmeshinfomap) ----
+
+const IM_MAP_VTABLE: u32 = 0x0f05_0000;
+const IM_BUCKET_OF_KEY: u32 = 0x0f05_1000;
+const IM_FORM_VTABLE: u32 = 0x0f05_2000;
+const IM_FINISH: u32 = 0x0f05_3000;
+const IM_OBJECT_VTABLE: u32 = 0x0f05_4000;
+const IM_OBJECT_DELETE: u32 = 0x0f05_5000;
+
+/// A one-bucket chained map (vtable, bucket count, table, entry count) holding `entries`
+/// (key, value) in order, written at `at` (four words).
+fn im_place_map(e: &mut Engine, at: u32, entries: &[(u32, u32)]) {
+    let table = e.mem.alloc(4);
+    e.mem.set_u32(at, IM_MAP_VTABLE);
+    e.mem.set_u32(at + 4, 1);
+    e.mem.set_u32(at + 8, table);
+    e.mem.set_u32(at + 0xc, entries.len() as u32);
+    let mut next = 0;
+    for (key, value) in entries.iter().rev() {
+        let entry = e.mem.alloc(0xc);
+        e.mem.set_u32(entry, next);
+        e.mem.set_u32(entry + 4, *key);
+        e.mem.set_u32(entry + 8, *value);
+        next = entry;
+    }
+    e.mem.set_u32(table, next);
+}
+
+/// An array (buffer +4, size +8) holding `words`, written at `at`.
+fn im_place_array(e: &mut Engine, at: u32, words: &[u32]) {
+    let buffer = e.mem.alloc(0x100);
+    for (i, w) in words.iter().enumerate() {
+        e.mem.set_u32(buffer + 4 * i as u32, *w);
+    }
+    e.mem.set_u32(at + 4, buffer);
+    e.mem.set_u32(at + 8, words.len() as u32);
+}
+
+fn im_array_words(e: &Engine, at: u32) -> Vec<u32> {
+    let buffer = e.mem.u32(at + 4);
+    (0..e.mem.u32(at + 8))
+        .map(|i| e.mem.u32(buffer + 4 * i))
+        .collect()
+}
+
+/// The map, array and form doubles every info-map test uses: maps made by `im_place_map`
+/// (first entry, lookup, empty test, recording SetAt/RemoveAt), arrays made by `im_place_array`
+/// (construct, destruct, add, find, remove, at), the form `this` (0x50 bytes) whose slot +0xC8
+/// is `IM_FINISH`, and the cast/key/form doubles (no cast object, key one above the argument).
+fn im_world(e: &mut Engine) -> u32 {
+    stand_ins_maps(e);
+    e.put_vtable(IM_MAP_VTABLE, &[0, IM_BUCKET_OF_KEY]);
+    e.register(IM_BUCKET_OF_KEY, |_, _| ret(0));
+    let mut form_slots = vec![0u32; 0x34];
+    form_slots[0xc8 / 4] = IM_FINISH;
+    e.put_vtable(IM_FORM_VTABLE, &form_slots);
+    e.register(IM_FINISH, |_, _| ret(0));
+    e.put_vtable(IM_OBJECT_VTABLE, &[IM_OBJECT_DELETE, IM_BUCKET_OF_KEY]);
+    e.register(IM_OBJECT_DELETE, |_, _| ret(0));
+    e.register(0x004b_9ba0, |e, a| {
+        let buckets = e.mem.u32(a[0] + 8);
+        ret(e.mem.u32(buckets))
+    });
+    e.register(0x0085_3130, |e, a| {
+        if a[0] == 0 || e.mem.u32(a[0]) != IM_MAP_VTABLE {
+            return Ret::default();
+        }
+        let buckets = e.mem.u32(a[0] + 8);
+        let mut entry = e.mem.u32(buckets);
+        while entry != 0 {
+            if e.mem.u32(entry + 4) == a[1] {
+                let value = e.mem.u32(entry + 8);
+                e.mem.set_u32(a[2], value);
+                return ret(1);
+            }
+            entry = e.mem.u32(entry);
+        }
+        Ret::default()
+    });
+    e.register(0x0069_b080, |e, a| {
+        ret(u32::from(e.mem.u32(a[0] + 0xc) == 0))
+    });
+    e.register(0x0040_5430, |_, _| ret(0));
+    e.register(0x0084_4700, |_, _| ret(0));
+    e.register(0x0069_aee0, |e, a| {
+        im_place_array(e, a[0], &[]);
+        ret(a[0])
+    });
+    e.register(0x0069_af10, |_, _| ret(0));
+    e.register(0x007c_b2e0, |e, a| {
+        if a[0] == 0 {
+            return ret(0);
+        }
+        let (buffer, size) = (e.mem.u32(a[0] + 4), e.mem.u32(a[0] + 8));
+        let word = e.mem.u32(a[1]);
+        e.mem.set_u32(buffer + 4 * size, word);
+        e.mem.set_u32(a[0] + 8, size + 1);
+        ret(0)
+    });
+    e.register(0x0071_9b20, |e, a| {
+        if a[0] == 0 {
+            return ret(0xffff_ffff);
+        }
+        let wanted = e.mem.u32(a[1]);
+        let words = im_array_words(e, a[0]);
+        match words.iter().position(|w| *w == wanted) {
+            Some(i) => ret(i as u32),
+            None => ret(0xffff_ffff),
+        }
+    });
+    e.register(0x006b_f8f0, |e, a| {
+        if a[0] == 0 {
+            return ret(0);
+        }
+        let mut words = im_array_words(e, a[0]);
+        words.remove(a[1] as usize);
+        im_place_array(e, a[0], &words);
+        ret(0)
+    });
+    e.register(0x0076_b610, |e, a| ret(u32::from(e.mem.u32(a[0] + 8) == 0)));
+    e.register(0x006b_6390, |_, _| ret(0));
+    e.register(0x0046_4f30, |_, a| ret(a[0].wrapping_add(1)));
+    e.register(0x00ec_43fb, |_, a| ret(a[0]));
+    e.register(0x0048_39c0, |_, _| ret(0));
+    let this = e.mem.alloc(0x50);
+    e.mem.set_u32(this, IM_FORM_VTABLE);
+    im_place_map(e, this + 0x1c, &[]);
+    im_place_map(e, this + 0x2c, &[]);
+    this
+}
+
+/// `im_world` plus the filing doubles: the heap, the cell map constructor's bucket allocation
+/// and fill, the worldspace flag, the array find and the print.
+fn im_filing(e: &mut Engine) -> u32 {
+    let this = im_world(e);
+    e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0].max(4))));
+    e.register(0x0040_1030, |_, _| ret(0));
+    e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+    e.register(0x0040_3d30, |_, _| ret(0));
+    e.register(0x0058_61b0, |_, _| ret(0));
+    e.register(0x005b_5e40, |_, _| ret(0));
+    this
+}
+
+/// A `NavMeshInfo` (0x5C bytes) with its id at +0, `parent` at +0x1C and empty arrays at
+/// +0x24, +0x34 and +0x44.
+fn im_info(e: &mut Engine, id: u32, parent: u32) -> u32 {
+    let info = e.mem.alloc(0x5c);
+    e.mem.set_u32(info, id);
+    e.mem.set_u32(info + 0x1c, parent);
+    for at in [0x24, 0x34, 0x44] {
+        im_place_array(e, info + at, &[]);
+    }
+    info
+}
+
+#[test]
+fn im_info_map_ctor() {
+    Diff::new(entry!(
+        0x006b_7d90,
+        navmesh_info_map::info_map_ctor(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006b_7d90)
+    .inputs(&[Input::Of(&[0x67, 0x2719, 0, 1])])
+    .setup(|e, case| {
+        stand_ins_maps(e);
+        e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(0x0040_3d30, |_, _| ret(0));
+        let this = e.mem.alloc(0x10);
+        e.mem.set_u32(this + 0xc, 0x55);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn im_construct() {
+    Diff::new(entry!(0x006b_5c30, navmesh_info_map::construct(Ptr) -> Ptr))
+        .common()
+        .plain(0x006b_5c30)
+        .setup(|e, _| {
+            stand_ins_maps(e);
+            e.register(0x0048_3370, |_, _| ret(0));
+            e.register(0x00aa_1070, |e, a| ret(e.mem.alloc(a[0].max(4))));
+            e.register(0x0040_3d30, |_, _| ret(0));
+            e.register(0x004f_15a0, |_, _| ret(0));
+            let this = e.mem.alloc(0x40);
+            e.mem.write(this, &[0xcd; 0x40]);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_cast_cell() {
+    Diff::new(entry!(0x006b_77b0, navmesh_info_map::cast_cell(Ptr) -> u32))
+        .common()
+        .plain(0x006b_77b0)
+        .inputs(&[Input::Of(&[0x4040, 0]), Input::Of(&[0, 1, 0x777])])
+        .setup(|e, case| {
+            stand_ins_maps(e);
+            e.register(0x0048_39c0, |_, _| ret(0));
+            let cast = case.word(1);
+            e.register_double(0x00ec_43fb, move |_, a| {
+                ret(if cast == 0 { 0 } else { a[0] })
+            });
+            let info = e.mem.alloc(0x44);
+            e.mem.set_u32(info + 0x1c, case.word(0));
+            vec![info]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_cell_key_of() {
+    Diff::new(entry!(0x006b_7b30, navmesh_info_map::cell_key_of(Ptr) -> u32))
+        .common()
+        .plain(0x006b_7b30)
+        .inputs(&[Input::Of(&[0x4040, 0]), Input::Of(&[0x0c0c, 0x30])])
+        .setup(|e, case| {
+            stand_ins_maps(e);
+            e.register(0x0048_39c0, |_, _| ret(0));
+            e.register(0x00ec_43fb, |_, a| ret(a[0]));
+            e.register(0x0046_4f30, |_, a| ret(a[0] ^ 0xffff));
+            let info = e.mem.alloc(0x44);
+            e.mem.set_u32(info + 0x1c, case.word(0));
+            e.mem.set_u32(info + 0xc, case.word(1));
+            vec![info]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_interior_array() {
+    Diff::new(entry!(
+        0x006b_78b0,
+        navmesh_info_map::interior_array(Ptr, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x006b_78b0)
+    .inputs(&[Input::Of(&[0x600, 0x500])])
+    .setup(|e, case| {
+        let this = im_world(e);
+        let cells = e.mem.alloc(0x10);
+        im_place_map(e, cells, &[(0x601, 0xaaaa)]);
+        im_place_map(e, this + 0x2c, &[(0, cells)]);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn im_add_to_cell_key_map() {
+    Diff::new(entry!(
+        0x006b_7980,
+        navmesh_info_map::add_to_cell_key_map(Ptr, u32)
+    ))
+    .common()
+    .plain(0x006b_7980)
+    .inputs(&[
+        Input::Of(&[0x0100_0001, 0]), // the worldspace id at info + 4
+        Input::Of(&[0, 1]),           // the worldspace flag byte
+        Input::Of(&[0xffff_ffff, 0]), // the array's find answer
+        Input::Of(&[0, 1]),           // pre-filed (both maps present)
+        Input::Of(&[0, 1]),           // the allocation fails
+    ])
+    .setup(|e, case| {
+        let this = im_filing(e);
+        let flag = case.word(1);
+        e.register_double(0x0058_61b0, move |_, _| ret(flag));
+        let find = case.word(2);
+        e.register_double(0x0071_9b20, move |_, _| ret(find));
+        let fail = case.word(4) == 1;
+        e.register_double(0x0040_1000, move |e, a| {
+            if fail {
+                ret(0)
+            } else {
+                ret(e.mem.alloc(a[0].max(4)))
+            }
+        });
+        if case.word(3) == 1 {
+            let array = e.mem.alloc(0x10);
+            im_place_array(e, array, &[]);
+            let inner = e.mem.alloc(0x10);
+            im_place_map(e, inner, &[(0x43, array)]);
+            im_place_map(e, this + 0x2c, &[(case.word(0), inner)]);
+        }
+        let info = e.mem.alloc(0x20);
+        e.mem.set_u32(info + 4, case.word(0));
+        e.mem.set_u32(info + 0xc, 0x42);
+        vec![this, info]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn im_check_arrays() {
+    Diff::new(entry!(0x006b_7cb0, navmesh_info_map::check_arrays(Ptr) -> bool))
+        .common()
+        .plain(0x006b_7cb0)
+        .inputs(&[Input::Of(&[0, 1])])
+        .setup(|e, case| {
+            let this = im_world(e);
+            e.register(0x0062_86d0, |e, a| ret(e.mem.u32(a[0])));
+            let flags: &[u32] = if case.word(0) == 0 {
+                &[1, 0, 1]
+            } else {
+                &[1, 0, 0]
+            };
+            let array = e.mem.alloc(0x10);
+            let infos: Vec<u32> = flags
+                .iter()
+                .map(|f| {
+                    let info = e.mem.alloc(4);
+                    e.mem.set_u32(info, *f);
+                    info
+                })
+                .collect();
+            im_place_array(e, array, &infos);
+            let single = e.mem.alloc(0x10);
+            let one = e.mem.alloc(4);
+            e.mem.set_u32(one, 0);
+            im_place_array(e, single, &[one]);
+            let cells = e.mem.alloc(0x10);
+            im_place_map(e, cells, &[(1, array), (2, single)]);
+            im_place_map(e, this + 0x2c, &[(7, cells)]);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_form_step() {
+    Diff::new(entry!(0x006b_68b0, navmesh_info_map::form_step(Ptr, u8)))
+        .common()
+        .plain(0x006b_68b0)
+        .inputs(&[Input::Flag])
+        .setup(|e, case| {
+            let this = im_world(e);
+            e.register(0x0048_4730, |_, _| ret(0));
+            e.register(0x0045_34f0, |_, _| ret(0));
+            im_place_map(e, this + 0x1c, &[(1, 0x1111), (2, 0x2222)]);
+            vec![this, case.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_clear() {
+    Diff::new(entry!(0x006b_6b20, navmesh_info_map::clear(Ptr)))
+        .common()
+        .plain(0x006b_6b20)
+        .setup(|e, _| {
+            let this = im_world(e);
+            e.register(0x0043_8af0, |_, _| ret(0));
+            let array = e.mem.alloc(0x10);
+            e.mem.set_u32(array, IM_OBJECT_VTABLE);
+            let cells = e.mem.alloc(0x10);
+            im_place_map(e, cells, &[(1, array), (2, 0)]);
+            e.mem.set_u32(cells, IM_OBJECT_VTABLE);
+            im_place_map(e, this + 0x1c, &[(1, 0x1111), (2, 0)]);
+            im_place_map(e, this + 0x2c, &[(9, cells)]);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_init_item() {
+    Diff::new(entry!(0x006b_63c0, navmesh_info_map::init_item(Ptr)))
+        .common()
+        .plain(0x006b_63c0)
+        .inputs(&[Input::Of(&[0, 1])]) // the byte at +0x3C (InitDoorPointers runs when clear)
+        .setup(|e, case| {
+            let this = im_filing(e);
+            e.set_global::<f64>(0x0106_ab98, 100.0);
+            e.register(0x0048_39c0, |_, a| {
+                ret(if a[0] < 0x1000 { a[0] + 0x10_0000 } else { 0 })
+            });
+            e.register(0x006b_5490, |_, _| ret(0));
+            let info = |e: &mut Engine, id: u32, parent: u32, location: f32| {
+                let info = e.mem.alloc(0x20);
+                e.mem.set_u32(info, id);
+                e.mem.set_u32(info + 4, parent);
+                e.mem.set_u32(info + 0xc, 0x42);
+                e.mem.set_f32(info + 0x18, location);
+                info
+            };
+            let good = info(e, 0xa, 0x0100, 5.0);
+            let orphan = info(e, 0xb, 0x2000, 5.0);
+            let far = info(e, 0xc, 0x0100, -500.0);
+            im_place_map(e, this + 0x1c, &[(0xa, good), (0xb, orphan), (0xc, far)]);
+            // An empty array, so the closing check (`006b7cb0`) passes it.
+            let array = e.mem.alloc(0x10);
+            im_place_array(e, array, &[]);
+            let filed = e.mem.alloc(0x10);
+            im_place_map(e, filed, &[(0x43, array)]);
+            im_place_map(e, this + 0x2c, &[(0x0100, filed)]);
+            e.mem.set_u8(this + 0x3c, case.word(0) as u8);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_compare_form() {
+    Diff::new(entry!(
+        0x006b_6910,
+        navmesh_info_map::compare_form(Ptr, Ptr) -> u32
+    ))
+    .common()
+    .plain(0x006b_6910)
+    .inputs(&[Input::Of(&[0x43, 0x42])])
+    .setup(|e, case| {
+        stand_ins_maps(e);
+        e.register(0x0040_1170, |e, a| ret(u32::from(e.mem.u8(a[0] + 4))));
+        e.register(0x0048_4020, |_, _| ret(0x1234_5600));
+        let this = e.mem.alloc(8);
+        let form = e.mem.alloc(8);
+        e.mem.set_u8(form + 4, case.word(0) as u8);
+        vec![this, form]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn im_add_nav_mesh_info() {
+    Diff::new(entry!(
+        0x006b_6940,
+        navmesh_info_map::add_nav_mesh_info(Ptr, u32)
+    ))
+    .common()
+    .plain(0x006b_6940)
+    .setup(|e, _| {
+        let this = im_filing(e);
+        let info = im_info(e, 0x77, 0);
+        e.mem.set_u32(info + 4, 0x20);
+        e.mem.set_u32(info + 0xc, 0x30);
+        // The worldspace 0x20 already has a cell map with the array of key 0x31.
+        let array = e.mem.alloc(0x10);
+        im_place_array(e, array, &[]);
+        let inner = e.mem.alloc(0x10);
+        im_place_map(e, inner, &[(0x31, array)]);
+        im_place_map(e, this + 0x2c, &[(0x20, inner)]);
+        vec![this, info]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn im_remove_nav_mesh_info() {
+    Diff::new(entry!(
+        0x006b_6990,
+        navmesh_info_map::remove_nav_mesh_info(Ptr, u32)
+    ))
+    .common()
+    .plain(0x006b_6990)
+    .inputs(&[Input::Of(&[0x77, 0x78]), Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        let this = im_filing(e);
+        let info = im_info(e, 0x77, 0);
+        e.mem.set_u32(info + 4, 0x20);
+        e.mem.set_u32(info + 0xc, 0x30);
+        im_place_map(e, this + 0x1c, &[(0x77, info)]);
+        if case.word(1) == 1 {
+            // A worldspace map with an entry: the unfiling (`006b7b70`) runs.
+            let inner = e.mem.alloc(0x10);
+            im_place_map(e, inner, &[]);
+            im_place_map(e, this + 0x2c, &[(0x99, inner)]);
+        }
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn im_delete_nav_mesh_info() {
+    Diff::new(entry!(
+        0x006b_6a00,
+        navmesh_info_map::delete_nav_mesh_info(Ptr, u32)
+    ))
+    .common()
+    .plain(0x006b_6a00)
+    .inputs(&[
+        Input::Of(&[0x77, 0x78]), // the id
+        Input::Of(&[0, 1]),       // the file is a master
+        Input::Of(&[0x6000, 0]),  // the file
+    ])
+    .setup(|e, case| {
+        let this = im_filing(e);
+        e.register_double(0x0042_fb00, |e, a| {
+            e.mem.set_u32(a[0], 0);
+            ret(a[0])
+        });
+        e.register(0x0042_fa40, |_, _| ret(0));
+        e.register_double(0x0046_4ff0, |e, a| {
+            e.mem.set_u32(a[0], a[1]);
+            ret(a[0])
+        });
+        e.register_double(0x0042_f4c0, |e, a| {
+            let word = e.mem.u32(a[1]);
+            e.mem.set_u32(a[0], word);
+            ret(a[0])
+        });
+        let file = case.word(2);
+        e.register_double(0x0048_4e60, move |_, _| ret(file));
+        let master = case.word(1);
+        e.register_double(0x0047_1c20, move |_, _| ret(master));
+        let info = im_info(e, 0x77, 0);
+        e.mem.set_u32(info + 0x54, 0x7000);
+        im_place_map(e, this + 0x1c, &[(0x77, info)]);
+        vec![this, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn im_cell_of() {
+    Diff::new(entry!(0x006b_7770, navmesh_info_map::cell_of(Ptr) -> u32))
+        .common()
+        .plain(0x006b_7770)
+        .inputs(&[Input::Of(&[0x100, 0])])
+        .setup(|e, case| {
+            stand_ins_maps(e);
+            e.register(0x0058_7630, |_, a| ret(a[0].wrapping_add(a[1])));
+            e.register(0x0048_39c0, |_, _| ret(0x8000));
+            let world = case.word(0);
+            e.register_double(0x00ec_43fb, move |_, a| {
+                // The cell cast (target 01183fb4) succeeds; the worldspace cast answers the case.
+                ret(if a[2] == 0x0118_3fb4 {
+                    a[0].wrapping_add(1)
+                } else {
+                    world
+                })
+            });
+            let info = e.mem.alloc(0x5c);
+            e.mem.set_u32(info + 0xc, 0x12);
+            vec![info]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_list_all() {
+    Diff::new(entry!(0x006b_7910, navmesh_info_map::list_all(Ptr, Ptr)))
+        .common()
+        .plain(0x006b_7910)
+        .setup(|e, _| {
+            let this = im_world(e);
+            e.register(0x006f_2290, |_, _| ret(0));
+            e.register(0x0084_b5c0, |_, _| ret(0));
+            im_place_map(e, this + 0x1c, &[(1, 0xa1), (2, 0xa2), (3, 0xa3)]);
+            let out = e.mem.alloc(0x10);
+            im_place_array(e, out, &[]);
+            vec![this, out]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_remove_from_cell_key_map() {
+    Diff::new(entry!(
+        0x006b_7b70,
+        navmesh_info_map::remove_from_cell_key_map(Ptr, u32)
+    ))
+    .common()
+    .plain(0x006b_7b70)
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, case| {
+        let this = im_filing(e);
+        let info = im_info(e, 0x77, 0);
+        e.mem.set_u32(info + 4, 0x20);
+        e.mem.set_u32(info + 0xc, 0x30);
+        let other = 0x4444;
+        let array = e.mem.alloc(0x10);
+        let inner = e.mem.alloc(0x10);
+        im_place_map(e, inner, &[(0x31, array)]);
+        im_place_map(e, this + 0x2c, &[(0x20, inner)]);
+        match case.word(0) {
+            // Another info stays: only the entry goes.
+            0 => im_place_array(e, array, &[other, info]),
+            // Not in the array: nothing is removed.
+            1 => im_place_array(e, array, &[other]),
+            // The last info: the array and then the emptied cell map go.
+            _ => {
+                im_place_array(e, array, &[info]);
+                e.mem.set_u32(array, IM_OBJECT_VTABLE);
+                e.mem.set_u32(inner, IM_OBJECT_VTABLE);
+                e.mem.set_u32(inner + 0xc, 0);
+            }
+        }
+        vec![this, info]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The doubles `check_map` and `update` need beyond `im_filing`: the parent, worldspace and
+/// navmesh getters, the info-of-id, the cell key split and combine, the navmesh's doors, the
+/// portal triangle array and the rebuild.
+fn im_check_map_world(e: &mut Engine) -> u32 {
+    let this = im_filing(e);
+    e.register(0x0069_53b0, |_, _| ret(0));
+    e.register(0x0058_7520, |e, a| {
+        e.mem.set_u16(a[1], (a[0] >> 16) as u16);
+        e.mem.set_u16(a[2], a[0] as u16);
+        ret(0)
+    });
+    e.register(0x0058_7410, |_, a| ret((a[0] << 16) | a[1]));
+    e.register_double(0x0042_fb00, |e, a| {
+        e.mem.set_u32(a[0], 0);
+        ret(a[0])
+    });
+    e.register(0x0042_fa40, |_, _| ret(0));
+    e.register_double(0x0046_4ff0, |e, a| {
+        e.mem.set_u32(a[0], a[1]);
+        ret(a[0])
+    });
+    e.register_double(0x0042_f4c0, |e, a| {
+        let word = e.mem.u32(a[1]);
+        e.mem.set_u32(a[0], word);
+        ret(a[0])
+    });
+    e.register(0x0069_4de0, |_, _| ret(0));
+    e.register(0x0069_4e10, |_, _| ret(0));
+    e.register(0x0069_7590, |_, _| ret(0));
+    e.register(0x006b_5a90, |e, a| ret(e.mem.u32(a[0] + 0x10)));
+    e.register(0x0068_f6b0, |e, a| ret(e.mem.u32(a[0] + 0x14) + 4 * a[1]));
+    e.register(0x006b_5560, |_, _| ret(0));
+    this
+}
+
+#[test]
+fn im_check_map() {
+    Diff::new(entry!(0x006b_6c60, navmesh_info_map::check_map(Ptr)))
+        .common()
+        .plain(0x006b_6c60)
+        .inputs(&[Input::Of(&[0, 1])])
+        .setup(|e, case| {
+            let this = im_check_map_world(e);
+            if case.word(0) == 0 {
+                // A navmesh with one door (its entry holds the door, id 0xD00).
+                let door = e.mem.alloc(0x10);
+                e.mem.set_u32(door + 0xc, 0xd00);
+                let door_entries = e.mem.alloc(4);
+                e.mem.set_u32(door_entries, door);
+                let world_space = e.mem.alloc(0x10);
+                e.mem.set_u32(world_space + 0xc, 0x77);
+                let mesh = e.mem.alloc(0x58);
+                im_place_array(e, mesh + 0x48, &[]);
+                e.mem.set_u32(mesh + 0x10, 1);
+                e.mem.set_u32(mesh + 0x14, door_entries);
+                // An orphan, a healthy info with the door (and a worldspace at cell
+                // (5, -2)) and one whose door list lacks it.
+                let orphan = im_info(e, 0x11, 0);
+                let healthy = im_info(e, 0x22, world_space);
+                e.mem.set_u32(healthy + 0x54, mesh);
+                e.mem.set_u32(healthy + 0xc, 0x0005_fffe);
+                im_place_array(e, healthy + 0x44, &[door]);
+                let stale = im_info(e, 0x33, world_space);
+                e.mem.set_u32(stale + 0x54, mesh);
+                im_place_map(
+                    e,
+                    this + 0x1c,
+                    &[(0x11, orphan), (0x22, healthy), (0x33, stale)],
+                );
+                // The worldspace's cell map: the neighbour cell (4, -3) lists one info.
+                let neighbour = im_info(e, 0x99, 0x900);
+                let list = e.mem.alloc(0x10);
+                im_place_array(e, list, &[neighbour]);
+                let filed = e.mem.alloc(0x10);
+                im_place_map(e, filed, &[(0x0004_fffe, list)]);
+                im_place_map(e, this + 0x2c, &[(0x77, filed)]);
+            } else {
+                // A dangling portal: the +0x24 array holds a gone info, a known one and a null.
+                e.register(0x00ec_43fb, |_, _| ret(0));
+                let mesh = e.mem.alloc(0x58);
+                im_place_array(e, mesh + 0x48, &[]);
+                let known = im_info(e, 0x55, 0x900);
+                let gone = im_info(e, 0x66, 0x900);
+                let owner = im_info(e, 0x44, 0x900);
+                e.mem.set_u32(owner + 0x54, mesh);
+                e.mem.set_u32(known + 0x54, mesh);
+                im_place_array(e, owner + 0x24, &[gone, known, 0]);
+                im_place_map(e, this + 0x1c, &[(0x44, owner), (0x55, known)]);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_update() {
+    Diff::new(entry!(0x006b_6580, navmesh_info_map::update(Ptr) -> u8))
+        .common()
+        .plain(0x006b_6580)
+        .inputs(&[
+            Input::Of(&[0x42, 0x43]), // the listed form's type
+            Input::Of(&[0, 1]),       // 0047c850's answer on an info
+            Input::Of(&[0, 2]),       // the form's flag word at +8
+        ])
+        .setup(|e, case| {
+            let this = im_check_map_world(e);
+            e.register(0x00ec_43fb, |_, _| ret(0));
+            e.register(0x0046_0340, |e, a| {
+                ret(u32::from(e.mem.u32(a[0] + 8) & 2 != 0))
+            });
+            e.register(0x0040_1170, |e, a| ret(u32::from(e.mem.u8(a[0] + 4))));
+            let asks = case.word(1);
+            e.register_double(0x0047_c850, move |_, _| ret(asks));
+            e.register(0x0069_86d0, |_, _| ret(0));
+            // The list object at 011c54c4: one form of the case's type.
+            let list = e.mem.alloc(0x10);
+            let form = e.mem.alloc(8);
+            e.mem.set_u8(form + 4, case.word(0) as u8);
+            im_place_array(e, list, &[form]);
+            e.mem.set_u32(list + 0xc, 1);
+            e.map(0x011c_5000, 0x1000);
+            e.set_global(0x011c_54c4, list);
+            e.mem.set_u32(this + 8, case.word(2));
+            // The two infos with their navmeshes: one with flag 2, one with flag 0x20.
+            let (good, deleted) = (e.mem.alloc(0x58), e.mem.alloc(0x58));
+            im_place_array(e, good + 0x48, &[]);
+            im_place_array(e, deleted + 0x48, &[]);
+            e.mem.set_u32(good + 8, 2);
+            e.mem.set_u32(deleted + 8, 0x22);
+            let first = im_info(e, 1, 0x900);
+            e.mem.set_u32(first + 0x54, good);
+            let second = im_info(e, 2, 0x900);
+            e.mem.set_u32(second + 0x54, deleted);
+            im_place_map(e, this + 0x1c, &[(1, first), (2, second)]);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn im_save() {
+    Diff::new(entry!(0x006b_6740, navmesh_info_map::save(Ptr)))
+        .common()
+        // The load/save members' `00401460` byte copy is a crt member: its direct branch runs
+        // in the crt family's own tests.
+        .goes_by_address(&[0x0040_1460])
+        .plain(0x006b_6740)
+        .inputs(&[Input::Of(&[0, 1])]) // byte-swapped words
+        .setup(|e, case| {
+            let this = im_filing(e);
+            e.register(0x0048_55a0, |_, _| ret(0));
+            e.register(0x0048_5680, |_, _| ret(0));
+            e.register(0x0048_5910, |_, _| ret(0));
+            e.register(0x0048_5990, |_, _| ret(0));
+            let swap = case.word(0);
+            e.register_double(0x0040_1500, move |_, _| ret(swap));
+            e.register(0x0040_1080, |e, a| {
+                let word = e.mem.u32(a[0]).swap_bytes();
+                e.mem.set_u32(a[0], word);
+                ret(0)
+            });
+            // The fixed part reads the parent's id word at +0xC, so give it one.
+            let parent = e.mem.alloc(0x10);
+            e.mem.set_u32(parent + 0xc, 0x77);
+            let info = im_info(e, 0x1122_3344, parent);
+            im_place_map(e, this + 0x1c, &[(0x1122_3344, info)]);
+            vec![this]
+        })
+        .run()
+        .assert_same();
 }

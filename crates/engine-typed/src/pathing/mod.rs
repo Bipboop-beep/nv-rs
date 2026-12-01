@@ -73,6 +73,7 @@ pub mod max_cost;
 pub mod mesh_util;
 pub mod message_queue;
 pub mod navmesh;
+pub mod navmesh_info_map;
 pub mod navmesh_misc;
 pub mod navmesh_records;
 pub mod navmeshmath;
@@ -946,6 +947,29 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x0069_a730, navmesh_misc::embedded_lists_new(Ptr) -> Ptr),
         entry!(0x0069_a700, navmesh_misc::pack_edge_descriptor(Ptr, Ptr)),
         entry!(0x0069_ae60, navmesh_misc::compare_keys(Ptr, Ptr) -> u32),
+        // batch 32a: the NavMeshInfoMap (navmeshinfomap): its constructor, the info map's
+        // constructor, the cast/key/cell helpers, filing and unfiling, InitItem, CheckMap,
+        // the form step, the save, the info list and the cell-key-map check.
+        entry!(0x006b_5c30, navmesh_info_map::construct(Ptr) -> Ptr),
+        entry!(0x006b_7d90, navmesh_info_map::info_map_ctor(Ptr, u32) -> Ptr),
+        entry!(0x006b_77b0, navmesh_info_map::cast_cell(Ptr) -> u32),
+        entry!(0x006b_7b30, navmesh_info_map::cell_key_of(Ptr) -> u32),
+        entry!(0x006b_78b0, navmesh_info_map::interior_array(Ptr, Ptr) -> u32),
+        entry!(0x006b_7980, navmesh_info_map::add_to_cell_key_map(Ptr, u32)),
+        entry!(0x006b_7cb0, navmesh_info_map::check_arrays(Ptr) -> bool),
+        entry!(0x006b_68b0, navmesh_info_map::form_step(Ptr, u8)),
+        entry!(0x006b_6b20, navmesh_info_map::clear(Ptr)),
+        entry!(0x006b_63c0, navmesh_info_map::init_item(Ptr)),
+        entry!(0x006b_6910, navmesh_info_map::compare_form(Ptr, Ptr) -> u32),
+        entry!(0x006b_6940, navmesh_info_map::add_nav_mesh_info(Ptr, u32)),
+        entry!(0x006b_6990, navmesh_info_map::remove_nav_mesh_info(Ptr, u32)),
+        entry!(0x006b_6a00, navmesh_info_map::delete_nav_mesh_info(Ptr, u32)),
+        entry!(0x006b_7770, navmesh_info_map::cell_of(Ptr) -> u32),
+        entry!(0x006b_7910, navmesh_info_map::list_all(Ptr, Ptr)),
+        entry!(0x006b_7b70, navmesh_info_map::remove_from_cell_key_map(Ptr, u32)),
+        entry!(0x006b_6c60, navmesh_info_map::check_map(Ptr)),
+        entry!(0x006b_6580, navmesh_info_map::update(Ptr) -> u8),
+        entry!(0x006b_6740, navmesh_info_map::save(Ptr)),
         // The navmesh's record helpers.
         entry!(0x0068_ef50, navmesh_records::get_save_parent_cell(Ptr) -> u32),
         entry!(0x0069_0860, navmesh_records::info_get_mesh(Ptr, Ptr) -> bool),
