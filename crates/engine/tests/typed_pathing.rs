@@ -19,11 +19,12 @@ use engine_typed::pathing::{
     self, activation_listener, arrays, avoid_node, builder_accessors, builder_nodes, builder_run,
     circle, cover_request, covered_move, element_array, geometry, loadsave, location, los,
     los_grid, los_map, los_request, manager_events, manager_messages, manager_result,
-    manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_misc, navmesh_records,
-    navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors, obstacle_listeners,
-    obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors, point, pov,
-    pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search, search_variants,
-    slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport, triangle,
+    manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_loadsave, navmesh_misc,
+    navmesh_records, navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors,
+    obstacle_listeners, obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors,
+    point, pov, pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search,
+    search_variants, slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport,
+    triangle,
 };
 use std::cell::Cell;
 
@@ -957,6 +958,43 @@ const PLAIN: &[(u32, &[u32])] = &[
     (0x006a_c8b0, &[0x0069_0830, 0x006d_cfe0]),
     (0x006a_c3f0, &[0x0069_0830, 0x006d_cfe0]),
     (0x006b_b8b0, &[0x0069_85f0, 0x006a_06f0]),
+    // Batch 31a (the navmesh_loadsave unit): what its translations still reach plainly. The
+    // load helpers reach the other `SetSize` template instances, the int-array constructor and
+    // destructor, the info float store and the already-typed triangle/map members plainly.
+    (
+        0x0069_2950,
+        &[
+            0x0069_4890,
+            0x0069_49d0,
+            0x0069_4b10,
+            0x0069_50f0,
+            0x0069_4de0,
+            0x0069_4e10,
+            0x0069_3d50,
+            0x0069_3b90,
+            0x0069_3b70,
+            0x0069_3d70,
+            0x0069_3d30,
+            0x0069_50d0,
+            0x0069_4660,
+        ],
+    ),
+    // `00693bd0` clamps its value through `00694660` on a stack slot, plainly.
+    (0x0069_3bd0, &[0x0069_4660]),
+    // `006942e0` reaches the six array copies and the two map accessors plainly.
+    (
+        0x0069_42e0,
+        &[
+            0x0069_4e30,
+            0x0069_4ea0,
+            0x0069_4f20,
+            0x0069_4f80,
+            0x0069_4fe0,
+            0x0069_5040,
+        ],
+    ),
+    // `00694500` looks the info up through `00693d70` plainly.
+    (0x0069_4500, &[0x0069_3d70]),
 ];
 
 trait Common {
@@ -19014,4 +19052,771 @@ fn circle_test() {
         .run()
         .assert_same();
     }
+}
+
+// ---- Batch 31a: the navmesh_loadsave unit ----
+
+/// Chunk types of the load test's record (four characters, little-endian).
+const NLS_NVER: u32 = 0x5245_564e;
+const NLS_DATA: u32 = 0x4154_4144;
+const NLS_NVVX: u32 = 0x5856_564e;
+const NLS_NVTR: u32 = 0x5254_564e;
+
+/// A vtable of 0x140 slots, each the stand-in for its slot (the mesh and cell slots used here go
+/// past 0x40).
+fn nls_vtable(e: &mut Engine) -> u32 {
+    let vt = e.mem.alloc(0x140);
+    for slot in (0..0x140).step_by(4) {
+        e.mem.set_u32(vt + slot, VT_FN + slot);
+    }
+    vt
+}
+
+/// A mesh with a vtable, form flags at +8, form id at +0xc, parent cell at +0x24 and info at
+/// +0x104.
+fn nls_mesh(e: &mut Engine, flags: u32, id: u32, cell: u32, info: u32) -> u32 {
+    let m = e.mem.alloc(0x108);
+    let vt = nls_vtable(e);
+    e.mem.set_u32(m, vt);
+    e.mem.set_u32(m + 8, flags);
+    e.mem.set_u32(m + 0xc, id);
+    e.mem.set_u32(m + 0x24, cell);
+    e.mem.set_u32(m + 0x104, info);
+    m
+}
+
+/// Little-endian words as bytes.
+fn nls_bytes(values: &[u32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// A record reader: chunk index at +0, chunk count at +4, chunk types from +8, chunk size at
+/// +0x80, the master flag at +0x90, the data of chunk `i` at `+0x100 + 0x40 * i`.
+fn nls_file(e: &mut Engine, chunks: &[(u32, &[u8])]) -> u32 {
+    let f = e.mem.alloc(0x400);
+    e.mem.set_u32(f + 4, chunks.len() as u32);
+    for (i, (kind, data)) in chunks.iter().enumerate() {
+        let i = i as u32;
+        e.mem.set_u32(f + 8 + 4 * i, *kind);
+        e.mem.write(f + 0x100 + 0x40 * i, data);
+    }
+    f
+}
+
+/// The doubles of the file, form, string, scope and mesh callees `NavMesh::Load` reaches by
+/// address.
+fn nls_load_doubles(e: &mut Engine) {
+    for a in [
+        0x0040_4eb0,
+        0x0040_4ee0, // the scope object's constructor and destructor
+        0x0040_1970,
+        0x0040_f6e0, // the ref-object entry and deleted calls
+        0x0048_5110,
+        0x0048_5d50, // LoadForm, AddCompileIndex
+        0x005b_5e40, // the print
+        0x0040_37b0,
+        0x0040_37d0,
+        0x0040_6f60, // BSStringT's constructor, destructor, sprintf
+        0x0040_1080,
+        0x0040_7a90,
+        0x005a_6b10,
+        0x0041_41e0, // the byte swaps
+        0x0040_1030,
+        0x0040_1460, // free, memcpy
+        0x0069_0d50,
+        0x0068_f6d0,
+        0x0069_10a0,
+        0x0069_86d0,
+        0x0069_59b0, // the mesh calls
+        0x005a_8040,
+        0x006b_6990, // the info map's attach and remove
+        0x0068_ef70, // GetParentSpace
+        0x0072_ba80, // the element destructor
+        0x009f_6540,
+        0x006a_2770,
+        0x005e_f6a0, // the reallocate calls
+        0x0069_b9d0,
+        0x0064_4490,
+        0x005e_f650, // the construct calls
+        0x007c_b2e0,
+        0x009a_4320,
+        0x0084_4c90,
+        0x0051_9270,
+        // array moves, clear flags
+    ] {
+        e.register(a, |_, _| Ret::default());
+    }
+    // SetDelete sets the flag 0x20.
+    e.register(0x0048_4530, |e, a| {
+        let flags = e.mem.u32(a[0] + 8);
+        e.mem.set_u32(a[0] + 8, flags | 0x20);
+        Ret::default()
+    });
+    e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0].max(4))));
+}
+
+/// `BSSimpleArray<unsigned short, 1024>::SetSize`: clear, allocate, reallocate, construct,
+/// destroy, shrink-realloc.
+#[test]
+fn nls_u16_set_size() {
+    Diff::new(entry!(
+        0x005e_ee80,
+        navmesh_loadsave::unsigned_short_set_size(Ptr<_>, u32, bool)
+    ))
+    .common()
+    // The empty path's `typed_call!` at `008454f0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0084_54f0])
+    .plain(0x005e_ee80)
+    .inputs(&[
+        Input::Of(&[0, 2, 6, 9]), // the new count
+        Input::Of(&[0, 1]),       // shrink
+        Input::Of(&[0, 4, 8]),    // the capacity
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        for a in [0x0072_ba80, 0x005e_f6a0, 0x005e_f650] {
+            e.register(a, |_, _| Ret::default());
+        }
+        e.map(0x2000, 0x1000);
+        let capacity = case.word(2);
+        let (data, size) = if capacity == 0 { (0, 0) } else { (0x2000, 3) };
+        let a = array(e, data, size, capacity);
+        vec![a, case.word(0), u32::from(case.word(1) != 0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `NavMesh::Load`: the chunks read, the arrays sized, the parent cell resolved, the info
+/// attached, the mesh checked; the flag 0x20 on entry, a wrong form type and the unresolved
+/// marker each return false their way.
+#[test]
+fn nls_nav_mesh_load() {
+    Diff::new(entry!(
+        0x0069_2950,
+        navmesh_loadsave::nav_mesh_load(Ptr<_>, Ptr) -> bool
+    ))
+    .common()
+    // The compile index `00485d50` (forms family) and the empty cover array's clear `008454f0`
+    // (dispatch family) go by address.
+    .goes_by_address(&[0x0048_5d50, 0x0084_54f0])
+    .plain(0x0069_2950)
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3]), // the case: load, flag 0x20 on entry, wrong form type, unresolved
+        Input::Of(&[0, 1]),       // byte-swap the file
+        Input::Of(&[0, 1]),       // the mesh's form id odd (info found) or even (not)
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        nls_load_doubles(e);
+        // The vtable's allocate slot makes room for 16-byte elements too.
+        e.register(VT_FN + 4, |e, a| ret(e.mem.alloc(a[1].max(1) * 16)));
+        let which = case.word(0);
+        let id = if case.word(2) == 0 {
+            0x0005_0505
+        } else {
+            0x0005_0504
+        };
+        let mesh = nls_mesh(e, if which == 1 { 0x20 } else { 0 }, id, 0, 0);
+        for off in [0x28, 0x38, 0x48, 0x58, 0x78] {
+            let vt = vtable(e);
+            e.mem.set_u32(mesh + off, vt);
+        }
+        // The info map's entry (the map the stand-ins made): its word at +0x10 is the info.
+        let pathing = e.mem.u32(0x011d_ea10);
+        let map = e.mem.u32(pathing + 0x10);
+        let info = e.mem.alloc(0x60);
+        e.mem.set_u32(info + 0x1c, 1); // a world space: no parent-space fix-up
+        e.mem.set_u32(map + 0x10, info);
+        // The detailed-string slot of the mesh's vtable.
+        e.register(VT_FN + 0x90, |_, _| Ret::default());
+        // The load check's byte: set, so the mesh is checked.
+        let chk = e.mem.alloc(0x10);
+        e.mem.set_u8(chk, 1);
+        e.register_double(0x0040_8d60, move |_, _| ret(chk));
+        // The file's doubles.
+        let form_type = if which == 2 { 0x42u8 } else { 0x43 };
+        let swap = case.word(1);
+        e.register_double(0x0047_2660, move |_, _| ret(u32::from(form_type)));
+        e.register_double(0x0040_1680, move |_, _| ret(swap));
+        e.register(0x0040_1660, |e, a| ret(e.mem.u32(a[0] + 0x80)));
+        e.register(0x0047_26b0, |e, a| {
+            let i = e.mem.u32(a[0]);
+            ret(e.mem.u32(a[0] + 8 + 4 * i))
+        });
+        e.register(0x0047_26f0, |e, a| {
+            let i = e.mem.u32(a[0]) + 1;
+            e.mem.set_u32(a[0], i);
+            ret(u32::from(i < e.mem.u32(a[0] + 4)))
+        });
+        e.register(0x0047_2890, |e, a| {
+            let i = e.mem.u32(a[0]);
+            let data = e.mem.bytes(a[0] + 0x100 + 0x40 * i, a[2].min(0x40));
+            e.mem.write(a[1], &data);
+            Ret::default()
+        });
+        e.register(0x0047_1c20, |e, a| ret(e.mem.u32(a[0] + 0x90)));
+        // The record: version 11, the DATA chunk, two vertices and one triangle.
+        let triangles = if which == 3 { 0x1000_0000 } else { 1 };
+        let version = nls_bytes(&[11]);
+        let data = nls_bytes(&[0x777, 2, triangles, 0, 0, 0]);
+        let vertices = nls_bytes(&[1, 2, 3, 4, 5, 6]);
+        let triangle = nls_bytes(&[0x0102_0304, 0x0506_0708, 0x090a_0b0c, 0x0d0e_0f10]);
+        let file = nls_file(
+            e,
+            &[
+                (NLS_NVER, &version),
+                (NLS_DATA, &data),
+                (NLS_NVVX, &vertices),
+                (NLS_NVTR, &triangle),
+            ],
+        );
+        vec![mesh, file]
+    })
+    .run()
+    .assert_same();
+}
+
+/// Toggles flag 0x10 of a triangle.
+#[test]
+fn nls_toggle_flag_10() {
+    Diff::new(entry!(
+        0x0069_3bb0,
+        navmesh_loadsave::toggle_flag_10(Ptr<_>)
+    ))
+    .common()
+    .plain(0x0069_3bb0)
+    .inputs(&[Input::Of(FLAGS)])
+    .setup(|e, case| {
+        stand_ins(e);
+        vec![flagged(e, case)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// Stores `value`, clamped to `0..=7` by `00694660` on a stack slot, in bits 13 to 15 of the
+/// triangle's flags.
+#[test]
+fn nls_set_bits_13_15() {
+    Diff::new(entry!(
+        0x0069_3bd0,
+        navmesh_loadsave::set_bits_13_15(Ptr<_>, u16)
+    ))
+    .common()
+    .plain(0x0069_3bd0)
+    .inputs(&[Input::Of(FLAGS), Input::Of(&[0, 3, 7, 8, 0x20, 0xffff])])
+    .setup(|e, case| {
+        stand_ins(e);
+        vec![flagged(e, case), case.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// Byte-swaps a triangle's flags and its six `u16` slots.
+#[test]
+fn nls_triangle_byte_swap() {
+    Diff::new(entry!(
+        0x0069_3c10,
+        navmesh_loadsave::triangle_byte_swap(Ptr<_>)
+    ))
+    .common()
+    .plain(0x0069_3c10)
+    .inputs(&[Input::Of(FLAGS)])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0040_1080, |_, _| Ret::default());
+        e.register(0x0040_7a90, |_, _| Ret::default());
+        vec![flagged(e, case)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The `NVEX` entry size from version 9: the tail's 6, plus 4.
+#[test]
+fn nls_entry_size_v9() {
+    Diff::new(entry!(0x0069_3cd0, navmesh_loadsave::entry_size_v9(Ptr) -> u32))
+        .common()
+        .plain(0x0069_3cd0)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x20)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `NVEX` entry's tail size: 6, `this` unread.
+#[test]
+fn nls_entry_size_tail() {
+    Diff::new(entry!(0x0069_3cf0, navmesh_loadsave::entry_size_tail(Ptr) -> u32))
+        .common()
+        .plain(0x0069_3cf0)
+        .inputs(&[Input::Word])
+        .setup(|_, case| vec![case.word(0)])
+        .run()
+        .assert_same();
+}
+
+/// The `NVEX` entry size from version 5 to 8: the tail's 6.
+#[test]
+fn nls_entry_size_v5() {
+    Diff::new(entry!(0x0069_3d10, navmesh_loadsave::entry_size_v5(Ptr) -> u32))
+        .common()
+        .plain(0x0069_3d10)
+        .inputs(&[Input::Word])
+        .setup(|e, _| {
+            stand_ins(e);
+            vec![e.mem.alloc(0x20)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `NVEX` entry size before version 5: 0x2e.
+#[test]
+fn nls_entry_size_old() {
+    Diff::new(entry!(0x0069_3db0, navmesh_loadsave::entry_size_old() -> u32))
+        .common()
+        .plain(0x0069_3db0)
+        .inputs(&[Input::Word])
+        .setup(|_, case| vec![case.word(0)])
+        .run()
+        .assert_same();
+}
+
+/// Byte-swaps the six words of a `DATA` chunk.
+#[test]
+fn nls_data_chunk_byte_swap() {
+    Diff::new(entry!(
+        0x0069_3dc0,
+        navmesh_loadsave::data_chunk_byte_swap(Ptr)
+    ))
+    .common()
+    .plain(0x0069_3dc0)
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        stand_ins(e);
+        e.register(0x0040_1080, |_, _| Ret::default());
+        vec![e.mem.alloc(0x20)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The form follow-ups of the flags 0x800 (the info's flag 0x10 set) and 0x20 (the mesh
+/// cleared, the info map's slot +0xc8 called), else `00699b60`.
+#[test]
+fn nls_flags_800_20_follow_up() {
+    Diff::new(entry!(
+        0x0069_3e60,
+        navmesh_loadsave::flags_800_20_follow_up(Ptr<_>)
+    ))
+    .common()
+    // The `00699b60` member (navmesh_edges family) goes by address.
+    .goes_by_address(&[0x0069_9b60])
+    .plain(0x0069_3e60)
+    .inputs(&[Input::Of(&[0, 0x20, 0x800, 0x820])]) // the mesh's form flags
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0069_0d50, |_, _| Ret::default()); // ClearNavMesh
+        e.register(0x0069_9b60, |_, _| Ret::default()); // the flag-0x20-clear call
+        e.register(0x0046_0340, |_, _| ret(0x1234_5601));
+        let info = e.mem.alloc(0x60);
+        let mesh = nls_mesh(e, case.word(0), 0x0005_0505, 0, info);
+        // The info map's vtable and its slot +0xc8.
+        let pathing = e.mem.u32(0x011d_ea10);
+        let map = e.mem.u32(pathing + 0x10);
+        let vt = nls_vtable(e);
+        e.mem.set_u32(map, vt);
+        e.register(VT_FN + 0xc8, |_, _| Ret::default());
+        vec![mesh]
+    })
+    .run()
+    .assert_same();
+}
+
+/// Sets or clears flag 0x10 of the word at +8 (a `NavMeshInfo`'s flags).
+#[test]
+fn nls_info_flag_10() {
+    Diff::new(entry!(
+        0x0069_3ef0,
+        navmesh_loadsave::info_flag_10(Ptr, bool)
+    ))
+    .common()
+    .plain(0x0069_3ef0)
+    .inputs(&[Input::Of(FLAGS), Input::Of(&[0, 1])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let info = e.mem.alloc(0x40);
+        e.mem.set_u32(info + 8, case.word(0));
+        vec![info, u32::from(case.word(1) != 0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `NavMesh::GetFormDetailedString`: the format with the form id, the triangle count and the
+/// parent cell's string (empty without a cell).
+#[test]
+fn nls_detailed_string() {
+    Diff::new(entry!(
+        0x0069_3f30,
+        navmesh_loadsave::get_form_detailed_string(Ptr<_>, Ptr)
+    ))
+    .common()
+    .plain(0x0069_3f30)
+    .inputs(&[Input::Of(&[0, 1])]) // a parent cell or not
+    .setup(|e, case| {
+        stand_ins(e);
+        for a in [0x0040_37b0, 0x0040_37d0, 0x0040_6f60] {
+            e.register(a, |_, _| Ret::default());
+        }
+        e.register(0x0059_bb30, |e, a| ret(e.mem.u32(a[0] + 0x24))); // GetParentCell
+        e.register(VT_FN + 0x90, |_, _| Ret::default()); // the cell's detailed-string slot
+        let cell = if case.word(0) == 0 {
+            0
+        } else {
+            e.mem.alloc(0x40)
+        };
+        if cell != 0 {
+            let vt = nls_vtable(e);
+            e.mem.set_u32(cell, vt);
+        }
+        let mesh = nls_mesh(e, 0, 0x0005_0505, cell, 0);
+        e.map(0x3000, 0x1000);
+        embed_array(e, mesh + 0x38, 0x3000, 12, 12);
+        let result = e.mem.alloc(0x40);
+        vec![mesh, result]
+    })
+    .run()
+    .assert_same();
+}
+
+/// Sets the flag 0x20 to `value`: `SetDelete`, then the mesh's slot +0xc8 with 1, or with 0 when
+/// setting it on a mesh whose file is missing or not a master; when set, the portals fixed and
+/// the info deleted from the map.
+#[test]
+fn nls_set_flag_20() {
+    Diff::new(entry!(
+        0x0069_3fe0,
+        navmesh_loadsave::set_flag_20(Ptr<_>, u8)
+    ))
+    .common()
+    .plain(0x0069_3fe0)
+    .inputs(&[
+        Input::Of(&[0, 1]),    // value
+        Input::Of(&[0, 0x20]), // the current flag 0x20
+        Input::Of(&[0, 1]),    // a file or not
+        Input::Of(&[0, 1]),    // the file is a master
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        for a in [0x0048_4530, 0x0069_53b0, 0x006b_6a00] {
+            e.register(a, |_, _| Ret::default());
+        }
+        let file = if case.word(2) == 0 {
+            0
+        } else {
+            e.mem.alloc(0x300)
+        };
+        e.register_double(0x0048_4e60, move |_, _| ret(file)); // GetFile
+        e.register(0x0047_1c20, |e, a| ret(e.mem.u32(a[0] + 0x90))); // GetMaster
+        if file != 0 {
+            e.mem.set_u32(file + 0x90, case.word(3));
+        }
+        e.register(VT_FN + 0xc8, |_, _| Ret::default());
+        let info = e.mem.alloc(0x60);
+        let mesh = nls_mesh(e, case.word(1), 0x0005_0505, 0, info);
+        vec![mesh, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `00484730(value)` on the form, then the parent cell's slot +0xc8 with 1 when `value` is set
+/// and there is a cell.
+#[test]
+fn nls_set_listed() {
+    Diff::new(entry!(
+        0x0069_4090,
+        navmesh_loadsave::set_listed(Ptr<_>, u8)
+    ))
+    .common()
+    // `00484730` (forms family) goes by address.
+    .goes_by_address(&[0x0048_4730])
+    .plain(0x0069_4090)
+    .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0, 1])]) // value, a parent cell or not
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0048_4730, |_, _| Ret::default());
+        e.register(VT_FN + 0xc8, |_, _| Ret::default());
+        let cell = if case.word(1) == 0 {
+            0
+        } else {
+            e.mem.alloc(0x40)
+        };
+        if cell != 0 {
+            let vt = nls_vtable(e);
+            e.mem.set_u32(cell, vt);
+        }
+        let mesh = nls_mesh(e, 0, 0x0005_0505, cell, 0);
+        vec![mesh, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The file-group record matching: type 6 needs `accept`; types 6, 8 and 9 match the parent
+/// cell's accepted label (not type 8); other types go to the cell's slot +0x110 when `accept`.
+#[test]
+fn nls_group_record_matches() {
+    Diff::new(entry!(
+        0x0069_40e0,
+        navmesh_loadsave::group_record_matches(Ptr<_>, Ptr, u8, u8) -> bool
+    ))
+    .common()
+    // `00485be0` (forms family) goes by address.
+    .goes_by_address(&[0x0048_5be0])
+    .plain(0x0069_40e0)
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 6, 8, 9]), // the group type
+        Input::Of(&[0x77, 0x78]),       // the label
+        Input::Of(&[0, 1]),             // accept
+        Input::Of(&[0, 5]),             // extra
+        Input::Of(&[0, 1]),             // a wrong tag
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.map(0x0118_7000, 0x1000);
+        e.mem.set_u32(0x0118_7020, 0x5055_5247); // the group record tag
+        e.register(0x0059_bb30, |e, a| ret(e.mem.u32(a[0] + 0x24))); // GetParentCell
+        e.register(0x0048_5be0, |_, a| ret(u32::from(a[1] == 0x77))); // same_low_id
+        e.register(VT_FN + 0x110, |_, _| ret(1)); // the cell's group slot
+        let cell = e.mem.alloc(0x40);
+        let vt = nls_vtable(e);
+        e.mem.set_u32(cell, vt);
+        let mesh = nls_mesh(e, 0, 0x0005_0505, cell, 0);
+        let tag = if case.word(4) == 0 {
+            0x5055_5247
+        } else {
+            0x1111
+        };
+        let record = e.mem.alloc(0x14);
+        e.mem.set_u32(record, tag);
+        e.mem.set_u32(record + 8, case.word(1));
+        e.mem.set_u32(record + 0xc, case.word(0));
+        vec![mesh, record, case.word(2), case.word(3)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The group record filled for a record: type 3 or 5 with the cell's key becomes type 6 with
+/// the cell's form id; a type 6 of the cell becomes type 9; nothing for a null result or record.
+#[test]
+fn nls_group_record_for() {
+    Diff::new(entry!(
+        0x0069_41c0,
+        navmesh_loadsave::group_record_for(Ptr<_>, Ptr, Ptr)
+    ))
+    .common()
+    .plain(0x0069_41c0)
+    .inputs(&[
+        Input::Of(&[2, 3, 5, 6]),   // the record's group type
+        Input::Of(&[0x21, 0x3c3c]), // the record's label
+        Input::Of(&[0, 1]),         // a null record
+        Input::Of(&[0, 1]),         // a null result
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.map(0x0118_7000, 0x1000);
+        e.mem.set_u32(0x0118_7020, 0x5055_5247);
+        e.register(0x0059_bb30, |e, a| ret(e.mem.u32(a[0] + 0x24)));
+        e.register(0x0054_4210, |_, _| ret(0x21)); // the cell's key
+        let cell = e.mem.alloc(0x40);
+        let vt = nls_vtable(e);
+        e.mem.set_u32(cell, vt);
+        e.mem.set_u32(cell + 0xc, 0x0000_3c3c); // the cell's form id
+        let mesh = nls_mesh(e, 0, 0x0005_0505, cell, 0);
+        let record = if case.word(2) == 0 {
+            0
+        } else {
+            let r = e.mem.alloc(0x14);
+            e.mem.set_u32(r, 0x5055_5247);
+            e.mem.set_u32(r + 8, case.word(1));
+            e.mem.set_u32(r + 0xc, case.word(0));
+            r
+        };
+        let result = if case.word(3) == 0 {
+            0
+        } else {
+            e.mem.alloc(0x14)
+        };
+        vec![mesh, result, record]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `TESForm::SetFormID(id, 0)` on the mesh.
+#[test]
+fn nls_mesh_set_form_id() {
+    Diff::new(entry!(
+        0x0069_42c0,
+        navmesh_loadsave::mesh_set_form_id(Ptr<_>, u32)
+    ))
+    .common()
+    // `00485c10` (forms family) goes by address.
+    .goes_by_address(&[0x0048_5c10])
+    .plain(0x0069_42c0)
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        e.register(0x0048_5c10, |_, _| Ret::default());
+        let mesh = nls_mesh(e, 0, 0x99, 0, 0);
+        vec![mesh, case.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// Copies the mesh into the mesh the `NiPointer` at `target` holds: the parent cell, the array
+/// copies, the grid, the two map walks and the target's info cleared.
+#[test]
+fn nls_copy_into_other() {
+    Diff::new(entry!(
+        0x0069_42e0,
+        navmesh_loadsave::copy_into_other(Ptr<_>, Ptr)
+    ))
+    .common()
+    // The holder's release `0045cec0` (dispatch family) goes by address.
+    .goes_by_address(&[0x0045_cec0])
+    .plain(0x0069_42e0)
+    .inputs(&[Input::Of(&[0, 1])]) // walk the two maps once or not
+    .setup(|e, case| {
+        stand_ins(e);
+        for a in [
+            0x0069_dd50, // the grid copy
+            0x0063_3c90, // the NiPointer construct
+            0x0069_46a0,
+            0x0069_47e0,
+            0x0069_4c50,
+            0x0069_4d30, // the map set/get
+            0x0072_ba80,
+            0x009f_6540,
+            0x006a_2770, // the set-size callees
+            0x0069_b9d0,
+            0x0064_4490,
+            0x005e_f650, // the constructs
+            0x005e_f6a0,
+            // realloc, door copy
+            0x006c_6200,
+            0x0042_fc00,
+            0x0082_2780,
+            0x0082_2820, // the obstacle array's
+            0x006e_5cc0, // the NiPointer assign
+        ] {
+            e.register(a, |_, _| Ret::default());
+        }
+        e.register(0x0045_cec0, |_, _| Ret::default());
+        e.register(0x0055_9a40, |e, a| {
+            let v = e.mem.u32(a[1]);
+            e.mem.set_u32(a[0], v);
+            Ret::default()
+        });
+        // The maps' first position: null, or one item the get-next double consumes.
+        let item = e.mem.alloc(0x10);
+        let walk = case.word(0) != 0;
+        e.register_double(0x004b_9ba0, move |_, _| ret(u32::from(walk) * item));
+        e.register(0x0069_47e0, |e, a| {
+            e.mem.set_u16(a[2], 7);
+            e.mem.set_u32(a[3], 0xaaaa);
+            e.mem.set_u32(a[1], 0);
+            Ret::default()
+        });
+        e.register(0x0069_4d30, |e, a| {
+            e.mem.set_u16(a[2], 9);
+            e.mem.set_u32(a[3], 0xfeed_beef);
+            e.mem.set_u32(a[1], 0);
+            Ret::default()
+        });
+        // The source mesh: a parent cell, one vertex, the maps.
+        let source = nls_mesh(e, 0, 0x0001_1111, 0x4242, 0);
+        let vdata = e.mem.alloc(0x10);
+        e.mem.set_u32(vdata, 1);
+        embed_array(e, source + 0x28, vdata, 1, 1);
+        let obstacle_map = e.mem.alloc(0x10);
+        let povs = e.mem.alloc(0x10);
+        e.mem.set_u32(source + 0xe0, obstacle_map);
+        e.mem.set_u32(source + 0x88, povs);
+        // The target mesh and the `NiPointer` slot holding it.
+        let target = nls_mesh(e, 0, 0x0002_2222, 0, 0x9999);
+        for off in [0x28, 0x38, 0x48, 0x78, 0xd0, 0x68, 0x98, 0xe4] {
+            let vt = vtable(e);
+            e.mem.set_u32(target + off, vt);
+        }
+        let slot = e.mem.alloc(4);
+        e.mem.set_u32(slot, target);
+        vec![source, slot]
+    })
+    .run()
+    .assert_same();
+}
+
+/// `NavMesh::SetDisableNavMesh`: the info found by id and its loaded mesh; the form's
+/// `SetDisabled`, the info's flag 0x10 and `0069aa20` when enabling.
+#[test]
+fn nls_set_disable_nav_mesh() {
+    Diff::new(entry!(
+        0x0069_4500,
+        navmesh_loadsave::set_disable_nav_mesh(u32, u8) -> bool
+    ))
+    .common()
+    // The pointer holder's construct/destruct (`0042fb00`/`0042fa40`, extra-data family) go by
+    // address.
+    .goes_by_address(&[0x0042_fb00, 0x0042_fa40])
+    .plain(0x0069_4500)
+    .inputs(&[
+        Input::Of(&[0x55, 0x56]), // the id (odd: the info is found)
+        Input::Of(&[0, 1]),       // disable
+        Input::Of(&[0, 1]),       // the info has a loaded mesh
+        Input::Of(&[0, 0x800]),   // the mesh's current flag 0x800
+    ])
+    .setup(|e, case| {
+        stand_ins(e);
+        for a in [0x005b_5e40, 0x0048_4af0, 0x0069_aa20, 0x0042_fa40] {
+            e.register(a, |_, _| Ret::default());
+        }
+        // The holder's constructor makes the temporary and the assign copies it into the slot.
+        e.register(0x0042_fb00, |e, a| {
+            e.mem.set_u32(a[0], 0);
+            ret(a[0])
+        });
+        e.register(0x0046_4ff0, |e, a| {
+            e.mem.set_u32(a[0], a[1]);
+            ret(a[0])
+        });
+        e.register(0x0042_f4c0, |e, a| {
+            let v = e.mem.u32(a[1]);
+            e.mem.set_u32(a[0], v);
+            Ret::default()
+        });
+        // The info map's entry (the map the stand-ins made): its word at +0x10 is the info, found
+        // for an odd key.
+        let pathing = e.mem.u32(0x011d_ea10);
+        let map = e.mem.u32(pathing + 0x10);
+        let info = e.mem.alloc(0x60);
+        e.mem.set_u32(map + 0x10, info);
+        let mesh = nls_mesh(e, case.word(3), case.word(0), 0, info);
+        if case.word(2) != 0 {
+            e.mem.set_u32(info + 0x54, mesh);
+        }
+        vec![case.word(0), case.word(1)]
+    })
+    .run()
+    .assert_same();
 }

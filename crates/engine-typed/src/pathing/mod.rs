@@ -73,6 +73,7 @@ pub mod max_cost;
 pub mod mesh_util;
 pub mod message_queue;
 pub mod navmesh;
+pub mod navmesh_loadsave;
 pub mod navmesh_misc;
 pub mod navmesh_records;
 pub mod navmeshmath;
@@ -1121,6 +1122,42 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006b_b540, circle::direction(Ptr<circle::Segment>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
         entry!(0x006b_bad0, circle::random_in_triangle(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
         entry!(0x006b_b8b0, circle::circle_test(Ptr<Sphere>, Ptr, Ptr<Sphere>) -> bool),
+
+        // Batch 31a: the navmesh_loadsave unit (NavMesh::Load and its chunk helpers, the triangle
+        // flag and byte-swap methods, the form follow-ups, the group records, the mesh copy,
+        // SetDisableNavMesh, BSSimpleArray<unsigned short>::SetSize).
+        entry!(
+            0x005e_ee80,
+            navmesh_loadsave::unsigned_short_set_size(Ptr<SimpleArray>, u32, bool)
+        ),
+        entry!(0x0069_2950, navmesh_loadsave::nav_mesh_load(Ptr<NavMesh>, Ptr) -> bool),
+        entry!(0x0069_3bb0, navmesh_loadsave::toggle_flag_10(Ptr<NavMeshTriangle>)),
+        entry!(0x0069_3bd0, navmesh_loadsave::set_bits_13_15(Ptr<NavMeshTriangle>, u16)),
+        entry!(0x0069_3c10, navmesh_loadsave::triangle_byte_swap(Ptr<NavMeshTriangle>)),
+        entry!(0x0069_3cd0, navmesh_loadsave::entry_size_v9(Ptr) -> u32),
+        entry!(0x0069_3cf0, navmesh_loadsave::entry_size_tail(Ptr) -> u32),
+        entry!(0x0069_3d10, navmesh_loadsave::entry_size_v5(Ptr) -> u32),
+        entry!(0x0069_3db0, navmesh_loadsave::entry_size_old() -> u32),
+        entry!(0x0069_3dc0, navmesh_loadsave::data_chunk_byte_swap(Ptr)),
+        entry!(0x0069_3e60, navmesh_loadsave::flags_800_20_follow_up(Ptr<NavMesh>)),
+        entry!(0x0069_3ef0, navmesh_loadsave::info_flag_10(Ptr, bool)),
+        entry!(
+            0x0069_3f30,
+            navmesh_loadsave::get_form_detailed_string(Ptr<NavMesh>, Ptr)
+        ),
+        entry!(0x0069_3fe0, navmesh_loadsave::set_flag_20(Ptr<NavMesh>, u8)),
+        entry!(0x0069_4090, navmesh_loadsave::set_listed(Ptr<NavMesh>, u8)),
+        entry!(
+            0x0069_40e0,
+            navmesh_loadsave::group_record_matches(Ptr<NavMesh>, Ptr, u8, u8) -> bool
+        ),
+        entry!(
+            0x0069_41c0,
+            navmesh_loadsave::group_record_for(Ptr<NavMesh>, Ptr, Ptr)
+        ),
+        entry!(0x0069_42c0, navmesh_loadsave::mesh_set_form_id(Ptr<NavMesh>, u32)),
+        entry!(0x0069_42e0, navmesh_loadsave::copy_into_other(Ptr<NavMesh>, Ptr)),
+        entry!(0x0069_4500, navmesh_loadsave::set_disable_nav_mesh(u32, u8) -> bool),
 
     ]
 }

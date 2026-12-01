@@ -513,7 +513,7 @@ fn load_data_chunk(
         e.call(FILE_GET_CHUNK_DATA, &args![file, data, 0x18u32]);
     }
     if e.call(FILE_NEEDS_SWAP, &args![file]).bool() {
-        fn_00693dc0(e, Ptr::new(data));
+        e.call(0x0069_3dc0, &args![Ptr::<()>::new(data)]);
     }
     let triangles = word(e, data + 8);
     if triangles >= 0x1000_0000 {
@@ -527,7 +527,10 @@ fn load_data_chunk(
     let count = word(e, data + 0x0c);
     fn_00694b10(e, Ptr::new(mesh + MESH_EXTRA_EDGE_INFO), count, true);
     let count = word(e, data + 0x10);
-    bs_simple_array_unsigned_short_set_size(e, Ptr::new(mesh + MESH_COVER), count, true);
+    e.call(
+        0x005e_ee80,
+        &args![Ptr::<()>::new(mesh + MESH_COVER), count, true],
+    );
     let count = word(e, data + 0x14);
     bs_simple_array_nav_mesh_triangle_door_portal_set_size(
         e,
@@ -651,7 +654,7 @@ fn load_extra_edge_info_chunk(
                     e.call(EDGE_INFO_LOAD_OLD, &args![info, file, converted]);
                 });
             });
-            cursor = fn_00693db0(e).wrapping_add(cursor);
+            cursor = e.call(0x0069_3db0, &args![]).u32().wrapping_add(cursor);
             index += 1;
         }
     } else if version < 9 {
@@ -660,7 +663,10 @@ fn load_extra_edge_info_chunk(
             let info = e.call(ELEMENT_12, &args![infos, index]).u32();
             e.call(EDGE_INFO_LOAD_OLD, &args![info, file, cursor]);
             let info = e.call(ELEMENT_12, &args![infos, index]).u32();
-            cursor = fn_00693d10(e, Ptr::new(info)).wrapping_add(cursor);
+            cursor = e
+                .call(0x0069_3d10, &args![Ptr::<()>::new(info)])
+                .u32()
+                .wrapping_add(cursor);
         }
     } else {
         let count = array_size(e, infos);
@@ -668,7 +674,10 @@ fn load_extra_edge_info_chunk(
             let info = e.call(ELEMENT_12, &args![infos, index]).u32();
             e.call(EDGE_INFO_LOAD, &args![info, file, cursor]);
             let info = e.call(ELEMENT_12, &args![infos, index]).u32();
-            cursor = fn_00693cd0(e, Ptr::new(info)).wrapping_add(cursor);
+            cursor = e
+                .call(0x0069_3cd0, &args![Ptr::<()>::new(info)])
+                .u32()
+                .wrapping_add(cursor);
         }
     }
     e.call(FREE, &args![buffer]);
@@ -745,10 +754,10 @@ fn load_chunk(
             for index in 0..count {
                 if swap(e) {
                     let triangle = e.call(ELEMENT_16, &args![triangles, index]).u32();
-                    fn_00693c10(e, Ptr::new(triangle));
+                    e.call(0x0069_3c10, &args![Ptr::<()>::new(triangle)]);
                 }
                 let triangle = e.call(ELEMENT_16, &args![triangles, index]).u32();
-                fn_00693bd0(e, Ptr::new(triangle), 0);
+                e.call(0x0069_3bd0, &args![Ptr::<()>::new(triangle), 0u32]);
             }
         }
         CHUNK_NVGD => {
@@ -829,7 +838,7 @@ fn load_upgrade(e: &mut Engine, this: Ptr<NavMesh>, version: i32, old_portals: u
                 .call(MESH_GET_TRIANGLE, &args![mesh, index & 0xffff])
                 .ptr::<NavMeshTriangle>();
             if fn_00693b90(e, triangle) {
-                fn_00693bb0(e, triangle);
+                e.call(0x0069_3bb0, &args![triangle]);
             }
         }
     }
@@ -1076,7 +1085,12 @@ pub fn fn_00693c10(e: &mut Engine, this: Ptr<NavMeshTriangle>) {
 /// Size of an `NVEX` entry from version 9: [`fn_00693cf0`] on `this + 4`,
 /// plus 4 (10).
 pub fn fn_00693cd0(e: &mut Engine, this: Ptr) -> u32 {
-    fn_00693cf0(e, Ptr::new(this.addr().wrapping_add(4))).wrapping_add(4)
+    e.call(
+        0x0069_3cf0,
+        &args![Ptr::<()>::new(this.addr().wrapping_add(4))],
+    )
+    .u32()
+    .wrapping_add(4)
 }
 
 // Translated from 00693cf0 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1089,7 +1103,11 @@ pub fn fn_00693cf0(_e: &mut Engine, _unused_0: Ptr) -> u32 {
 /// Size of an `NVEX` entry from version 5 to 8: [`fn_00693cf0`] on
 /// `this + 4` (6; the result stays in `EAX`).
 pub fn fn_00693d10(e: &mut Engine, this: Ptr) -> u32 {
-    fn_00693cf0(e, Ptr::new(this.addr().wrapping_add(4)))
+    e.call(
+        0x0069_3cf0,
+        &args![Ptr::<()>::new(this.addr().wrapping_add(4))],
+    )
+    .u32()
 }
 
 // Translated from 00693d30 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -1146,8 +1164,8 @@ pub fn fn_00693dc0(e: &mut Engine, this: Ptr) {
 pub fn fn_00693e60(e: &mut Engine, this: Ptr<NavMesh>) {
     let mesh = this.addr();
     if typed_call!(leaf::FAMILY, 0x0044_0da0, leaf::form_flag_800(e, mesh)) {
-        let info = e.call(MESH_GET_INFO, &args![mesh]).ptr();
-        fn_00693ef0(e, info, true);
+        let info: Ptr = e.call(MESH_GET_INFO, &args![mesh]).ptr();
+        e.call(0x0069_3ef0, &args![info, true]);
     }
     if flag_20(e, mesh) {
         let map = nav_mesh_info_map(e);
@@ -1388,19 +1406,21 @@ pub fn fn_006942e0(e: &mut Engine, this: Ptr<NavMesh>, target: Ptr) {
         while word(e, position) != 0 {
             e.call(POINTER_CONSTRUCT, &args![pointer, 0u32]);
             let map = word(e, mesh + MESH_OBSTACLE_MAP);
-            fn_006947e0(
-                e,
-                Ptr::new(map),
-                Ptr::new(position),
-                Ptr::new(key_slot),
-                Ptr::new(pointer),
+            e.call(
+                0x0069_47e0,
+                &args![
+                    Ptr::<()>::new(map),
+                    Ptr::<()>::new(position),
+                    Ptr::<()>::new(key_slot),
+                    Ptr::<()>::new(pointer)
+                ],
             );
             e.call(POINTER_COPY, &args![copy, pointer]);
             let value = word(e, copy);
             let key = e.mem.u16(key_slot);
             let target_mesh = other(e);
             let target_map = word(e, target_mesh + MESH_OBSTACLE_MAP);
-            fn_006946a0(e, Ptr::new(target_map), key, value);
+            e.call(0x0069_46a0, &args![Ptr::<()>::new(target_map), key, value]);
             e.call(POINTER_RELEASE, &args![pointer]);
         }
 
@@ -1408,17 +1428,22 @@ pub fn fn_006942e0(e: &mut Engine, this: Ptr<NavMesh>, target: Ptr) {
         let first = e.call(MAP_GET_FIRST_POS, &args![povs]).u32();
         e.mem.set_u32(position, first);
         while word(e, position) != 0 {
-            fn_00694d30(
-                e,
-                Ptr::new(povs),
-                Ptr::new(position),
-                Ptr::new(key_slot),
-                Ptr::new(pointer),
+            e.call(
+                0x0069_4d30,
+                &args![
+                    Ptr::<()>::new(povs),
+                    Ptr::<()>::new(position),
+                    Ptr::<()>::new(key_slot),
+                    Ptr::<()>::new(pointer)
+                ],
             );
             let value = word(e, pointer);
             let key = e.mem.u16(key_slot);
             let target_mesh = other(e);
-            fn_00694c50(e, Ptr::new(target_mesh + MESH_POVS), key, value);
+            e.call(
+                0x0069_4c50,
+                &args![Ptr::<()>::new(target_mesh + MESH_POVS), key, value],
+            );
         }
     });
 
@@ -1466,7 +1491,7 @@ pub fn nav_mesh_set_disable_nav_mesh(e: &mut Engine, id: u32, disable: u8) -> bo
         if current != disable {
             let mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot));
             e.call(FORM_SET_DISABLED, &args![mesh, disable]);
-            fn_00693ef0(e, info, disable != 0);
+            e.call(0x0069_3ef0, &args![info, disable != 0]);
             if disable == 0 {
                 let mesh = typed_call!(leaf::FAMILY, 0x0055_9450, leaf::word_at_0(e, slot));
                 e.call(MESH_ENABLED_CALL, &args![mesh]);
@@ -1543,12 +1568,6 @@ pub fn ni_t_map_base_obstacle_data_set_at(e: &mut Engine, this: Map, key: u16, v
     });
 }
 
-/// [`ni_t_map_base_obstacle_data_set_at`] under its address name, for the
-/// calls inside this unit.
-fn fn_006946a0(e: &mut Engine, this: Map, key: u16, value: u32) {
-    ni_t_map_base_obstacle_data_set_at(e, this, key, value);
-}
-
 // Translated from 006947e0 (decompiled, FalloutNV.exe 1.4.0.525)
 /// `NiTMapBase<..unsigned short, NiPointer<ObstacleData>>::GetNext` (Xbox
 /// PDB): stores the item at `*position`'s key at `key` and assigns its value
@@ -1565,11 +1584,6 @@ pub fn ni_t_map_base_obstacle_data_get_next(
     e.mem.set_u16(key.addr(), item_key);
     e.call(POINTER_ASSIGN, &args![value, item + OBSTACLE_ITEM_VALUE]);
     map_advance(e, this, position, item);
-}
-
-/// [`ni_t_map_base_obstacle_data_get_next`] under its address name.
-fn fn_006947e0(e: &mut Engine, this: Map, position: Ptr, key: Ptr, value: Ptr) {
-    ni_t_map_base_obstacle_data_get_next(e, this, position, key, value);
 }
 
 // Translated from 00694890 (decompiled, FalloutNV.exe 1.4.0.525)
