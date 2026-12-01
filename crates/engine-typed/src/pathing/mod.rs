@@ -73,6 +73,7 @@ pub mod max_cost;
 pub mod mesh_util;
 pub mod message_queue;
 pub mod navmesh;
+pub mod navmesh_info_map;
 pub mod navmesh_misc;
 pub mod navmesh_records;
 pub mod navmeshmath;
@@ -1122,5 +1123,29 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x006b_bad0, circle::random_in_triangle(Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>, Ptr<NiPoint3>) -> Ptr<NiPoint3>),
         entry!(0x006b_b8b0, circle::circle_test(Ptr<Sphere>, Ptr, Ptr<Sphere>) -> bool),
 
+        // batch 32b: the NavMeshInfoMap's maps of navmesh infos (navmeshinfomap): the chained
+        // map's iterator step, the three maps' base constructors, constructors, destructor
+        // bodies and scalar deleting destructors, and the GetAllNavMeshInfo array's item
+        // constructor and rebuild.
+        entry!(0x006b_7f20, navmesh_info_map::map_step(Ptr, Ptr, Ptr, Ptr)),
+        entry!(0x006b_7eb0, navmesh_info_map::info_map_base_new(Ptr, u32) -> Ptr),
+        entry!(0x006b_8060, navmesh_info_map::world_map_base_new(Ptr, u32) -> Ptr),
+        entry!(0x006b_8160, navmesh_info_map::cell_map_base_new(Ptr, u32) -> Ptr),
+        entry!(0x006b_7dc0, navmesh_info_map::world_map_new(Ptr, u32) -> Ptr),
+        entry!(0x006b_7df0, navmesh_info_map::cell_map_new(Ptr, u32) -> Ptr),
+        entry!(0x006b_8030, navmesh_info_map::info_map_base_dtor(Ptr)),
+        entry!(0x006b_8130, navmesh_info_map::world_map_base_dtor(Ptr)),
+        entry!(0x006b_8250, navmesh_info_map::cell_map_base_dtor(Ptr)),
+        entry!(0x006b_7fd0, navmesh_info_map::info_map_dtor(Ptr)),
+        entry!(0x006b_80d0, navmesh_info_map::world_map_dtor(Ptr)),
+        entry!(0x006b_81f0, navmesh_info_map::cell_map_dtor(Ptr)),
+        entry!(0x006b_7e20, navmesh_info_map::info_map_scalar_delete(Ptr, u32) -> Ptr),
+        entry!(0x006b_7e50, navmesh_info_map::world_map_scalar_delete(Ptr, u32) -> Ptr),
+        entry!(0x006b_7e80, navmesh_info_map::cell_map_scalar_delete(Ptr, u32) -> Ptr),
+        entry!(0x006b_8280, navmesh_info_map::info_map_base_scalar_delete(Ptr, u32) -> Ptr),
+        entry!(0x006b_82b0, navmesh_info_map::world_map_base_scalar_delete(Ptr, u32) -> Ptr),
+        entry!(0x006b_82e0, navmesh_info_map::cell_map_base_scalar_delete(Ptr, u32) -> Ptr),
+        entry!(0x006d_fcb0, navmesh_info_map::info_item_new(Ptr, u32, u32) -> Ptr),
+        entry!(0x006d_fba0, navmesh_info_map::info_array_rebuild(Ptr, Ptr)),
     ]
 }

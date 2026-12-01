@@ -19,11 +19,12 @@ use engine_typed::pathing::{
     self, activation_listener, arrays, avoid_node, builder_accessors, builder_nodes, builder_run,
     circle, cover_request, covered_move, element_array, geometry, loadsave, location, los,
     los_grid, los_map, los_request, manager_events, manager_messages, manager_result,
-    manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_misc, navmesh_records,
-    navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors, obstacle_listeners,
-    obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors, point, pov,
-    pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search, search_variants,
-    slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport, triangle,
+    manager_state, mark_set, max_cost, mesh_util, navmesh, navmesh_info_map, navmesh_misc,
+    navmesh_records, navmeshmath, navsearch, obstacle, obstacle_data, obstacle_listener_ctors,
+    obstacle_listeners, obstacle_manager, obstacle_ops, pathbuilder, pathfind, pathfind_accessors,
+    point, pov, pov_arrays, pov_search, pov_search_misc, raycast, request, requests, search,
+    search_variants, slpoint, smoother, smoother_arrays, smoother_pov, task_messages, teleport,
+    triangle,
 };
 use std::cell::Cell;
 
@@ -19014,4 +19015,468 @@ fn circle_test() {
         .run()
         .assert_same();
     }
+}
+
+// ---- The NavMeshInfoMap's maps (navmeshinfomap, batch 32b) ----
+
+/// A chained hash map whose virtual slot +4 answers `key % 4`, with entries (next, key, value)
+/// in its bucket table. The case's shape picks where the iterator starts: 0 the first of a
+/// two-entry chain in bucket 0, 1 the chain's end with an entry in bucket 2, 2 the chain's end
+/// with the later buckets empty, 3 an entry in the last bucket.
+fn nim_map(e: &mut Engine, shape: u32) -> (u32, u32) {
+    let buckets = 4u32;
+    e.register_double(VT_FN + 0x10, move |_, a| ret(a[1] % buckets));
+    let vt = e.mem.alloc(8);
+    e.mem.set_u32(vt, 0);
+    e.mem.set_u32(vt + 4, VT_FN + 0x10);
+    let map = e.mem.alloc(0x10);
+    let table = e.mem.alloc(4 * buckets);
+    e.mem.set_u32(map, vt);
+    e.mem.set_u32(map + 4, buckets);
+    e.mem.set_u32(map + 8, table);
+    let entry = |e: &mut Engine, next: u32, key: u32, value: u32| {
+        let en = e.mem.alloc(0xc);
+        e.mem.set_u32(en, next);
+        e.mem.set_u32(en + 4, key);
+        e.mem.set_u32(en + 8, value);
+        en
+    };
+    let start = match shape {
+        0 => {
+            let second = entry(e, 0, 8, 0xbbbb);
+            let first = entry(e, second, 4, 0xaaaa);
+            e.mem.set_u32(table, first);
+            first
+        }
+        1 => {
+            let third = entry(e, 0, 10, 0xcccc);
+            e.mem.set_u32(table + 8, third);
+            let second = entry(e, 0, 4, 0xaaaa);
+            e.mem.set_u32(table, second);
+            second
+        }
+        2 => {
+            let second = entry(e, 0, 4, 0xaaaa);
+            e.mem.set_u32(table, second);
+            second
+        }
+        _ => {
+            let third = entry(e, 0, 15, 0xdddd);
+            e.mem.set_u32(table + 12, third);
+            third
+        }
+    };
+    let out = e.mem.alloc(0xc);
+    e.mem.set_u32(out, start);
+    (map, out)
+}
+
+#[test]
+fn nim_map_step() {
+    Diff::new(entry!(
+        0x006b_7f20,
+        navmesh_info_map::map_step(Ptr, Ptr, Ptr, Ptr)
+    ))
+    .common()
+    .plain(0x006b_7f20)
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let (map, out) = nim_map(e, case.word(0));
+        vec![map, out, out + 4, out + 8]
+    })
+    .run()
+    .assert_same();
+}
+
+/// A map object with its vtable preset and its bucket array at +8, for the constructors and
+/// destructors.
+fn nim_map_object(e: &mut Engine, case: &Case) -> u32 {
+    let this = e.mem.alloc(0x10);
+    e.mem.set_u32(this, case.word(0));
+    e.mem.set_u32(this + 8, case.word(0).wrapping_mul(2));
+    this
+}
+
+#[test]
+fn nim_info_map_base_new() {
+    Diff::new(entry!(0x006b_7eb0, navmesh_info_map::info_map_base_new(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006b_7eb0)
+        .inputs(&[
+            Input::Of(&[0, 0x0106_c194, 0xdead_beef]),
+            Input::Of(&[0, 1, 3, 0x40, 0x2719]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            map_stubs(e);
+            let this = e.mem.alloc(0x10);
+            e.mem.set_u32(this, case.word(0));
+            vec![this, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn nim_world_map_base_new() {
+    Diff::new(entry!(0x006b_8060, navmesh_info_map::world_map_base_new(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006b_8060)
+        .inputs(&[
+            Input::Of(&[0, 0x0106_c1b4, 0xdead_beef]),
+            Input::Of(&[0, 1, 3, 0x40, 0x67]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            map_stubs(e);
+            let this = e.mem.alloc(0x10);
+            e.mem.set_u32(this, case.word(0));
+            vec![this, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn nim_cell_map_base_new() {
+    Diff::new(entry!(0x006b_8160, navmesh_info_map::cell_map_base_new(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006b_8160)
+        .inputs(&[
+            Input::Of(&[0, 0x0106_c1d4, 0xdead_beef]),
+            Input::Of(&[0, 1, 3, 0x40, 0x3f1]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            map_stubs(e);
+            let this = e.mem.alloc(0x10);
+            e.mem.set_u32(this, case.word(0));
+            vec![this, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn nim_world_map_new() {
+    Diff::new(entry!(0x006b_7dc0, navmesh_info_map::world_map_new(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006b_7dc0)
+        .inputs(&[
+            Input::Of(&[0, 0x0106_c1b4, 0xdead_beef]),
+            Input::Of(&[0, 1, 3, 0x40, 0x67]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            map_stubs(e);
+            let this = e.mem.alloc(0x10);
+            e.mem.set_u32(this, case.word(0));
+            vec![this, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn nim_cell_map_new() {
+    Diff::new(entry!(0x006b_7df0, navmesh_info_map::cell_map_new(Ptr, u32) -> Ptr))
+        .common()
+        .plain(0x006b_7df0)
+        .inputs(&[
+            Input::Of(&[0, 0x0106_c1d4, 0xdead_beef]),
+            Input::Of(&[0, 1, 3, 0x40, 0x3f1]),
+        ])
+        .setup(|e, case| {
+            stand_ins(e);
+            map_stubs(e);
+            let this = e.mem.alloc(0x10);
+            e.mem.set_u32(this, case.word(0));
+            vec![this, case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn nim_info_map_base_dtor() {
+    Diff::new(entry!(
+        0x006b_8030,
+        navmesh_info_map::info_map_base_dtor(Ptr)
+    ))
+    .common()
+    .plain(0x006b_8030)
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        map_stubs(e);
+        vec![nim_map_object(e, case)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn nim_world_map_base_dtor() {
+    Diff::new(entry!(
+        0x006b_8130,
+        navmesh_info_map::world_map_base_dtor(Ptr)
+    ))
+    .common()
+    .plain(0x006b_8130)
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        map_stubs(e);
+        vec![nim_map_object(e, case)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn nim_cell_map_base_dtor() {
+    Diff::new(entry!(
+        0x006b_8250,
+        navmesh_info_map::cell_map_base_dtor(Ptr)
+    ))
+    .common()
+    .plain(0x006b_8250)
+    .inputs(&[Input::Word])
+    .setup(|e, case| {
+        stand_ins(e);
+        map_stubs(e);
+        vec![nim_map_object(e, case)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn nim_info_map_dtor() {
+    Diff::new(entry!(0x006b_7fd0, navmesh_info_map::info_map_dtor(Ptr)))
+        .common()
+        .plain(0x006b_7fd0)
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            stand_ins(e);
+            map_stubs(e);
+            vec![nim_map_object(e, case)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn nim_world_map_dtor() {
+    Diff::new(entry!(0x006b_80d0, navmesh_info_map::world_map_dtor(Ptr)))
+        .common()
+        .plain(0x006b_80d0)
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            stand_ins(e);
+            map_stubs(e);
+            vec![nim_map_object(e, case)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn nim_cell_map_dtor() {
+    Diff::new(entry!(0x006b_81f0, navmesh_info_map::cell_map_dtor(Ptr)))
+        .common()
+        .plain(0x006b_81f0)
+        .inputs(&[Input::Word])
+        .setup(|e, case| {
+            stand_ins(e);
+            map_stubs(e);
+            vec![nim_map_object(e, case)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// A map object and the scalar-deleting flag, for the six scalar deleting destructors.
+fn nim_map_delete_args(e: &mut Engine, case: &Case) -> Vec<u32> {
+    stand_ins(e);
+    map_stubs(e);
+    vec![nim_map_object(e, case), case.word(1)]
+}
+
+#[test]
+fn nim_info_map_scalar_delete() {
+    Diff::new(entry!(
+        0x006b_7e20,
+        navmesh_info_map::info_map_scalar_delete(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006b_7e20)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(nim_map_delete_args)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn nim_world_map_scalar_delete() {
+    Diff::new(entry!(
+        0x006b_7e50,
+        navmesh_info_map::world_map_scalar_delete(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006b_7e50)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(nim_map_delete_args)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn nim_cell_map_scalar_delete() {
+    Diff::new(entry!(
+        0x006b_7e80,
+        navmesh_info_map::cell_map_scalar_delete(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006b_7e80)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(nim_map_delete_args)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn nim_info_map_base_scalar_delete() {
+    Diff::new(entry!(
+        0x006b_8280,
+        navmesh_info_map::info_map_base_scalar_delete(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006b_8280)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(nim_map_delete_args)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn nim_world_map_base_scalar_delete() {
+    Diff::new(entry!(
+        0x006b_82b0,
+        navmesh_info_map::world_map_base_scalar_delete(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006b_82b0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(nim_map_delete_args)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn nim_cell_map_base_scalar_delete() {
+    Diff::new(entry!(
+        0x006b_82e0,
+        navmesh_info_map::cell_map_base_scalar_delete(Ptr, u32) -> Ptr
+    ))
+    .common()
+    .plain(0x006b_82e0)
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 2, 3])])
+    .setup(nim_map_delete_args)
+    .run()
+    .assert_same();
+}
+
+/// The item's two constructors (`006e1070`, `006df200`) are pathing members now: they run for
+/// real on both sides.
+#[test]
+fn nim_info_item_new() {
+    Diff::new(entry!(0x006d_fcb0, navmesh_info_map::info_item_new(Ptr, u32, u32) -> Ptr))
+        .common()
+        .plain(0x006d_fcb0)
+        .inputs(&[Input::Word, Input::Word])
+        .setup(|e, case| {
+            stand_ins(e);
+            let this = e.mem.alloc(0x1c);
+            e.mem.set_u32(this, 0x9999);
+            vec![this, case.word(0), case.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+/// The `GetAllNavMeshInfo` rebuild: the navmesh's count and value word, the heap, the array's
+/// release, reserve and append. The case's first word is the shape: 0 rebuilds from a null
+/// cached word, 1 returns at once (cached word set, size equal to the count), 2 rebuilds with a
+/// stale size, 3 rebuilds with the allocation failing; the second word is the count.
+#[test]
+fn nim_info_array_rebuild() {
+    Diff::new(entry!(
+        0x006d_fba0,
+        navmesh_info_map::info_array_rebuild(Ptr, Ptr)
+    ))
+    .common()
+    .plain(0x006d_fba0)
+    .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, case| {
+        stand_ins(e);
+        let shape = case.word(0);
+        let count = case.word(1);
+        // The navmesh the `navmesh` word points to, with its info word at +0x104 (what the
+        // pathing member `0068efb0` reads).
+        let nav_mesh = e.mem.alloc(0x110);
+        e.mem.set_u32(nav_mesh + 0x104, 0x00ab_cd01);
+        let holder = e.mem.alloc(4);
+        e.mem.set_u32(holder, nav_mesh);
+        e.register_double(0x0069_11c0, move |_, _| ret(count));
+        e.register_double(0x0040_1000, move |e, a| {
+            log(e, 0x1000, a[0]);
+            if shape == 3 {
+                ret(0)
+            } else {
+                ret(e.mem.alloc(a[0].max(4)))
+            }
+        });
+        e.register(0x0084_54f0, |e, a| {
+            log(e, 0x54f0, a[0]);
+            log(e, 0x54f1, a[1]);
+            ret(0)
+        });
+        e.register(0x0084_b5c0, |e, a| {
+            log(e, 0xb5c0, a[0]);
+            log(e, 0xb5c1, a[1]);
+            ret(0)
+        });
+        e.register(0x007c_b2e0, |e, a| {
+            log(e, 0xb2e0, a[0]);
+            log(e, 0xb2e1, e.mem.u32(a[1]));
+            ret(0)
+        });
+        // The item's two constructors (`006e1070`, `006df200`) are pathing members: they run for
+        // real on both sides.
+        let this = e.mem.alloc(0x14);
+        let data = e.mem.alloc(0x40);
+        e.mem.set_u32(this, 0x1234);
+        e.mem.set_u32(this + 4, data);
+        e.mem.set_u32(
+            this + 8,
+            if shape == 1 {
+                count
+            } else {
+                count.wrapping_add(1)
+            },
+        );
+        e.mem.set_u32(
+            this + 0x10,
+            if shape == 1 || shape == 2 {
+                0x00ab_cd01
+            } else {
+                0
+            },
+        );
+        vec![this, holder]
+    })
+    .run()
+    .assert_same();
 }
