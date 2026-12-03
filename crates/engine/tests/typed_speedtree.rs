@@ -32,10 +32,10 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
-    self, branch, frond_a, frond_b, frond_c, frond_e, frond_g, frond_h, idvspline, idvspline_map,
-    idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d,
-    speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j,
-    speedtreert_k,
+    self, branch, frond_a, frond_b, frond_c, frond_e, frond_f, frond_g, frond_h, idvspline,
+    idvspline_map, idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b, speedtreert_c,
+    speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i,
+    speedtreert_j, speedtreert_k,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -119,6 +119,7 @@ const PAGES: &[u32] = &[
     0x0102_9000,
     0x0103_0000,
     0x0103_4000,
+    0x0104_e000,
     0x0106_6000,
     0x0106_b000,
     0x0108_c000,
@@ -7502,7 +7503,6 @@ const LEAF_INFO_RESIZE: u32 = 0x00b3_cf40;
 const WIND_SET_UP: u32 = 0x00b3_7510;
 const LEAF_TABLE_BUILD: u32 = 0x00b2_8480;
 const LEAF_TEX_COORD: u32 = 0x00b2_8720;
-const FROND_TEX_COORD: u32 = 0x00b1_c6d0;
 const GEOMETRY_PASS: u32 = 0x00b2_ed70;
 const MATRIX_IDENTITY: u32 = 0x00b3_ccb0;
 const LEAF_TRANSFORM: u32 = 0x00b2_8280;
@@ -7543,7 +7543,6 @@ fn compute_callees(e: &mut Engine) {
         WIND_SET_UP,
         LEAF_TABLE_BUILD,
         LEAF_TEX_COORD,
-        FROND_TEX_COORD,
         GEOMETRY_PASS,
         MATRIX_IDENTITY,
         LEAF_TRANSFORM,
@@ -9983,4 +9982,292 @@ fn idvspline_map_erase() {
         })
         .run()
         .assert_same();
+}
+
+// ---- The frond engine's geometry building (frond_f) ----
+
+/// `CFrondEngine`'s fields the geometry builders read.
+const FROND_GEOMETRY: u32 = 0x00;
+const FROND_LIGHTING: u32 = 0x04;
+const FROND_BLADES: u32 = 0x3c;
+const FROND_PROFILE: u32 = 0x40;
+const FROND_PROFILE_SEGMENTS: u32 = 0x44;
+const FROND_LOD_LEVELS: u32 = 0x68;
+const FROND_MIN_LENGTH: u32 = 0x7c;
+const FROND_MIN_CROSS: u32 = 0x80;
+/// `SFrondGuide`'s fields.
+const GUIDE_RADIUS: u32 = 0x1c;
+const GUIDE_MAP_INDEX: u32 = 0x20;
+const GUIDE_OFFSET_ANGLE: u32 = 0x24;
+const GUIDE_VERTICES_PER_VERTEX: u32 = 0x34;
+/// The exe's constants these functions read.
+const FROND_BLADE_ANGLE: u32 = 0x0104_ed58;
+const FROND_HALF_FLOAT: u32 = 0x0101_6248;
+const FROND_MINIMUM_NORMAL: u32 = 0x010a_54ec;
+const FROND_TEXTURE_SCALE: u32 = 0x010a_54e8;
+const FROND_ANGLE_OFFSET: u32 = 0x011f_8c9c;
+const FLIP_TEXTURE_FLAG: u32 = 0x011f_8b79;
+/// The C runtime's `atan2`.
+const FROND_ATAN2: u32 = 0x00ec_9760;
+
+/// A frond engine block with the geometry and lighting engine at their offsets.
+fn frond_building_engine(e: &mut Engine, geometry: u32, lighting: u32) -> u32 {
+    let this = block(e, 0x84, &[]);
+    e.mem.set_u32(this + FROND_GEOMETRY, geometry);
+    e.mem.set_u32(this + FROND_LIGHTING, lighting);
+    this
+}
+
+/// A guide at `at` whose vertex vector holds `vertices` of 0x38 bytes, with `spare` room.
+fn frond_guide(e: &mut Engine, at: u32, vertices: &[&[u32]], spare: u32) -> u32 {
+    vector(e, at, 0x38, vertices, spare);
+    at
+}
+
+/// A guide vertex (14 words): position, transform rows, cross-section weight, wind group.
+fn frond_vertex(position: [u32; 3], rows: [[u32; 3]; 3], weight: u32, group: u32) -> [u32; 14] {
+    let mut w = [0u32; 14];
+    w[..3].copy_from_slice(&position);
+    for (r, row) in rows.iter().enumerate() {
+        w[3 + 3 * r..6 + 3 * r].copy_from_slice(row);
+    }
+    w[12] = weight;
+    w[13] = group;
+    w
+}
+
+/// The identity transform's nine words.
+const FROND_IDENTITY: [[u32; 3]; 3] = [[ONE, 0, 0], [0, ONE, 0], [0, 0, ONE]];
+
+/// The constants and stand-ins the frond geometry builders share.
+fn frond_geometry_world(e: &mut Engine) {
+    world(e);
+    e.mem.set_u64(FROND_BLADE_ANGLE, 180.0f64.to_bits());
+    e.mem.set_u32(FROND_HALF_FLOAT, 0.5f32.to_bits());
+    e.mem.set_u32(FROND_MINIMUM_NORMAL, 0.1f32.to_bits());
+    e.mem.set_u32(FROND_TEXTURE_SCALE, 0.999f32.to_bits());
+    e.mem.set_u32(FROND_ANGLE_OFFSET, 0.0f32.to_bits());
+    e.mem.set_u8(FLIP_TEXTURE_FLAG, 0);
+}
+
+/// The `atan2` stand-in the profile builder reaches, and a real sample spline for its profile.
+fn frond_profile_doubles(e: &mut Engine) -> u32 {
+    e.register(FROND_ATAN2, |_, a| ret_f(dbl(a, 0).atan2(dbl(a, 2))));
+    idv_world(e);
+    e.register(IDV_GET_UNIFORM, |_, _| ret_f(0.25));
+    idv_spline_with_samples(e, 500, 0x4000_0000, 0x4080_0000, 0x3f00_0000, |k| {
+        k as f32 / 499.0
+    })
+}
+
+#[test]
+fn frond_f_blade_strips() {
+    // No geometry; then one or two blades over a one- or three-vertex guide, at two offsets.
+    Diff::new(entry!(
+        0x00b1_aed0,
+        frond_f::blade_strips(Ptr, u16, u32, Ptr)
+    ))
+    .tree()
+    .inputs(&[
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[1, 3]),
+        Input::Of(&[0, 1]),
+        Input::Of(&[7, 100]),
+    ])
+    .max_cases(8)
+    .max_calls(1_000_000)
+    .setup(|e, c| {
+        world(e);
+        let geometry = if c.word(0) == 0 {
+            0
+        } else {
+            geometry(e, 0, 0, 0, 2)
+        };
+        let this = frond_building_engine(e, geometry, 0);
+        e.mem
+            .set_u32(this + FROND_BLADES, if c.word(0) == 2 { 2 } else { 1 });
+        let at = block(e, 0x38, &[]);
+        let elements: Vec<[u32; 14]> = (0..c.word(1)).map(|_| [0u32; 14]).collect();
+        let refs: Vec<&[u32]> = elements.iter().map(|w| w.as_slice()).collect();
+        frond_guide(e, at, &refs, c.word(1));
+        vec![this, c.word(2), c.word(3), at]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_f_cross_section_strips() {
+    // No geometry; one lod level and three, at levels 0 and 1; the guide has three vertices.
+    Diff::new(entry!(
+        0x00b1_b960,
+        frond_f::cross_section_strips(Ptr, u32, u32, Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[0, 1])])
+    .max_cases(6)
+    .max_calls(1_000_000)
+    .setup(|e, c| {
+        world(e);
+        let geometry = if c.word(0) == 0 {
+            0
+        } else {
+            geometry(e, 0, 0, 0, 2)
+        };
+        let this = frond_building_engine(e, geometry, 0);
+        e.mem
+            .set_u32(this + FROND_LOD_LEVELS, if c.word(0) == 1 { 1 } else { 3 });
+        e.mem.set_u32(this + FROND_MIN_LENGTH, 1);
+        e.mem.set_u32(this + FROND_MIN_CROSS, 1);
+        let at = block(e, 0x38, &[]);
+        let elements: Vec<[u32; 14]> = (0..3).map(|_| [0u32; 14]).collect();
+        let refs: Vec<&[u32]> = elements.iter().map(|w| w.as_slice()).collect();
+        frond_guide(e, at, &refs, 3);
+        e.mem.set_u32(at + GUIDE_VERTICES_PER_VERTEX, 5);
+        vec![this, c.word(1), 100, at]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_f_upload_tex_coords() {
+    // The coordinate vector holds 0, 3 or 9 floats (0, 1 or 3 vertices); flip off and on; two
+    // texture indices. The eight floats include a signalling NaN, -0 and negatives.
+    Diff::new(entry!(
+        0x00b1_c6d0,
+        frond_f::upload_tex_coords(Ptr, Ptr, u8, Ptr, u8)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 3, 9]), Input::Flag, Input::Of(&[0, 2])])
+    .max_cases(12)
+    .max_calls(1_000_000)
+    .setup(|e, c| {
+        world(e);
+        e.mem.set_u8(FLIP_TEXTURE_FLAG, 0);
+        let g = geometry(e, 0, 0, 0, 1);
+        fill_vector(e, g + 0x88, 4, c.word(0), 0, float_word);
+        let coords = block(
+            e,
+            8,
+            &[ONE, 0x8000_0000, TWO, 0x7f80_0001, HALF, MINUS_ONE, 0, NAN],
+        );
+        vec![0, g, c.word(2), coords, c.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_f_profile_points() {
+    // One, two and three profile segments; the radius swept.
+    Diff::new(entry!(
+        0x00b1_be50,
+        frond_f::profile_points(Ptr, Ptr, Ptr, Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[1, 2, 3]), Input::F32Swept(0x3f80_0000)])
+    .float_sweep(4)
+    .max_cases(3)
+    .max_calls(1_000_000)
+    .setup(|e, c| {
+        frond_geometry_world(e);
+        let profile = frond_profile_doubles(e);
+        e.mem.set_u32(FROND_ANGLE_OFFSET, 0.25f32.to_bits());
+        let this = block(e, 0x84, &[]);
+        e.mem.set_u32(this + FROND_PROFILE, profile);
+        e.mem.set_u32(this + FROND_PROFILE_SEGMENTS, c.word(0));
+        let guide = block(e, 0x38, &[]);
+        e.mem.set_u32(guide + GUIDE_RADIUS, c.f32(1).to_bits());
+        let points = block(e, 0x18, &[]);
+        vector(e, points, 0x0c, &[], 16);
+        let normals = block(e, 0x18, &[]);
+        vector(e, normals, 0x0c, &[], 16);
+        vec![this, guide, points, normals]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_f_blade_geometry() {
+    // One or two blades, a guide of two or three vertices, weighting off and on.
+    Diff::new(entry!(0x00b1_9ad0, frond_f::blade_geometry(Ptr, Ptr)))
+        .tree()
+        .family(&scene::SCENE)
+        .inputs(&[
+            Input::Of(&[1, 2]),
+            Input::Of(&[2, 3]),
+            Input::Flag,
+            Input::Of(&[0, 3]),
+        ])
+        .max_cases(8)
+        .max_calls(1_000_000)
+        .setup(|e, c| {
+            frond_geometry_world(e);
+            let g = geometry(e, 0, c.word(2), 0, 1);
+            let lighting = block(e, 4, &[]);
+            let this = frond_building_engine(e, g, lighting);
+            e.mem.set_u32(this + FROND_BLADES, c.word(0));
+            let at = block(e, 0x38, &[]);
+            let vertices: Vec<[u32; 14]> = (0..c.word(1))
+                .map(|k| {
+                    frond_vertex(
+                        [0, 0, 0x4000_0000 + k],
+                        FROND_IDENTITY,
+                        0x3f00_0000 + k,
+                        k + 1,
+                    )
+                })
+                .collect();
+            let refs: Vec<&[u32]> = vertices.iter().map(|w| w.as_slice()).collect();
+            frond_guide(e, at, &refs, c.word(1));
+            e.mem.set_u32(at + GUIDE_RADIUS, 0x3f80_0000);
+            e.mem.set_u8(at + GUIDE_MAP_INDEX, c.word(3) as u8);
+            e.mem.set_u32(at + GUIDE_OFFSET_ANGLE, 0x3e80_0000);
+            vec![this, at]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_f_cross_section_geometry() {
+    // A guide of two vertices, three profile segments, weighting off and on.
+    Diff::new(entry!(
+        0x00b1_b000,
+        frond_f::cross_section_geometry(Ptr, Ptr)
+    ))
+    .tree()
+    .family(&scene::SCENE)
+    .inputs(&[Input::Flag, Input::Of(&[1, 3])])
+    .max_calls(1_000_000)
+    .setup(|e, c| {
+        frond_geometry_world(e);
+        let profile = frond_profile_doubles(e);
+        let g = geometry(e, 0, c.word(0), 0, 1);
+        let lighting = block(e, 4, &[]);
+        let this = frond_building_engine(e, g, lighting);
+        e.mem.set_u32(this + FROND_PROFILE, profile);
+        e.mem.set_u32(this + FROND_PROFILE_SEGMENTS, 3);
+        let at = block(e, 0x38, &[]);
+        let vertices: Vec<[u32; 14]> = (0..2)
+            .map(|k| {
+                frond_vertex(
+                    [0, 0, 0x4000_0000 + k],
+                    FROND_IDENTITY,
+                    0x3f00_0000 + k,
+                    k + 1,
+                )
+            })
+            .collect();
+        let refs: Vec<&[u32]> = vertices.iter().map(|w| w.as_slice()).collect();
+        frond_guide(e, at, &refs, 2);
+        e.mem.set_u32(at + GUIDE_RADIUS, c.word(1));
+        e.mem.set_u8(at + GUIDE_MAP_INDEX, 3);
+        e.mem.set_u32(at + GUIDE_OFFSET_ANGLE, 0x3e80_0000);
+        vec![this, at]
+    })
+    .run()
+    .assert_same();
 }

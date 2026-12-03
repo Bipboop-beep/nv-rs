@@ -26,6 +26,7 @@ pub mod frond_a;
 pub mod frond_b;
 pub mod frond_c;
 pub mod frond_e;
+pub mod frond_f;
 pub mod frond_g;
 pub mod frond_h;
 pub mod idvspline;
@@ -239,6 +240,14 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b1_8b20, frond_e::vertex_construct(Ptr) -> Ptr),
         entry!(0x00b1_8b70, frond_e::end_guide(Ptr, f32)),
         entry!(0x00b1_d100, frond_e::texture_construct(Ptr) -> Ptr),
+
+        // the frond engine's geometry building.
+        entry!(0x00b1_9ad0, frond_f::blade_geometry(Ptr, Ptr)),
+        entry!(0x00b1_aed0, frond_f::blade_strips(Ptr, u16, u32, Ptr)),
+        entry!(0x00b1_b000, frond_f::cross_section_geometry(Ptr, Ptr)),
+        entry!(0x00b1_b960, frond_f::cross_section_strips(Ptr, u32, u32, Ptr)),
+        entry!(0x00b1_be50, frond_f::profile_points(Ptr, Ptr, Ptr, Ptr)),
+        entry!(0x00b1_c6d0, frond_f::upload_tex_coords(Ptr, Ptr, u8, Ptr, u8)),
         // the frond engine's `std::vector` code and the `CVec3` store.
         entry!(0x00b1_add0, frond_c::vec3_store(Ptr, f32, f32, f32)),
         entry!(0x00b1_e1e0, frond_c::push_texture(Ptr, Ptr)),

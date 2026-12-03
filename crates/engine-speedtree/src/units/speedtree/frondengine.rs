@@ -989,7 +989,7 @@ pub fn c_frond_engine_compute(
                 }
                 let lod = vector_at(e, lods, 0, 0x18);
                 let guide = vector_at(e, lod, guide_index, 0x38);
-                fn_00b19ad0(e, this, Ptr::new(guide));
+                e.call(0x00b1_9ad0, &args![this, guide]);
                 guide_index += 1;
             }
             let mut level = 0u16;
@@ -1010,7 +1010,7 @@ pub fn c_frond_engine_compute(
                     let first_lod = vector_at(e, lods, 0, 0x18);
                     let first_guide = vector_at(e, first_lod, guide_index, 0x38);
                     let start = e.mem.u32(first_guide + 0x30);
-                    fn_00b1aed0(e, this, level, start, Ptr::new(guide));
+                    e.call(0x00b1_aed0, &args![this, u32::from(level), start, guide]);
                     guide_index += 1;
                 }
                 level = level.wrapping_add(1);
@@ -1025,7 +1025,7 @@ pub fn c_frond_engine_compute(
                 }
                 let lod = vector_at(e, lods, 0, 0x18);
                 let guide = vector_at(e, lod, guide_index, 0x38);
-                fn_00b1b000(e, this, Ptr::new(guide));
+                e.call(0x00b1_b000, &args![this, guide]);
                 guide_index += 1;
             }
             let mut level = 0u16;
@@ -1054,7 +1054,7 @@ pub fn c_frond_engine_compute(
                         .call(0x00b1_db00, &args![Ptr::<()>::new(first_lod), guide_index])
                         .ptr::<()>();
                     let start = e.mem.u32(first_guide.addr() + 0x30);
-                    fn_00b1b960(e, this, u32::from(level), start, Ptr::new(guide));
+                    e.call(0x00b1_b960, &args![this, u32::from(level), start, guide]);
                     guide_index += 1;
                 }
                 level = level.wrapping_add(1);
@@ -1669,7 +1669,7 @@ pub fn fn_00b1b000(e: &mut Engine, this: Ptr<CFrondEngine>, guide: Ptr<SFrondGui
         let scratch = |k: u32| f + 0x160 + 0x0C * k;
         e.call(CVEC3_VECTOR_CONSTRUCT, &args![points]);
         e.call(CVEC3_VECTOR_CONSTRUCT, &args![normals]);
-        fn_00b1be50(e, this, guide, Ptr::new(points), Ptr::new(normals));
+        e.call(0x00b1_be50, &args![this, guide, points, normals]);
         let per_vertex = vector_len(e, points, 0x0C);
         e.mem.set_u32(g + 0x34, per_vertex);
         let geometry = e.get(this, CFrondEngine::m_pGeometry);
