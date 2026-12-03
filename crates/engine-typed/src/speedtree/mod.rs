@@ -22,6 +22,7 @@ use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::{entry, AbiFn};
 use frond_d::idv_format_string_entry;
 
+pub mod billboardleaf;
 pub mod branch;
 pub mod frond_a;
 pub mod frond_b;
@@ -35,6 +36,9 @@ pub mod idvspline;
 pub mod idvspline_map;
 pub mod idvspline_vector;
 pub mod indexedgeometry;
+pub mod layout;
+pub mod leafinfo;
+pub mod leaflod;
 pub mod speedtreert_a;
 pub mod speedtreert_b;
 pub mod speedtreert_c;
@@ -116,6 +120,25 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b1_5600, branch::clear_flares(Ptr)),
         entry!(0x00b1_6950, branch::int_range(u32, u32, u32, u32, u8) -> u32),
         entry!(0x00b3_2350, branch::clear_ints(Ptr)),
+        // the Xbox PDB unit `SpeedTree/billboardleaf`: the leaf's lifetime, lighting, colour, parse
+        // and the file-access byte read.
+        entry!(0x00b3_f070, billboardleaf::cbillboard_leaf_scalar_deleting_destructor(Ptr<layout::CBillboardLeaf>, u32) -> Ptr<layout::CBillboardLeaf>),
+        entry!(0x00b4_0150, billboardleaf::fn_00b40150(Ptr<layout::CBillboardLeaf>) -> Ptr<layout::CBillboardLeaf>),
+        entry!(0x00b4_0210, billboardleaf::cbillboard_leaf_adjust_static_lighting(Ptr<layout::CBillboardLeaf>, Ptr, Ptr, f32)),
+        entry!(0x00b4_02d0, billboardleaf::fn_00b402d0(Ptr<layout::CBillboardLeaf>, Ptr<layout::CBillboardLeaf>) -> Ptr<layout::CBillboardLeaf>),
+        entry!(0x00b4_03a0, billboardleaf::fn_00b403a0(Ptr<layout::CBillboardLeaf>) -> Ptr<layout::CBillboardLeaf>),
+        entry!(0x00b4_0430, billboardleaf::cbillboard_leaf_get_color(Ptr<layout::CBillboardLeaf>, Ptr) -> Ptr),
+        entry!(0x00b4_04c0, billboardleaf::cbillboard_leaf_set_color(Ptr<layout::CBillboardLeaf>, Ptr, u8)),
+        entry!(0x00b4_05c0, billboardleaf::cbillboard_leaf_parse(Ptr<layout::CTreeFileAccess>) -> Ptr<layout::CBillboardLeaf>),
+        entry!(0x00b4_0800, billboardleaf::fn_00b40800(Ptr<layout::CTreeFileAccess>) -> u8),
+        // the Xbox PDB unit `SpeedTree/leafinfo`: the leaf tables, the parse, the texture's
+        // constructor and the texture vector's resize.
+        entry!(0x00b3_cf40, leafinfo::sidv_leaf_info_init_tables(Ptr<layout::SIdvLeafInfo>, i32)),
+        entry!(0x00b3_d1b0, leafinfo::sidv_leaf_info_parse(Ptr<layout::SIdvLeafInfo>, Ptr)),
+        entry!(0x00b3_d720, leafinfo::fn_00b3d720(Ptr<layout::SIdvLeafTexture>) -> Ptr<layout::SIdvLeafTexture>),
+        entry!(0x00b3_d910, leafinfo::texture_vector_resize(Ptr, u32, leafinfo::LeafTextureArg)),
+        // the Xbox PDB unit `SpeedTree/leaflod`: the `std::vector<bool>` length check.
+        entry!(0x00b4_29d0, leaflod::fn_00b429d0(Ptr)),
         // the Xbox PDB unit `SpeedTree/indexedgeometry`.
         entry!(0x00b2_fb30, indexedgeometry::set_num_lod_levels(Ptr, u16)),
         entry!(0x00b2_fc50, indexedgeometry::transform_coords(Ptr, Ptr)),

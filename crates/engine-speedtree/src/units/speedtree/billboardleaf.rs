@@ -115,13 +115,17 @@ layout! {
     /// reads it: the read position and the byte vector's first and end
     /// pointers (the PC vector carries two more words than the Xbox one in
     /// front of them).
-    pub struct CTreeFileAccess: 0x18 {
+    pub struct CTreeFileAccess: 0x1c {
         /// `m_nIndex` (Xbox PDB): the next byte to read.
         0x00 m_nIndex: u32,
+        /// The container proxy (iterator checking).
+        0x04 proxy: u32,
         /// `m_vMemory._Myfirst`: `unsigned char*`.
         0x10 m_vMemoryFirst: Ptr,
         /// `m_vMemory._Mylast`: `unsigned char*`.
         0x14 m_vMemoryLast: Ptr,
+        /// `m_vMemory._Myend`: `unsigned char*`.
+        0x18 m_vMemoryEnd: Ptr,
     }
 }
 
@@ -208,14 +212,14 @@ pub fn cbillboard_leaf_adjust_static_lighting(
         let half: f64 = e.global(HALF);
         let shaped = ((cosine as f64 + one) * half) as f32;
         let factor = (shaped as f64 * (1.0 - weight as f64) + weight as f64) as f32;
-        let color_ptr = cbillboard_leaf_get_color(e, this, Ptr::new(color));
+        let color_ptr = e.call(0x00b4_0430, &args![this, color]).ptr::<()>();
         let scaled_ptr = e
             .call(
                 VEC3_SCALE_COPY,
                 &args![color_ptr, scaled, x87_quiet(factor)],
             )
             .ptr::<()>();
-        cbillboard_leaf_set_color(e, this, scaled_ptr, 1);
+        e.call(0x00b4_04c0, &args![this, scaled_ptr, 1u32]);
     });
 }
 
@@ -265,10 +269,10 @@ pub fn fn_00b403a0(e: &mut Engine, this: Ptr<CBillboardLeaf>) -> Ptr<CBillboardL
     let copy = if memory.is_null() {
         Ptr::NULL
     } else {
-        fn_00b40150(e, memory)
+        e.call(0x00b4_0150, &args![memory]).ptr::<CBillboardLeaf>()
     };
-    fn_00b402d0(e, copy, this);
-    copy
+    e.call(0x00b4_02d0, &args![copy, this])
+        .ptr::<CBillboardLeaf>()
 }
 
 // Translated from 00b40430 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -377,7 +381,7 @@ fn parse_in_frame(e: &mut Engine, file: Ptr<CTreeFileAccess>, frame: u32) -> Ptr
     let leaf = if memory.is_null() {
         Ptr::NULL
     } else {
-        fn_00b40150(e, memory)
+        e.call(0x00b4_0150, &args![memory]).ptr::<CBillboardLeaf>()
     };
     let mut tag = e.call(PARSE_INT, &args![file]).u32();
     loop {
@@ -389,11 +393,11 @@ fn parse_in_frame(e: &mut Engine, file: Ptr<CTreeFileAccess>, frame: u32) -> Ptr
                 e.set(leaf, CBillboardLeaf::m_lColor, color);
             }
             1 => {
-                let angle = fn_00b40800(e, file);
+                let angle = e.call(0x00b4_0800, &args![file]).u8();
                 e.set(leaf, CBillboardLeaf::m_ucAngleIndex, angle);
             }
             2 => {
-                let scale = fn_00b40800(e, file);
+                let scale = e.call(0x00b4_0800, &args![file]).u8();
                 e.set(leaf, CBillboardLeaf::m_ucColorScale, scale);
             }
             4 | 9 => {
@@ -407,11 +411,11 @@ fn parse_in_frame(e: &mut Engine, file: Ptr<CTreeFileAccess>, frame: u32) -> Ptr
                 copy_vec3(e, parsed, leaf.addr().wrapping_add(target));
             }
             5 => {
-                let texture = fn_00b40800(e, file);
+                let texture = e.call(0x00b4_0800, &args![file]).u8();
                 e.set(leaf, CBillboardLeaf::m_ucTextureIndex, texture);
             }
             6 => {
-                let weight = fn_00b40800(e, file);
+                let weight = e.call(0x00b4_0800, &args![file]).u8();
                 let range: f64 = e.global(BYTE_RANGE);
                 e.set(
                     leaf,
@@ -541,6 +545,15 @@ mod tests {
 
     fn leaf(e: &mut Engine) -> Ptr<CBillboardLeaf> {
         e.new_object()
+    }
+
+    #[test]
+    fn the_file_access_layout_is_the_pc_one() {
+        // The PC std::vector carries the proxy word and the end pointer: 0x1c bytes in all.
+        assert_eq!(CTreeFileAccess::SIZE, 0x1c);
+        assert_eq!(CTreeFileAccess::m_vMemoryFirst.off, 0x10);
+        assert_eq!(CTreeFileAccess::m_vMemoryLast.off, 0x14);
+        assert_eq!(CTreeFileAccess::m_vMemoryEnd.off, 0x18);
     }
 
     #[test]

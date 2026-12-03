@@ -32,10 +32,11 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
-    self, branch, frond_a, frond_b, frond_c, frond_d, frond_e, frond_f, frond_g, frond_h,
-    idvspline, idvspline_map, idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b,
-    speedtreert_c, speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h,
-    speedtreert_i, speedtreert_j, speedtreert_k, treeengine, treeengine_parse,
+    self, billboardleaf, branch, frond_a, frond_b, frond_c, frond_d, frond_e, frond_f, frond_g,
+    frond_h, idvspline, idvspline_map, idvspline_vector, indexedgeometry, layout, leafinfo,
+    leaflod, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e,
+    speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j, speedtreert_k,
+    treeengine, treeengine_parse,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -7502,7 +7503,6 @@ const TREE_LIGHTING_ENGINE: u32 = 0x0c;
 /// The callees of `Compute` that are not native, by address.
 const COMPUTE_SEED: u32 = 0x00b2_c0c0;
 const COMPUTE_LEAF_FLOAT: u32 = 0x00b2_af80;
-const LEAF_INFO_RESIZE: u32 = 0x00b3_cf40;
 const WIND_SET_UP: u32 = 0x00b3_7510;
 const LEAF_TABLE_BUILD: u32 = 0x00b2_8480;
 const LEAF_TEX_COORD: u32 = 0x00b2_8720;
@@ -7540,7 +7540,6 @@ fn compute_callees(e: &mut Engine) {
     for address in [
         COMPUTE_SEED,
         COMPUTE_LEAF_FLOAT,
-        LEAF_INFO_RESIZE,
         WIND_SET_UP,
         LEAF_TABLE_BUILD,
         LEAF_TEX_COORD,
@@ -11255,10 +11254,8 @@ const TP_STRING_ASSIGN: u32 = 0x0044_a580;
 const TP_STRING_COMPARE: u32 = 0x00ac_9da0;
 const TP_STRING_NPOS: u32 = 0x0101_73f0;
 const TP_HEADER_TEXT_POINTER: u32 = 0x011a_d36c;
-const TP_LEAF_INFO_PARSE: u32 = 0x00b3_d1b0;
 const TP_WIND_INFO_PARSE: u32 = 0x00b4_08b0;
 const TP_BRANCH_INFO_PARSE: u32 = 0x00b3_f8e0;
-const TP_BILLBOARD_LEAF_PARSE: u32 = 0x00b4_05c0;
 const TP_CXX_THROW: u32 = 0x00ec_7894;
 const TP_DEFAULT_LEAF_REDUCTION: u32 = 0x0101_e2bc;
 const TP_TEXTURES_CLEAR: u32 = 0x00b2_df90;
@@ -11384,11 +11381,17 @@ fn speedtree_treeengine_parse() {
             e.mem.set_u32(TP_HEADER_TEXT_POINTER, text);
             let (ints, floats, bytes): (&[u32], &[u32], &[u8]) = match scenario {
                 0 => (
-                    &[0x3e8, 0x3ea, 0x7d1, 0x3eb, 0x3ec, 0x3f3, 0x3e9],
+                    &[
+                        0x3e8, 0x3ea, 0x7d1, 0x3eb, 0x3ec, 0xbc0, 5, 0x3ed, 0x3f3, 0x3e9,
+                    ],
                     &[0x4248_0000],
                     &[],
                 ),
-                1 => (&[0x3e8, 0x3ec, 0x3e9, 0x1b58, 0, 0x1b59], &[], &[0]),
+                1 => (
+                    &[0x3e8, 0x3ec, 0xbc0, 5, 0x3ed, 0x3e9, 0x1b58, 0, 0x1b59],
+                    &[],
+                    &[0],
+                ),
                 2 => (&[0x3e7], &[], &[]),
                 3 => (&[0x3e8], &[], &[]),
                 _ => (&[0x3e8, 0x1234], &[], &[]),
@@ -11396,7 +11399,6 @@ fn speedtree_treeengine_parse() {
             scripted_words(e, TP_PARSE_INT, ints);
             scripted_floats(e, TP_PARSE_FLOAT, floats);
             e.register_double(TP_PEEK_INT, |_, _| ret(0x1b58));
-            e.register_double(TP_LEAF_INFO_PARSE, |_, _| Ret::default());
             e.register_double(TP_WIND_INFO_PARSE, |_, _| Ret::default());
             let t = tree_engine(e);
             if scenario == 0 {
@@ -11514,17 +11516,14 @@ fn speedtree_treeengine_parse_leaf_cluster() {
         });
         e.register_double(TP_EH_VECTOR_DESTRUCT, quiet);
         let ints: &[u32] = match c.word(0) {
-            0 => &[2, 0x1b5a, 0x1b5c, 0x1b5c, 0x1b5b, 0x1b5a, 0x1b5b, 0x1b59],
+            0 => &[
+                2, 0x1b5a, 0x1b5c, 0x1b65, 77, 0x1b5d, 0x1b5c, 0x1b65, 77, 0x1b5d, 0x1b5b, 0x1b5a,
+                0x1b5b, 0x1b59,
+            ],
             1 => &[1, 0x1b5a, 0x1b5b, 0x1b5a],
             _ => &[1, 0x7],
         };
         scripted_words(e, TP_PARSE_INT, ints);
-        let counter = block(e, 4, &[0xc0]);
-        e.register_double(TP_BILLBOARD_LEAF_PARSE, move |e, _| {
-            let n = e.mem.u32(counter).wrapping_add(1);
-            e.mem.set_u32(counter, n);
-            ret(n)
-        });
         let t = tree_engine(e);
         if c.word(0) == 0 {
             let block = block(e, 4 + 0x18 * 3, &[3]);
@@ -11744,4 +11743,504 @@ fn speedtree_treeengine_erase_one() {
     })
     .run()
     .assert_same();
+}
+
+// ---- The billboard leaf, the leaf info and the leaf lod (billboardleaf, leafinfo, leaflod) ----
+
+const BL_CAMERA_CONSTRUCTOR: u32 = 0x00b3_f030;
+const BL_CAMERA_DESTRUCTOR: u32 = 0x00b3_f0a0;
+const BL_CAMERA_ASSIGN: u32 = 0x00b3_f0c0;
+const BL_OPERATOR_DELETE: u32 = 0x0040_1030;
+const BL_VEC3_SCALE_IN_PLACE: u32 = 0x00b2_8440;
+const BL_PARSE_WORD: u32 = 0x00b3_ede0;
+const BL_PARSE_VECTOR3: u32 = 0x00b3_ef80;
+const BL_TEXTURE_VECTOR_CLEAR: u32 = 0x00b2_df90;
+const BL_TEXTURE_COPY: u32 = 0x00b2_e680;
+const BL_TEXTURE_VECTOR_INSERT: u32 = 0x00b3_dbd0;
+const BL_TEXTURE_ITERATOR_ADVANCE: u32 = 0x00b3_e390;
+const BL_TEXTURE_VECTOR_ERASE: u32 = 0x00b2_e250;
+const BL_FTOL: u32 = 0x00ec_62c0;
+const BL_RUNTIME_ERROR_FROM_STRING: u32 = 0x0044_a310;
+const BL_STRING_FROM_C: u32 = 0x0044_a4c0;
+const BL_TIME_OFFSET_RANGE: u32 = 0x0102_2958;
+const BL_DEFAULT_COLOR: u32 = 0x0103_0ff0;
+const BL_DEFAULT_COLOR_VARIANCE: u32 = 0x0101_df44;
+const BL_DEFAULT_ORIGIN_X: u32 = 0x0101_6248;
+const BL_DEFAULT_SIZE: u32 = 0x010a_587c;
+const BL_DEFAULT_SIZE_USED: u32 = 0x0101_7b78;
+const BL_STRING_NPOS: u32 = 0x0101_73f0;
+
+/// The leaf-info globals the texture constructor reads.
+fn bl_leaf_constants(e: &mut Engine) {
+    e.map(0x0101_d000, 0x1000);
+    e.mem.set_u32(BL_TIME_OFFSET_RANGE, 10000.0f32.to_bits());
+    e.mem.set_u32(BL_DEFAULT_COLOR, 0.8f32.to_bits());
+    e.mem.set_u32(BL_DEFAULT_COLOR_VARIANCE, 0.2f32.to_bits());
+    e.mem.set_u32(BL_DEFAULT_ORIGIN_X, 0.5f32.to_bits());
+    e.mem.set_u32(BL_DEFAULT_SIZE, 0.12f32.to_bits());
+    e.mem.set_u32(BL_DEFAULT_SIZE_USED, 10.0f32.to_bits());
+    e.mem.set_u32(BL_STRING_NPOS, u32::MAX);
+}
+
+/// A `CVec3` at `at` from three floats.
+fn bl_vec3(e: &mut Engine, at: u32, values: [f32; 3]) {
+    for (i, value) in values.iter().enumerate() {
+        e.mem.set_f32(at + 4 * i as u32, *value);
+    }
+}
+
+#[test]
+fn speedtree_billboard_leaf_destructor() {
+    Diff::new(entry!(
+        0x00b3_f070,
+        billboardleaf::cbillboard_leaf_scalar_deleting_destructor(
+            Ptr<layout::CBillboardLeaf>,
+            u32,
+        )
+            -> Ptr<layout::CBillboardLeaf>
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        world(e);
+        e.register(BL_CAMERA_DESTRUCTOR, quiet);
+        e.register(BL_OPERATOR_DELETE, quiet);
+        let leaf = block(e, 0x4c, &[]);
+        vec![leaf, c.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_billboard_leaf_constructor() {
+    Diff::new(entry!(
+        0x00b4_0150,
+        billboardleaf::fn_00b40150(Ptr<layout::CBillboardLeaf>) -> Ptr<layout::CBillboardLeaf>
+    ))
+    .tree()
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        world(e);
+        e.register(BL_CAMERA_CONSTRUCTOR, quiet);
+        vec![block(e, 0x4c, &[0xdead_beef; 0x13])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_billboard_leaf_get_color() {
+    Diff::new(entry!(
+        0x00b4_0430,
+        billboardleaf::cbillboard_leaf_get_color(Ptr<layout::CBillboardLeaf>, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Word, Input::Word])
+    .setup(|e, c| {
+        world(e);
+        let leaf = block(e, 0x4c, &[]);
+        e.mem.set_u32(leaf + 0x14, c.word(0));
+        vec![leaf, block(e, 12, &[])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_billboard_leaf_set_color() {
+    // A colour above 1, below 0, a NaN and an ordinary one, scaled and not.
+    const SCENARIOS: [([f32; 3], u8); 6] = [
+        ([2.0, -1.0, 0.5], 0),
+        ([2.0, -1.0, 0.5], 255),
+        ([0.0, 1.0, 1.0], 51),
+        ([f32::NAN, 0.25, 0.75], 0),
+        ([f32::NAN, 0.25, 0.75], 1),
+        ([0.5, 0.5, 0.5], 1),
+    ];
+    Diff::new(entry!(
+        0x00b4_04c0,
+        billboardleaf::cbillboard_leaf_set_color(Ptr<layout::CBillboardLeaf>, Ptr, u8)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
+    .setup(|e, c| {
+        world(e);
+        e.register(BL_FTOL, ftol_double);
+        e.register(BL_VEC3_SCALE_IN_PLACE, |e, a| {
+            for i in 0..3 {
+                let value = e.mem.f32(a[0] + 4 * i) * f32::from_bits(a[1]);
+                e.mem.set_f32(a[0] + 4 * i, value);
+            }
+            Ret::default()
+        });
+        let (values, scale) = SCENARIOS[c.word(0) as usize];
+        let leaf = block(e, 0x4c, &[]);
+        e.mem.set_u8(leaf + 0x18, scale);
+        let color = block(e, 12, &[]);
+        bl_vec3(e, color, values);
+        vec![leaf, color, u32::from(scale != 0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_billboard_leaf_adjust_static_lighting() {
+    Diff::new(entry!(
+        0x00b4_0210,
+        billboardleaf::cbillboard_leaf_adjust_static_lighting(
+            Ptr<layout::CBillboardLeaf>,
+            Ptr,
+            Ptr,
+            f32,
+        )
+    ))
+    .tree()
+    .inputs(&[
+        Input::Of(&[0, 1]),
+        Input::Of(&[0]),
+        Input::Of(&[0]),
+        Input::F32,
+    ])
+    .setup(|e, c| {
+        world(e);
+        e.register(BL_FTOL, ftol_double);
+        e.register(BL_VEC3_SCALE_IN_PLACE, |e, a| {
+            for i in 0..3 {
+                let value = e.mem.f32(a[0] + 4 * i) * f32::from_bits(a[1]);
+                e.mem.set_f32(a[0] + 4 * i, value);
+            }
+            Ret::default()
+        });
+        let leaf = block(e, 0x4c, &[]);
+        e.mem.set_u32(leaf + 0x14, c.word(0));
+        e.mem.set_u8(leaf + 0x18, c.word(1) as u8);
+        bl_vec3(e, leaf + 4, [1.0, 2.0, 3.0]);
+        let a = block(e, 12, &[]);
+        bl_vec3(e, a, [1.0, 0.0, 0.0]);
+        let b = block(e, 12, &[]);
+        bl_vec3(e, b, [0.0, 1.0, 0.0]);
+        vec![leaf, a, b, c.f32(3).to_bits()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_billboard_leaf_assign() {
+    Diff::new(entry!(
+        0x00b4_02d0,
+        billboardleaf::fn_00b402d0(
+            Ptr<layout::CBillboardLeaf>,
+            Ptr<layout::CBillboardLeaf>,
+        ) -> Ptr<layout::CBillboardLeaf>
+    ))
+    .tree()
+    .inputs(&[Input::Word, Input::Word])
+    .setup(|e, c| {
+        world(e);
+        e.register(BL_CAMERA_ASSIGN, quiet);
+        let this = block(e, 0x4c, &[]);
+        let other = if c.word(0) & 1 == 0 {
+            this
+        } else {
+            block(e, 0x4c, &[])
+        };
+        e.mem.set_u8(other + 0x10, c.word(1) as u8);
+        e.mem.set_u32(other + 0x14, c.word(1));
+        e.mem.set_u8(other + 0x18, c.word(1) as u8);
+        for (i, offset) in (0x1c..0x40).step_by(4).enumerate() {
+            e.mem
+                .set_u32(other + offset, c.word(1).wrapping_add(i as u32));
+        }
+        e.mem.set_u8(other + 0x40, c.word(1) as u8);
+        e.mem.set_u32(other + 0x44, c.word(1));
+        e.mem.set_u32(other + 0x48, c.word(1) as i32 as u32);
+        vec![this, other]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_billboard_leaf_copy() {
+    Diff::new(entry!(
+        0x00b4_03a0,
+        billboardleaf::fn_00b403a0(Ptr<layout::CBillboardLeaf>) -> Ptr<layout::CBillboardLeaf>
+    ))
+    .tree()
+    .inputs(&[Input::Word])
+    .setup(|e, c| {
+        world(e);
+        e.register(OPERATOR_NEW, |e, a| ret(e.mem.alloc(a[0].max(4))));
+        e.register(BL_CAMERA_CONSTRUCTOR, quiet);
+        e.register(BL_CAMERA_ASSIGN, quiet);
+        let leaf = block(e, 0x4c, &[]);
+        e.mem.set_u32(leaf + 0x14, c.word(0));
+        e.mem.set_u32(leaf + 0x44, c.word(0));
+        e.mem.set_u32(leaf + 0x48, c.word(0));
+        vec![leaf]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_billboard_leaf_parse() {
+    // Every field, then an unknown tag (the throw).
+    const TAGS: [&[u32]; 2] = [
+        &[
+            0x1b5e, 0x1b5f, 0x1b60, 0x1b62, 0x1b63, 0x1b64, 0x1b65, 77, 0x1b67, 0x1b68, 0x1b5d,
+        ],
+        &[0x1b61],
+    ];
+    Diff::new(entry!(
+        0x00b4_05c0,
+        billboardleaf::cbillboard_leaf_parse(
+            Ptr<layout::CTreeFileAccess>,
+        ) -> Ptr<layout::CBillboardLeaf>
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1])])
+    .expect_stops(|case| case.word(0) == 1)
+    .setup(|e, c| {
+        tp_world(e);
+        e.register(BL_CAMERA_CONSTRUCTOR, quiet);
+        scripted_words(e, TP_PARSE_INT, TAGS[c.word(0) as usize]);
+        e.register(BL_PARSE_WORD, |_, _| ret(0xcafe));
+        scripted_floats(e, TP_PARSE_FLOAT, &[0x4248_0000]);
+        let mut vector = 0;
+        e.register_double(BL_PARSE_VECTOR3, move |e, a| {
+            for i in 0..3 {
+                e.mem.set_f32(a[1] + 4 * i, (vector * 3 + i + 1) as f32);
+            }
+            vector += 1;
+            ret(a[1])
+        });
+        vec![file_access(e, &[5, 6, 7, 8, 255])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_billboard_leaf_read_byte() {
+    Diff::new(entry!(
+        0x00b4_0800,
+        billboardleaf::fn_00b40800(Ptr<layout::CTreeFileAccess>) -> u8
+    ))
+    .tree()
+    .inputs(&[Input::Word, Input::Of(&[0, 1, 3, 4])])
+    .setup(|e, c| {
+        world(e);
+        let file = file_access(e, &[10, 20, 30]);
+        e.mem.set_u32(file, c.word(1));
+        vec![file]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_leaf_texture_constructor() {
+    Diff::new(entry!(
+        0x00b3_d720,
+        leafinfo::fn_00b3d720(Ptr<layout::SIdvLeafTexture>) -> Ptr<layout::SIdvLeafTexture>
+    ))
+    .tree()
+    .inputs(&[Input::Word])
+    .setup(|e, _| {
+        world(e);
+        bl_leaf_constants(e);
+        e.register(STRING_TIDY, quiet);
+        vec![block(e, 0x54, &[0xdead_beef; 0x15])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_leaf_info_init_tables() {
+    Diff::new(entry!(
+        0x00b3_cf40,
+        leafinfo::sidv_leaf_info_init_tables(Ptr<layout::SIdvLeafInfo>, i32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4]), Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        world(e);
+        bl_leaf_constants(e);
+        e.register(OPERATOR_NEW, |e, a| {
+            let size = a[0].clamp(4, 0x2000);
+            ret(e.mem.alloc(size))
+        });
+        e.register(0x00b3_f100, quiet);
+        e.register(0x00aa_7830, quiet);
+        let info = block(e, 0x58, &[]);
+        e.mem.set_i32(info + 0x40, (c.word(0) % 3) as i32);
+        e.mem.set_i32(info + 0x44, (c.word(0) / 3) as i32);
+        vec![info, c.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_leaf_texture_vector_resize() {
+    // Grow, shrink, same size and a reversed vector (the erase path).
+    Diff::new(entry!(
+        0x00b3_d910,
+        leafinfo::texture_vector_resize(Ptr, u32, leafinfo::LeafTextureArg)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        world(e);
+        e.register(STRING_TIDY, quiet);
+        e.register(BL_TEXTURE_VECTOR_INSERT, |e, a| {
+            let last = e.mem.u32(a[0] + 0x10);
+            e.mem.set_u32(a[0] + 0x10, last + a[3] * 0x54);
+            Ret::default()
+        });
+        e.register(BL_TEXTURE_ITERATOR_ADVANCE, |e, a| {
+            let position = e.mem.u32(a[0] + 4);
+            e.mem.set_u32(a[0] + 4, position + a[1] * 0x54);
+            Ret::default()
+        });
+        e.register(BL_TEXTURE_VECTOR_ERASE, quiet);
+        let vector = block(e, 0x18, &[]);
+        let elements = heap(e, 0x54 * 8, &[]);
+        e.mem.set_u32(vector, 0x7000);
+        e.mem.set_u32(vector + 0x0c, elements);
+        let (size, new_size) = match c.word(0) {
+            0 => (1, 4),
+            1 => (4, 1),
+            2 => (2, 2),
+            _ => (0, 0),
+        };
+        if c.word(0) == 3 {
+            // The last pointer before the first: a negative size the unsigned compare
+            // sees as huge, so the erase path runs.
+            e.mem.set_u32(vector + 0x10, elements - 0x54 * 2);
+        } else {
+            e.mem.set_u32(vector + 0x10, elements + 0x54 * size);
+        }
+        e.mem.set_u32(vector + 0x14, elements + 0x54 * 8);
+        let mut value = Vec::with_capacity(21);
+        for i in 0..21u32 {
+            value.push(0x100 + i);
+        }
+        let mut words = vec![vector, new_size];
+        words.extend(value);
+        words
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_leaf_info_parse_general() {
+    Diff::new(entry!(
+        0x00b3_d1b0,
+        leafinfo::sidv_leaf_info_parse(Ptr<layout::SIdvLeafInfo>, Ptr)
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1])])
+    .expect_stops(|case| case.word(0) == 1)
+    .setup(|e, c| {
+        tp_world(e);
+        bl_leaf_constants(e);
+        let ints: &[u32] = if c.word(0) == 0 {
+            &[
+                0xbb8, 0xbb9, 7, 0xbba, 0xbbb, 0xbbc, 0xbbd, 0xbbe, 0xbbf, 0xbc0, 3, 0xbc1, 0xbc2,
+                0x3ed,
+            ]
+        } else {
+            &[0]
+        };
+        scripted_words(e, TP_PARSE_INT, ints);
+        scripted_floats(
+            e,
+            TP_PARSE_FLOAT,
+            &[1.5f32, 0.25, 9.0, 8.0, 0.75, 0.5].map(f32::to_bits),
+        );
+        e.register(BL_PARSE_VECTOR3, |e, a| {
+            for i in 0..3 {
+                e.mem.set_f32(a[1] + 4 * i, (i + 1) as f32);
+            }
+            ret(a[1])
+        });
+        vec![block(e, 0x58, &[]), file_access(e, &[0, 0, 1])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_leaf_info_parse_textures() {
+    Diff::new(entry!(
+        0x00b3_d1b0,
+        leafinfo::sidv_leaf_info_parse(Ptr<layout::SIdvLeafInfo>, Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0])])
+    .setup(|e, _| {
+        tp_world(e);
+        bl_leaf_constants(e);
+        let ints = [
+            0x3f1, 99, 2, // the block: a dropped value, two textures
+            5, 0xfa0, 0xfa1, 0xfa2, 0xfa3, 0xfa4, 0xfa5, 0xfa6, 0xfa7, 0x3f0, // texture 0
+            6, 0xfa3, 0x3f0, // texture 1
+            0x3f2, 0x3ed, // the dropped end tag, the end
+        ];
+        scripted_words(e, TP_PARSE_INT, &ints);
+        scripted_floats(e, TP_PARSE_FLOAT, &[0.125f32.to_bits(), 9.5f32.to_bits()]);
+        let mut vector = 0;
+        e.register_double(BL_PARSE_VECTOR3, move |e, a| {
+            for i in 0..3 {
+                e.mem.set_f32(a[1] + 4 * i, (vector * 3 + i + 1) as f32);
+            }
+            vector += 1;
+            ret(a[1])
+        });
+        e.register(BL_TEXTURE_VECTOR_CLEAR, quiet);
+        e.register_double(BL_TEXTURE_VECTOR_INSERT, |e, a| {
+            let last = e.mem.u32(a[0] + 0x10);
+            e.mem.set_u32(a[0] + 0x10, last + a[3] * 0x54);
+            Ret::default()
+        });
+        e.register(BL_TEXTURE_COPY, quiet);
+        let info = block(e, 0x58, &[]);
+        let elements = heap(e, 0x54 * 2, &[]);
+        e.mem.set_u32(info + 0x1c, elements);
+        e.mem.set_u32(info + 0x20, elements);
+        vec![info, file_access(e, &[1])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_leaf_lod_length_error() {
+    Diff::new(entry!(0x00b4_29d0, leaflod::fn_00b429d0(Ptr)))
+        .tree()
+        .inputs(&[Input::Word])
+        .expect_stops(|_| true)
+        .setup(|e, _| {
+            world(e);
+            e.register(BL_STRING_FROM_C, quiet);
+            e.register(BL_RUNTIME_ERROR_FROM_STRING, quiet);
+            e.register(TP_CXX_THROW, |_, a| {
+                std::panic::resume_unwind(Box::new(engine_core::cxx_exception::Thrown {
+                    object: a[0],
+                    throw_info: a[1],
+                }))
+            });
+            vec![block(e, 4, &[])]
+        })
+        .run()
+        .assert_same();
 }

@@ -500,17 +500,20 @@ fn parse_textures(e: &mut Engine, this: Ptr<SIdvLeafInfo>, file: Ptr, frame: u32
     let vector = this.at(SIdvLeafInfo::m_vLeafTextures);
     e.call(TEXTURE_VECTOR_CLEAR, &args![vector]);
     let default = frame.wrapping_sub(0x54);
-    fn_00b3d720(e, Ptr::new(default));
+    e.call(0x00b3_d720, &args![default]);
     let mut value = [0u32; 21];
     for (i, word) in value.iter_mut().enumerate() {
         *word = e.mem.u32(default + 4 * i as u32);
     }
-    texture_vector_resize(e, vector.cast(), count as u32, LeafTextureArg(value));
+    e.call(
+        0x00b3_d910,
+        &args![vector, count as u32, LeafTextureArg(value)],
+    );
 
     let mut i: i32 = 0;
     while i < count {
         let local = Ptr::<SIdvLeafTexture>::new(frame + parse_frame::TEXTURE);
-        fn_00b3d720(e, local);
+        e.call(0x00b3_d720, &args![local]);
         parse_texture(e, file, local, frame);
         let textures = vector.addr();
         let size = texture_vector_size(e, textures);
