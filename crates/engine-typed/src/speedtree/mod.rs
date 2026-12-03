@@ -47,6 +47,7 @@ pub mod speedtreert_i;
 pub mod speedtreert_j;
 pub mod speedtreert_k;
 pub mod treeengine;
+pub mod treeengine_parse;
 
 /// This family's bit: what each `typed_call!` of it names.
 pub const FAMILY: FamilyId = FamilyId::new(50);
@@ -327,6 +328,18 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b2_c890, treeengine::build_leaf_lods(Ptr, f32)),
         entry!(0x00b2_cb50, treeengine::vector_8_byte_destruct(Ptr)),
         entry!(0x00b2_e1b0, treeengine::tidy_8_byte_vector(Ptr)),
+        // the tree engine's file parsing and its section parsers.
+        entry!(0x00b2_b550, treeengine_parse::parse(Ptr, Ptr) -> bool),
+        entry!(0x00b2_b8d0, treeengine_parse::assign_after_empty(Ptr, Ptr) -> Ptr),
+        entry!(0x00b2_b910, treeengine_parse::assign(Ptr, Ptr) -> Ptr),
+        entry!(0x00b2_bde0, treeengine_parse::parse_tree_info(Ptr, Ptr)),
+        entry!(0x00b2_c790, treeengine_parse::parse_branch_info(Ptr, Ptr)),
+        entry!(0x00b2_cbc0, treeengine_parse::parse_leaf_cluster(Ptr, Ptr)),
+        entry!(0x00b2_ceb0, treeengine_parse::parse_lod_info(Ptr, Ptr)),
+        entry!(0x00b2_d090, treeengine_parse::parse_texture_controls(Ptr, Ptr)),
+        entry!(0x00b2_d2e0, treeengine_parse::parse_flare_info(Ptr, Ptr)),
+        entry!(0x00b2_db10, treeengine_parse::assign_textures(Ptr, Ptr) -> Ptr),
+        entry!(0x00b2_def0, treeengine_parse::erase_one(Ptr, Ptr, u32, u32) -> Ptr),
         // the Xbox PDB unit `SpeedTree/idvspline`: the Bezier spline and the CVec maths.
         entry!(0x00b3_7660, idvspline::construct(Ptr, Ptr) -> Ptr),
         entry!(0x00b3_77c0, idvspline::copy_construct(Ptr, Ptr) -> Ptr),

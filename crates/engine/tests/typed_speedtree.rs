@@ -35,7 +35,7 @@ use engine_typed::speedtree::{
     self, branch, frond_a, frond_b, frond_c, frond_d, frond_e, frond_f, frond_g, frond_h,
     idvspline, idvspline_map, idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b,
     speedtreert_c, speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h,
-    speedtreert_i, speedtreert_j, speedtreert_k, treeengine,
+    speedtreert_i, speedtreert_j, speedtreert_k, treeengine, treeengine_parse,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -7414,7 +7414,12 @@ fn speedtreert_load_tree() {
     // read, a file that will not open and a negative size, each throwing a std::exception (the
     // first flag) or an unknown exception (the second); the catch reports and deletes the file.
     Diff::new(entry!(0x00b0_5420, speedtreert_i::load_tree(Ptr, u32) -> u8))
-        .tree()
+        // The tree engine's Parse is a stand-in here, so the speedtree family is not named: the
+        // typed calls run by address against their translations.
+        .family(&leaf::LEAVES)
+        .goes_by_address(&CRT_CALLS)
+        .goes_by_address(LOAD_TREE_TYPED_CALLS)
+        .max_calls(20_000)
         .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5]), Input::Flag])
         .max_cases(12)
         .max_calls(100_000)
@@ -7713,6 +7718,36 @@ fn access_callees(e: &mut Engine, size: u32) {
     });
 }
 
+/// The typed calls the memory `LoadTree` reaches (its own and its callees'): with the tree
+/// engine's Parse a stand-in in these tests, the speedtree family is not named and they run by
+/// address against their translations.
+const LOAD_TREE_TYPED_CALLS: &[u32] = &[
+    0x00b0_6090,
+    0x00b0_6180,
+    0x00b0_61e0,
+    0x00b0_6660,
+    0x00b0_6810,
+    0x00b0_69c0,
+    0x00b0_92a0,
+    0x00b0_9270,
+    0x00b0_97e0,
+    0x00b0_9960,
+    0x00b0_a490,
+    0x00b0_cd40,
+    0x00b0_d500,
+    0x00b0_d810,
+    0x00b1_8300,
+    0x00b1_8340,
+    0x00b2_a940,
+    0x00b2_b550,
+    0x00b2_d090,
+    0x00b2_d2e0,
+    0x00b2_daf0,
+    0x00b3_7570,
+    0x00b3_ed20,
+    0x00b3_ed80,
+];
+
 #[test]
 fn speedtree_load_tree_from_memory_parse_fails() {
     // The engine's header check rejects the data: the access object is destroyed and 0 returned.
@@ -7720,7 +7755,10 @@ fn speedtree_load_tree_from_memory_parse_fails() {
         0x00b0_59e0,
         speedtreert_j::load_tree_from_memory(Ptr, u32, u32) -> u8
     ))
-    .tree()
+    .family(&leaf::LEAVES)
+    .goes_by_address(&CRT_CALLS)
+    .goes_by_address(LOAD_TREE_TYPED_CALLS)
+    .max_calls(20_000)
     .inputs(&[])
     .setup(|e, _| {
         speedtreert_world(e);
@@ -7746,7 +7784,10 @@ fn speedtree_load_tree_from_memory_catches() {
         0x00b0_59e0,
         speedtreert_j::load_tree_from_memory(Ptr, u32, u32) -> u8
     ))
-    .tree()
+    .family(&leaf::LEAVES)
+    .goes_by_address(&CRT_CALLS)
+    .goes_by_address(LOAD_TREE_TYPED_CALLS)
+    .max_calls(20_000)
     .inputs(&[])
     .setup(|e, _| {
         speedtreert_world(e);
@@ -7850,7 +7891,6 @@ const K_STRCPY: u32 = 0x00ec_6370;
 const K_ERRNO: u32 = 0x00ec_85e3;
 const K_STRERROR: u32 = 0x00ec_db42;
 const K_EXCEPTION_DEFAULT: u32 = 0x00ec_78e0;
-const K_ENGINE_PARSE: u32 = 0x00b2_ceb0;
 /// The block `_errno` and `strerror` answer from.
 const K_ERRNO_BLOCK: u32 = LOG + 0x40;
 const K_ERROR_TEXT: u32 = LOG + 0x80;
@@ -7901,7 +7941,6 @@ fn k_parse_world(e: &mut Engine) {
     e.register_double(K_ERRNO, |_, _| ret(K_ERRNO_BLOCK));
     e.register_double(K_STRERROR, |_, _| ret(K_ERROR_TEXT));
     e.register_double(K_EXCEPTION_DEFAULT, quiet);
-    e.register_double(K_ENGINE_PARSE, |_, _| Ret::default());
     e.register_double(K_CXX_THROW, |_, a| {
         std::panic::resume_unwind(Box::new(engine_core::cxx_exception::Thrown {
             object: K_THROWN_OBJECT,
@@ -8039,10 +8078,12 @@ fn speedtree_parse_lod_info() {
             k_parse_world(e);
             let float = 0x3f80_0000;
             let words: &[u32] = match c.word(0) {
-                0 => &[9002, 5, 9003, float, 9004, float, 9009, float, 9005, 9001],
+                0 => &[
+                    9002, 5, 9003, float, 9004, float, 9009, float, 9005, 0x2333, 4, 0x232e, 9001,
+                ],
                 1 => &[42],
                 2 => &[9002, 5],
-                _ => &[9005, 9001],
+                _ => &[9005, 0x2333, 4, 0x232e, 9001],
             };
             let access = k_access(e, words);
             let engine = block(e, 0x120, &[]);
@@ -11064,7 +11105,6 @@ fn speedtree_treeengine_reduce() {
             Input::Of(&[0, 0x3f80_0000, 0x3e80_0000]),
             Input::Of(&[0, 1]),
         ])
-        .translation_calls_plainly(&[0x00b2_def0])
         .max_calls(200_000)
         .setup(|e, c| {
             tree_engine_world(e);
@@ -11200,4 +11240,508 @@ fn speedtree_treeengine_compute() {
         })
         .run()
         .assert_same();
+}
+
+// ---- The tree engine's file parsing (treeengine_parse) ----
+
+/// The tree file's readers and the string/throw operations the parsers reach.
+const TP_PARSE_INT: u32 = 0x00b3_ed80;
+const TP_PARSE_FLOAT: u32 = 0x00b3_ed20;
+const TP_PEEK_INT: u32 = 0x00b3_efe0;
+const TP_PARSE_STRING: u32 = 0x00b3_ee40;
+const TP_STRING_FROM_C: u32 = 0x0044_a4c0;
+const TP_STRING_TIDY: u32 = 0x0044_a730;
+const TP_STRING_ASSIGN: u32 = 0x0044_a580;
+const TP_STRING_COMPARE: u32 = 0x00ac_9da0;
+const TP_STRING_NPOS: u32 = 0x0101_73f0;
+const TP_HEADER_TEXT_POINTER: u32 = 0x011a_d36c;
+const TP_LEAF_INFO_PARSE: u32 = 0x00b3_d1b0;
+const TP_WIND_INFO_PARSE: u32 = 0x00b4_08b0;
+const TP_BRANCH_INFO_PARSE: u32 = 0x00b3_f8e0;
+const TP_BILLBOARD_LEAF_PARSE: u32 = 0x00b4_05c0;
+const TP_CXX_THROW: u32 = 0x00ec_7894;
+const TP_DEFAULT_LEAF_REDUCTION: u32 = 0x0101_e2bc;
+const TP_TEXTURES_CLEAR: u32 = 0x00b2_df90;
+const TP_TEXTURES_DESTROY_RANGE: u32 = 0x00b2_e140;
+const TP_TEXTURES_BUY: u32 = 0x00b2_e080;
+const TP_TEXTURES_ASSIGN_CHECKED: u32 = 0x00b2_e500;
+const TP_TEXTURES_ASSIGN_RANGE: u32 = 0x00b2_e3f0;
+const TP_TEXTURES_CONSTRUCT_RANGE: u32 = 0x00b2_e570;
+const TP_WORD_COPY: u32 = 0x00b4_2e50;
+const TP_OPERATOR_DELETE: u32 = 0x0040_1030;
+const TP_EH_VECTOR_CONSTRUCT: u32 = 0x00ec_782f;
+const TP_EH_VECTOR_DESTRUCT: u32 = 0x00ec_5fce;
+/// The object the throw stand-in reports (the same on both sides, so the stop compares).
+const TP_THROWN_OBJECT: u32 = LOG + 0x180;
+/// The word the header text pointer points at, equal to and different from ParseString's text.
+const TP_HEADER_EQUAL: &[u8] = b"oak";
+const TP_HEADER_OTHER: &[u8] = b"pine";
+
+/// The tree engine's world plus the string operations, the allocation and the throw stand-in the
+/// parsers reach.
+fn tp_world(e: &mut Engine) {
+    tree_engine_world(e);
+    e.mem.set_u32(TP_STRING_NPOS, u32::MAX);
+    e.register_double(TP_PARSE_STRING, parse_string);
+    e.register_double(TP_STRING_FROM_C, idv_string_from_c);
+    e.register_double(TP_STRING_TIDY, idv_string_tidy);
+    e.register_double(TP_STRING_ASSIGN, idv_string_assign);
+    e.register_double(TP_STRING_COMPARE, idv_string_compare);
+    // The parse-error constructor is native in the family: its own string callees are stand-ins.
+    e.mem.set_u32(K_ERRNO_BLOCK, 2);
+    e.register_double(K_STRING_PLUS_TEXT, |_, a| ret(a[0]));
+    e.register_double(K_STRING_PLUS_STRING, |_, a| ret(a[0]));
+    e.register_double(K_STRING_COPY, |e, a| {
+        for i in 0..7u32 {
+            let word = e.mem.u32(a[1].wrapping_add(4 * i));
+            e.mem.set_u32(a[0].wrapping_add(4 * i), word);
+        }
+        ret(a[0])
+    });
+    e.register_double(K_STRCPY, |e, a| {
+        let text = e.mem.cstr(a[1]);
+        for (i, byte) in text.iter().enumerate() {
+            e.mem.set_u8(a[0] + u32::try_from(i).unwrap(), *byte);
+        }
+        e.mem.set_u8(a[0] + text.len() as u32, 0);
+        ret(a[0])
+    });
+    e.register_double(K_ERRNO, |_, _| ret(K_ERRNO_BLOCK));
+    e.register_double(K_STRERROR, |_, _| ret(K_ERROR_TEXT));
+    e.register_double(K_EXCEPTION_DEFAULT, quiet);
+    e.register_double(TP_CXX_THROW, |_, a| {
+        std::panic::resume_unwind(Box::new(engine_core::cxx_exception::Thrown {
+            object: TP_THROWN_OBJECT,
+            throw_info: a[1],
+        }))
+    });
+    e.register(OPERATOR_NEW, |e, a| ret(e.mem.alloc(a[0].max(4))));
+    e.register(TP_OPERATOR_DELETE, |e, a| {
+        if e.mem.block_size(a[0]).is_some() {
+            e.mem.free(a[0]);
+        }
+        Ret::default()
+    });
+    e.register(PROXY_ALLOCATE, |e, _| ret(e.mem.alloc(8)));
+}
+
+#[test]
+fn speedtree_treeengine_parse_assignments() {
+    // The destination is emptied first only by the first assignment; an inline and a heap source.
+    Diff::new(entry!(
+        0x00b2_b8d0,
+        treeengine_parse::assign_after_empty(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        tp_world(e);
+        let this = block(e, 0x1c, &[]);
+        idv_write_string(e, this, b"dest");
+        let other = block(e, 0x1c, &[]);
+        idv_write_string(e, other, if c.word(0) == 1 { b"source" } else { b"a" });
+        vec![this, other]
+    })
+    .run()
+    .assert_same();
+
+    Diff::new(entry!(0x00b2_b910, treeengine_parse::assign(Ptr, Ptr) -> Ptr))
+        .tree()
+        .goes_by_address(&[0x0044_a730])
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            tp_world(e);
+            let this = block(e, 0x1c, &[]);
+            idv_write_string(e, this, b"dest");
+            let other = block(e, 0x1c, &[]);
+            idv_write_string(e, other, if c.word(0) == 1 { b"source" } else { b"a" });
+            vec![this, other]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_parse() {
+    // Every section with an override size, the leaf clusters when the file has more bytes, a
+    // missing begin tag, another header and an unknown section.
+    Diff::new(entry!(0x00b2_b550, treeengine_parse::parse(Ptr, Ptr) -> bool))
+        .tree()
+        .goes_by_address(&[0x0044_a730])
+        .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+        .expect_stops(|case| case.word(0) >= 2)
+        .setup(|e, c| {
+            tp_world(e);
+            let scenario = c.word(0);
+            let header = if scenario == 3 {
+                TP_HEADER_OTHER
+            } else {
+                TP_HEADER_EQUAL
+            };
+            let text = block(e, 8, &[]);
+            e.mem.set_cstr(text, header);
+            e.mem.set_u32(TP_HEADER_TEXT_POINTER, text);
+            let (ints, floats, bytes): (&[u32], &[u32], &[u8]) = match scenario {
+                0 => (
+                    &[0x3e8, 0x3ea, 0x7d1, 0x3eb, 0x3ec, 0x3f3, 0x3e9],
+                    &[0x4248_0000],
+                    &[],
+                ),
+                1 => (&[0x3e8, 0x3ec, 0x3e9, 0x1b58, 0, 0x1b59], &[], &[0]),
+                2 => (&[0x3e7], &[], &[]),
+                3 => (&[0x3e8], &[], &[]),
+                _ => (&[0x3e8, 0x1234], &[], &[]),
+            };
+            scripted_words(e, TP_PARSE_INT, ints);
+            scripted_floats(e, TP_PARSE_FLOAT, floats);
+            e.register_double(TP_PEEK_INT, |_, _| ret(0x1b58));
+            e.register_double(TP_LEAF_INFO_PARSE, |_, _| Ret::default());
+            e.register_double(TP_WIND_INFO_PARSE, |_, _| Ret::default());
+            let t = tree_engine(e);
+            if scenario == 0 {
+                e.mem.set_f32(t + 0x18, 20.0);
+                e.mem.set_f32(t + 0x1C, 3.0);
+            } else {
+                e.mem.set_f32(t + 0x18, -1.0);
+            }
+            let file = file_access(e, bytes);
+            vec![t, file]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_parse_tree_info() {
+    // Every tag, an unknown tag and a tag past the last one.
+    Diff::new(entry!(
+        0x00b2_bde0,
+        treeengine_parse::parse_tree_info(Ptr, Ptr)
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .expect_stops(|case| case.word(0) != 0)
+    .setup(|e, c| {
+        tp_world(e);
+        let text = block(e, 8, &[]);
+        e.mem.set_cstr(text, TP_HEADER_EQUAL);
+        e.mem.set_u32(TP_HEADER_TEXT_POINTER, text);
+        let (ints, floats, bytes): (&[u32], &[u32], &[u8]) = match c.word(0) {
+            0 => (
+                &[
+                    0x7d0, 0x7d1, 0x7d2, 0x7d3, 0x7d4, 99, 0x7d5, 777, 0x7d6, 0x7d7, 0x3f6, 1,
+                    0x3f7, 0x3eb,
+                ],
+                &[0x4248_0000, 0x40a0_0000, 0x41f0_0000, 0x4080_0000],
+                &[1],
+            ),
+            1 => (&[0x1], &[], &[]),
+            _ => (&[0x7d8], &[], &[]),
+        };
+        scripted_words(e, TP_PARSE_INT, ints);
+        scripted_floats(e, TP_PARSE_FLOAT, floats);
+        e.register_double(TP_BRANCH_INFO_PARSE, |_, _| ret(0xb1));
+        let t = tree_engine(e);
+        int_vector(e, t + TE_BRANCH_INFO, &[], 4);
+        let file = file_access(e, bytes);
+        vec![t, file]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_parse_branch_info() {
+    // Two infos appended, and a missing end tag.
+    Diff::new(entry!(
+        0x00b2_c790,
+        treeengine_parse::parse_branch_info(Ptr, Ptr)
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1])])
+    .expect_stops(|case| case.word(0) == 1)
+    .setup(|e, c| {
+        tp_world(e);
+        let ints: &[u32] = if c.word(0) == 0 {
+            &[2, 0x3f7]
+        } else {
+            &[0, 0x3f8]
+        };
+        scripted_words(e, TP_PARSE_INT, ints);
+        let counter = block(e, 4, &[0xb0]);
+        e.register_double(TP_BRANCH_INFO_PARSE, move |e, _| {
+            let n = e.mem.u32(counter).wrapping_add(1);
+            e.mem.set_u32(counter, n);
+            ret(n)
+        });
+        let t = tree_engine(e);
+        int_vector(e, t + TE_BRANCH_INFO, &[0x99], 4);
+        let file = file_access(e, &[]);
+        vec![t, file]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_parse_leaf_cluster() {
+    // Two levels filled from an old array, more levels than announced and an unknown tag.
+    Diff::new(entry!(
+        0x00b2_cbc0,
+        treeengine_parse::parse_leaf_cluster(Ptr, Ptr)
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .expect_stops(|case| case.word(0) != 0)
+    .setup(|e, c| {
+        tp_world(e);
+        e.register_double(TP_EH_VECTOR_CONSTRUCT, |e, a| {
+            let (array, size, count) = (a[0], a[1], a[2]);
+            for i in 0..count {
+                let at = array.wrapping_add(size.wrapping_mul(i));
+                let proxy = e.mem.alloc(4);
+                e.mem.set_u32(proxy, at);
+                e.mem.set_u32(at, proxy);
+                for word in 1..6u32 {
+                    e.mem.set_u32(at.wrapping_add(4 * word), 0);
+                }
+            }
+            Ret::default()
+        });
+        e.register_double(TP_EH_VECTOR_DESTRUCT, quiet);
+        let ints: &[u32] = match c.word(0) {
+            0 => &[2, 0x1b5a, 0x1b5c, 0x1b5c, 0x1b5b, 0x1b5a, 0x1b5b, 0x1b59],
+            1 => &[1, 0x1b5a, 0x1b5b, 0x1b5a],
+            _ => &[1, 0x7],
+        };
+        scripted_words(e, TP_PARSE_INT, ints);
+        let counter = block(e, 4, &[0xc0]);
+        e.register_double(TP_BILLBOARD_LEAF_PARSE, move |e, _| {
+            let n = e.mem.u32(counter).wrapping_add(1);
+            e.mem.set_u32(counter, n);
+            ret(n)
+        });
+        let t = tree_engine(e);
+        if c.word(0) == 0 {
+            let block = block(e, 4 + 0x18 * 3, &[3]);
+            let old = block + 4;
+            vector(e, old, 0x18, &[], 0);
+            e.mem.set_u32(t + TE_LEAF_LODS, old);
+        }
+        let file = file_access(e, &[]);
+        vec![t, file]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_parse_lod_info() {
+    // Every tag with a zero leaf reduction (the default), a nonzero one and an unknown tag.
+    Diff::new(entry!(
+        0x00b2_ceb0,
+        treeengine_parse::parse_lod_info(Ptr, Ptr)
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .expect_stops(|case| case.word(0) == 2)
+    .setup(|e, c| {
+        tp_world(e);
+        e.mem.set_u32(TP_DEFAULT_LEAF_REDUCTION, 0x3e4c_cccd);
+        let (ints, floats): (&[u32], &[u32]) = match c.word(0) {
+            0 => (
+                &[
+                    0x232f, 3, 0x2330, 0x2332, 0x2333, 4, 0x2334, 0x2335, 0x2336, 0x232e,
+                ],
+                &[0x3e80_0000, 0, 0x3f66_6666, 0x3dcc_cccd, 0x3e99_999a],
+            ),
+            1 => (&[0x2332, 0x232e], &[0x3f19_999a]),
+            _ => (&[0x2331], &[]),
+        };
+        scripted_words(e, TP_PARSE_INT, ints);
+        scripted_floats(e, TP_PARSE_FLOAT, floats);
+        let t = tree_engine(e);
+        let file = file_access(e, &[]);
+        vec![t, file]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_parse_texture_controls() {
+    // Two branch infos, an unknown tag and no infos with the end tag.
+    Diff::new(entry!(
+        0x00b2_d090,
+        treeengine_parse::parse_texture_controls(Ptr, Ptr)
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .expect_stops(|case| case.word(0) == 1)
+    .setup(|e, c| {
+        tp_world(e);
+        let (ints, floats, bytes): (&[u32], &[u32], &[u8]) = match c.word(0) {
+            0 => (
+                &[0x3a9a, 0x3a9b, 0x3a9a, 0x3a9b, 0x3a99],
+                &[0x3f00_0000, 0x3fc0_0000],
+                &[1, 0],
+            ),
+            1 => (&[0x1], &[], &[1]),
+            _ => (&[0x3a99], &[], &[]),
+        };
+        scripted_words(e, TP_PARSE_INT, ints);
+        scripted_floats(e, TP_PARSE_FLOAT, floats);
+        let t = tree_engine(e);
+        if c.word(0) == 2 {
+            int_vector(e, t + TE_BRANCH_INFO, &[], 0);
+        } else {
+            let (first, second) = (block(e, 0x50, &[]), block(e, 0x50, &[]));
+            int_vector(e, t + TE_BRANCH_INFO, &[first, second], 0);
+        }
+        let file = file_access(e, bytes);
+        vec![t, file]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_parse_flare_info() {
+    // Every tag on one branch info, and an unknown tag.
+    Diff::new(entry!(
+        0x00b2_d2e0,
+        treeengine_parse::parse_flare_info(Ptr, Ptr)
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1])])
+    .expect_stops(|case| case.word(0) == 1)
+    .setup(|e, c| {
+        tp_world(e);
+        let (ints, floats): (&[u32], &[u32]) = if c.word(0) == 0 {
+            (
+                &[
+                    0x3e82, 0x3e83, 7, 0x3e84, 0x3e85, 0x3e86, 0x3e87, 0x3e88, 0x3e89, 0x3e8a,
+                    0x3e8b, 0x3e8c, 0x3e81,
+                ],
+                &[
+                    0x3f80_0000,
+                    0x4000_0000,
+                    0x4040_0000,
+                    0x4080_0000,
+                    0x40a0_0000,
+                    0x40c0_0000,
+                    0x40e0_0000,
+                    0x4100_0000,
+                    0x4110_0000,
+                    0x4120_0000,
+                ],
+            )
+        } else {
+            (&[0x1], &[])
+        };
+        scripted_words(e, TP_PARSE_INT, ints);
+        scripted_floats(e, TP_PARSE_FLOAT, floats);
+        let t = tree_engine(e);
+        let info = block(e, 0x50, &[]);
+        int_vector(e, t + TE_BRANCH_INFO, &[info], 0);
+        let file = file_access(e, &[]);
+        vec![t, file]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_assign_textures() {
+    // Itself, an empty source, a larger source within and beyond the capacity, and a smaller one.
+    Diff::new(entry!(
+        0x00b2_db10,
+        treeengine_parse::assign_textures(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        tp_world(e);
+        e.register_double(TP_TEXTURES_CLEAR, quiet);
+        e.register_double(TP_TEXTURES_DESTROY_RANGE, quiet);
+        e.register_double(TP_TEXTURES_ASSIGN_RANGE, quiet);
+        e.register_double(TP_TEXTURES_ASSIGN_CHECKED, |_, a| ret(a[2] + 2 * 0x54));
+        e.register_double(TP_TEXTURES_CONSTRUCT_RANGE, |_, _| ret(0x7777_0000));
+        e.register_double(TP_TEXTURES_BUY, |e, a| {
+            e.mem.set_u32(a[0] + 0x0c, 0x8888_0000);
+            ret(1)
+        });
+        let v = block(e, 0x18, &[]);
+        let o = block(e, 0x18, &[]);
+        match c.word(0) {
+            0 => {
+                vector(e, v, 0x54, &[], 2);
+                vector(e, o, 0x54, &[], 2);
+                return vec![v, v];
+            }
+            1 => {
+                vector(e, v, 0x54, &[], 2);
+                vector(e, o, 0x54, &[], 0);
+            }
+            2 => {
+                vector(e, v, 0x54, &[&[1]], 3);
+                vector(e, o, 0x54, &[&[1], &[2], &[3]], 3);
+            }
+            3 => {
+                vector(e, v, 0x54, &[&[1]], 1);
+                vector(e, o, 0x54, &[&[1], &[2], &[3]], 3);
+            }
+            _ => {
+                vector(e, v, 0x54, &[&[1], &[2], &[3]], 3);
+                vector(e, o, 0x54, &[&[1], &[2]], 2);
+            }
+        }
+        vec![v, o]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_erase_one() {
+    // An element in the middle, one near the end and a position past the end (the checked path).
+    Diff::new(entry!(
+        0x00b2_def0,
+        treeengine_parse::erase_one(Ptr, Ptr, u32, u32) -> Ptr
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        tp_world(e);
+        e.register_double(TP_WORD_COPY, |e, a| {
+            if a[1] > a[0] {
+                let bytes = e.mem.bytes(a[0], a[1] - a[0]);
+                e.mem.write(a[2], &bytes);
+                ret(a[2] + bytes.len() as u32)
+            } else {
+                ret(a[2])
+            }
+        });
+        let v = block(e, 0x18, &[]);
+        vector(e, v, 4, &[&[10], &[20], &[30], &[40]], 4);
+        let first = e.mem.u32(v + 0x0c);
+        let out = block(e, 8, &[]);
+        let position = match c.word(0) {
+            0 => first + 4,
+            1 => first + 8,
+            _ => first + 20,
+        };
+        vec![v, out, 0, position]
+    })
+    .run()
+    .assert_same();
 }

@@ -119,23 +119,23 @@ const BRANCH_INFO_LIST: u32 = 0x011f_8c50;
 const BRANCH_COUNTER: u32 = 0x011f_8bfc;
 
 /// The first and last element pointers of the vector at `vector`.
-fn first_of(e: &Engine, vector: u32) -> u32 {
+pub(crate) fn first_of(e: &Engine, vector: u32) -> u32 {
     e.mem.u32(vector.wrapping_add(VECTOR_FIRST))
 }
 
-fn last_of(e: &Engine, vector: u32) -> u32 {
+pub(crate) fn last_of(e: &Engine, vector: u32) -> u32 {
     e.mem.u32(vector.wrapping_add(VECTOR_LAST))
 }
 
 /// The count of 32-bit elements of the vector at `vector`: `(last - first) >> 2` (arithmetic
 /// shift), compared unsigned.
-fn word_count(e: &Engine, vector: u32) -> u32 {
+pub(crate) fn word_count(e: &Engine, vector: u32) -> u32 {
     (last_of(e, vector).wrapping_sub(first_of(e, vector)) as i32 >> 2) as u32
 }
 
 /// The checked element access of a 32-bit element vector: an index not below the count takes the
 /// invalid-parameter path. Answers the address of the element.
-fn word_slot(e: &mut Engine, vector: u32, index: u32) -> u32 {
+pub(crate) fn word_slot(e: &mut Engine, vector: u32, index: u32) -> u32 {
     if index >= word_count(e, vector) {
         e.call(INVALID_PARAMETER, &args![]);
     }
@@ -172,7 +172,7 @@ fn array_bytes(count: u32) -> u32 {
 /// Allocates the array of `count` empty 32-bit element vectors (0x18 bytes each, the count in the
 /// word before the first one, constructed with `__ehvec_ctor`) and answers the address of the
 /// first one, or zero when the allocation fails.
-fn construct_vector_array(e: &mut Engine, count: u32) -> u32 {
+pub(crate) fn construct_vector_array(e: &mut Engine, count: u32) -> u32 {
     let block = e.call(OPERATOR_NEW, &args![array_bytes(count)]).u32();
     if block != 0 {
         e.mem.set_u32(block, count);

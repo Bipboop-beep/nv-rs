@@ -554,7 +554,9 @@ pub fn c_tree_engine_parse(e: &mut Engine, this: Ptr<CTreeEngine>, file: Ptr) ->
         let mut tag = parse_int(e, file);
         loop {
             match tag {
-                0x3ea => c_tree_engine_parse_tree_info(e, this, file),
+                0x3ea => {
+                    e.call(0x00b2_bde0, &args![this, file]);
+                }
                 0x3ec => {
                     e.call(LEAF_INFO_PARSE, &args![t + 0x94, file]);
                 }
@@ -571,14 +573,14 @@ pub fn c_tree_engine_parse(e: &mut Engine, this: Ptr<CTreeEngine>, file: Ptr) ->
         let size = last_of(e, f + 4).wrapping_sub(first_of(e, f + 4));
         if e.mem.u32(f) < size && e.call(PEEK_INT, &args![file]).i32() == 0x1b58 {
             parse_int(e, file);
-            c_tree_engine_parse_leaf_cluster(e, this, file);
+            e.call(0x00b2_cbc0, &args![this, file]);
         }
         e.with_stack(0x1c, |e, copy| {
-            let copy = fn_00b2b8d0(e, Ptr::new(copy.addr()), Ptr::new(t + 0x24));
-            fn_00b2b910(e, Ptr::new(t + 0x24), copy);
+            let copy = e.call(0x00b2_b8d0, &args![copy, t + 0x24]).u32();
+            e.call(0x00b2_b910, &args![t + 0x24, copy]);
             e.call(STRING_TIDY, &args![copy, 1u32, 0u32]);
         });
-        fn_00b2db10(e, Ptr::new(t + 0xA4), Ptr::new(t + 0xA4));
+        e.call(0x00b2_db10, &args![t + 0xA4, t + 0xA4]);
         let override_size = f64::from(f32::from_bits(e.mem.u32(t + 0x18)));
         if override_size > e.global::<f64>(MINUS_ONE_DOUBLE) {
             let size = x87_quiet(e.mem.f32(t + 0x18));
@@ -829,7 +831,7 @@ pub fn c_tree_engine_parse_tree_info(e: &mut Engine, this: Ptr<CTreeEngine>, fil
                 e.call(STRING_TIDY, &args![trimmed, 1u32, 0u32]);
             });
         } else if tag == 0x3f6 {
-            fn_00b2c790(e, this, file);
+            e.call(0x00b2_c790, &args![this, file]);
         } else {
             throw_parse_error(e, MESSAGE_MALFORMED_TREE_INFO);
         }
@@ -926,7 +928,7 @@ pub fn fn_00b2c130(e: &mut Engine, this: Ptr<CTreeEngine>) {
                             (e.mem.u32(iterator.addr()), e.mem.u32(iterator.addr() + 4))
                         });
                         e.with_stack(8, |e, out| {
-                            fn_00b2def0(e, branches.cast(), out, proxy, position);
+                            e.call(0x00b2_def0, &args![branches, out, proxy, position]);
                         });
                         index = index.wrapping_sub(1);
                     } else {
