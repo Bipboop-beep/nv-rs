@@ -20,11 +20,13 @@
 use engine_core::ptr::Ptr;
 use engine_core::typed::{Family, FamilyId, Threads};
 use engine_core::{entry, AbiFn};
+use frond_d::idv_format_string_entry;
 
 pub mod branch;
 pub mod frond_a;
 pub mod frond_b;
 pub mod frond_c;
+pub mod frond_d;
 pub mod frond_e;
 pub mod frond_f;
 pub mod frond_g;
@@ -252,6 +254,15 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b1_add0, frond_c::vec3_store(Ptr, f32, f32, f32)),
         entry!(0x00b1_e1e0, frond_c::push_texture(Ptr, Ptr)),
         entry!(0x00b1_e640, frond_c::push_float_vector(Ptr, Ptr)),
+        // the frond engine's constructor, destructor, parser, format string, profile setter,
+        // compute and guide-lod builder.
+        entry!(0x00b1_7fd0, frond_d::frond_engine_construct(Ptr) -> Ptr),
+        entry!(0x00b1_81b0, frond_d::frond_engine_destruct(Ptr)),
+        entry!(0x00b1_8340, frond_d::parse(Ptr, Ptr)),
+        (0x00b1_8860, idv_format_string_entry as AbiFn),
+        entry!(0x00b1_8f60, frond_d::set_profile(Ptr, Ptr)),
+        entry!(0x00b1_8fd0, frond_d::compute(Ptr, Ptr, Ptr)),
+        entry!(0x00b1_c850, frond_d::build_guide_lods(Ptr)),
         entry!(0x00b1_d980, frond_b::push_vertex(Ptr, Ptr)),
         entry!(0x00b1_db00, frond_b::element_at(Ptr, u32) -> Ptr),
         entry!(0x00b1_db40, frond_b::push_guide(Ptr, Ptr)),

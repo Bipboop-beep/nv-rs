@@ -32,10 +32,10 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
-    self, branch, frond_a, frond_b, frond_c, frond_e, frond_f, frond_g, frond_h, idvspline,
-    idvspline_map, idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b, speedtreert_c,
-    speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i,
-    speedtreert_j, speedtreert_k,
+    self, branch, frond_a, frond_b, frond_c, frond_d, frond_e, frond_f, frond_g, frond_h,
+    idvspline, idvspline_map, idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b,
+    speedtreert_c, speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h,
+    speedtreert_i, speedtreert_j, speedtreert_k,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -3482,10 +3482,16 @@ fn speedtree_get_collision_object() {
         } else {
             0
         };
-        e.register_double(0x00b1_8860, move |e, a| {
-            put_string(e, a[0], heap_text);
+        e.register_double(0x00ec_6cc4, move |e, a| {
+            if heap_text != 0 {
+                let text = e.mem.cstr(heap_text);
+                e.mem.set_cstr(a[0], &text);
+            } else {
+                e.mem.set_u8(a[0], 0);
+            }
             ret(0)
         });
+        e.register_double(0x0044_a4c0, idv_string_from_c);
         e.register_double(STRING_ASSIGN_TEXT, quiet);
         e.register_double(STRING_TIDY, quiet);
         let objects = block(e, 0x18, &[]);
@@ -7436,10 +7442,11 @@ fn speedtreert_load_tree() {
             }
             e.register_double(0x0f20_0010, |_, _| ret(0x1111_0000));
             e.put_vtable(0x0f20_0100, &[0, 0x0f20_0010]);
-            e.register_double(0x00b1_8860, |e, a| {
-                e.mem.set_u32(a[0] + 0x18, 0xf);
+            e.register_double(0x00ec_6cc4, |e, a| {
+                e.mem.set_u8(a[0], 0);
                 Ret::default()
             });
+            e.register_double(0x0044_a4c0, idv_string_from_c);
             e.register_double(0x00ec_78f1, |e, a| {
                 e.mem.set_u32(a[0], 0x0f20_0100);
                 Ret::default()
@@ -7498,7 +7505,6 @@ const TREE_LIGHTING_ENGINE: u32 = 0x0c;
 /// The callees of `Compute` that are not native, by address.
 const COMPUTE_SEED: u32 = 0x00b2_c0c0;
 const COMPUTE_LEAF_FLOAT: u32 = 0x00b2_af80;
-const FROND_COMPUTE: u32 = 0x00b1_8fd0;
 const LEAF_INFO_RESIZE: u32 = 0x00b3_cf40;
 const WIND_SET_UP: u32 = 0x00b3_7510;
 const LEAF_TABLE_BUILD: u32 = 0x00b2_8480;
@@ -7522,7 +7528,6 @@ const PARSE_HEADER: u32 = 0x00b2_b550;
 /// The throw machinery and the catch block's callees.
 const CXX_THROW_EXCEPTION: u32 = 0x00ec_7894;
 const EXCEPTION_THROW_INFO: u32 = 0x0116_f904;
-const FORMAT_STRING: u32 = 0x00b1_8860;
 const WHAT_ADDRESS: u32 = 0x0f20_0010;
 const WHAT_TEXT: u32 = 0x1111_0000;
 
@@ -7538,7 +7543,6 @@ fn compute_callees(e: &mut Engine) {
     for address in [
         COMPUTE_SEED,
         COMPUTE_LEAF_FLOAT,
-        FROND_COMPUTE,
         LEAF_INFO_RESIZE,
         WIND_SET_UP,
         LEAF_TABLE_BUILD,
@@ -7613,6 +7617,24 @@ fn speedtree_compute_second_time() {
     .assert_same();
 }
 
+/// Gives `tree` a frond engine and geometry the real `Compute` can walk: one empty guide lod.
+fn frond_compute_engine(e: &mut Engine, tree: u32) {
+    e.mem.set_u8(0x011f_8eb8, 1);
+    let frond = block(e, 0x84, &[]);
+    vector(e, frond + 8, 0x38, &[], 0);
+    let row = block(e, 0x18, &[]);
+    vector(e, row, 0x38, &[], 0);
+    let mut header = [0u32; 6];
+    for (i, word) in header.iter_mut().enumerate() {
+        *word = e.mem.u32(row + 4 * i as u32);
+    }
+    vector(e, frond + 0x20, 0x18, &[&header], 1);
+    vector(e, frond + 0x50, 0x2c, &[], 0);
+    e.mem.set_u32(tree + TREE_FROND_ENGINE, frond);
+    let geometry = geometry(e, 0, 0, 1, 2);
+    e.mem.set_u32(tree + TREE_FROND_GEOMETRY, geometry);
+}
+
 #[test]
 fn speedtree_compute_minimal() {
     // Nothing optional: no matrix, no embedded coordinates, no shadow, no horizontal billboard,
@@ -7622,11 +7644,15 @@ fn speedtree_compute_minimal() {
         speedtreert_j::compute(Ptr, Ptr, u32, bool) -> u8
     ))
     .tree()
+    .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
+    .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
+    .local_at(0x00b3_36a0, 0, 0x18)
     .inputs(&[])
     .setup(|e, _| {
         speedtreert_world(e);
         compute_callees(e);
         let tree = j_compute_tree(e, &[]);
+        frond_compute_engine(e, tree);
         vec![tree, 0, 3, 0]
     })
     .run()
@@ -7642,6 +7668,9 @@ fn speedtree_compute_lighting_and_shadow() {
         speedtreert_j::compute(Ptr, Ptr, u32, bool) -> u8
     ))
     .tree()
+    .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
+    .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
+    .local_at(0x00b3_36a0, 0, 0x18)
     .inputs(&[])
     .setup(|e, _| {
         speedtreert_world(e);
@@ -7650,6 +7679,7 @@ fn speedtree_compute_lighting_and_shadow() {
         e.register(SPEEDTREERT_SHADOW, quiet);
         let shadow = block(e, 0x40, &[]);
         let tree = j_compute_tree(e, &[(TREE_SHADOW, shadow)]);
+        frond_compute_engine(e, tree);
         let engine = e.mem.u32(tree + TREE_ENGINE);
         e.mem.set_u32(engine + 0xd8, 3);
         e.mem.set_u32(engine + 0xec, 7);
@@ -7740,10 +7770,11 @@ fn speedtree_load_tree_from_memory_catches() {
         });
         e.register(STRING_ASSIGN_TEXT, quiet);
         e.register(STRING_TIDY, quiet);
-        e.register_double(FORMAT_STRING, |e, a| {
-            e.mem.set_u32(a[0] + 0x18, 0xf);
+        e.register_double(0x00ec_6cc4, |e, a| {
+            e.mem.set_u8(a[0], 0);
             Ret::default()
         });
+        e.register_double(0x0044_a4c0, idv_string_from_c);
         e.register(CLEAR_BYTE_VECTOR, quiet);
         e.register(DEALLOCATE, quiet);
         let data = block(e, size, &[0x0102_0304, 0x0506_0708]);
@@ -10270,4 +10301,424 @@ fn frond_f_cross_section_geometry() {
     })
     .run()
     .assert_same();
+}
+
+// ---- The frond engine's constructor, parser and orchestration (frond_d) ----
+
+/// `CFrondEngine` fields the frond_d functions read or write but no earlier test names.
+const FROND_TYPE: u32 = 0x38;
+const FROND_LOD_VECTOR: u32 = 0x20;
+const FROND_TEXTURE_VECTOR: u32 = 0x50;
+const FROND_MAX_SURFACE: u32 = 0x6c;
+const FROND_MIN_SURFACE: u32 = 0x70;
+const FROND_FUZZINESS: u32 = 0x74;
+const FROND_LARGE_RETENTION: u32 = 0x78;
+const FROND_LARGE_RETENTION_DEFAULT: u32 = 0x0101_81bc;
+const FROND_DEFAULT_PROFILE_TEXT: u32 = 0x010a_54f0;
+const FROND_STRING_NPOS: u32 = 0x0101_73f0;
+const FROND_VSPRINTF: u32 = 0x00ec_6cc4;
+const FROND_STRING_FROM_C: u32 = 0x0044_a4c0;
+const FROND_STRING_TIDY: u32 = 0x0044_a730;
+const FROND_STRING_ASSIGN: u32 = 0x0044_a580;
+const FROND_STRCPY: u32 = 0x00ec_6370;
+const FROND_BASE_EXCEPTION_CONSTRUCT: u32 = 0x00ec_78e0;
+const FROND_THROW: u32 = 0x00ec_7894;
+const FROND_STRING_COPY: u32 = 0x0044_a500;
+const FROND_OPERATOR_DELETE: u32 = 0x0040_1030;
+const FROND_RANDOM_SEEDED: u32 = 0x011f_8eb8;
+
+/// A stand-in for a reader that answers `script` one word at a time, in call order.
+fn scripted_words(e: &mut Engine, addr: u32, script: &[u32]) {
+    let storage = block(e, 4 * script.len() as u32, script);
+    let cursor = block(e, 4, &[0]);
+    e.register_double(addr, move |e, _| {
+        let i = e.mem.u32(cursor);
+        e.mem.set_u32(cursor, i.wrapping_add(1));
+        ret(e.mem.u32(storage.wrapping_add(4 * i)))
+    });
+}
+
+/// The same for a reader that answers floats in `ST0` (their bits in `script`).
+fn scripted_floats(e: &mut Engine, addr: u32, script: &[u32]) {
+    let storage = block(e, 4 * script.len() as u32, script);
+    let cursor = block(e, 4, &[0]);
+    e.register_double(addr, move |e, _| {
+        let i = e.mem.u32(cursor);
+        e.mem.set_u32(cursor, i.wrapping_add(1));
+        Ret {
+            st0: f64::from(f32::from_bits(e.mem.u32(storage.wrapping_add(4 * i)))),
+            ..Ret::default()
+        }
+    });
+}
+
+/// A file access object whose byte vector holds `bytes` (the bool parse reads one byte).
+fn file_access(e: &mut Engine, bytes: &[u8]) -> u32 {
+    let file = block(e, 0x18, &[]);
+    let storage = block(e, bytes.len() as u32 + 8, &[]);
+    for (i, byte) in bytes.iter().enumerate() {
+        e.mem.set_u8(storage + i as u32, *byte);
+    }
+    e.mem.set_u32(file, 0);
+    e.mem.set_u32(file + 0x10, storage);
+    e.mem.set_u32(file + 0x14, storage + bytes.len() as u32);
+    file
+}
+
+/// The string and throw operations Parse reaches, as simple stand-ins.
+fn frond_d_string_world(e: &mut Engine) {
+    e.mem.set_u32(FROND_STRING_NPOS, u32::MAX);
+    e.register_double(FROND_STRING_FROM_C, idv_string_from_c);
+    e.register_double(FROND_STRING_TIDY, idv_string_tidy);
+    e.register_double(FROND_STRING_ASSIGN, idv_string_assign);
+    e.register_double(FROND_STRCPY, |e, a| {
+        let text = e.mem.cstr(a[1]);
+        for (i, byte) in text.iter().enumerate() {
+            e.mem.set_u8(a[0] + i as u32, *byte);
+        }
+        e.mem.set_u8(a[0] + text.len() as u32, 0);
+        ret(a[0])
+    });
+    e.register_double(FROND_VSPRINTF, |e, a| {
+        let value = e.mem.u32(a[2]);
+        let text = format!("token {value}");
+        e.mem.set_cstr(a[0], text.as_bytes());
+        ret(text.len() as u32)
+    });
+}
+
+#[test]
+fn frond_d_construct() {
+    // A profile built (the cache hit) and an allocation that fails.
+    Diff::new(entry!(
+        0x00b1_7fd0,
+        frond_d::frond_engine_construct(Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_container_world(e);
+        for address in [
+            IDV_VEC_CVEC_CTOR,
+            IDV_VEC_FLOAT_CTOR,
+            0x00b1_e750,
+            0x0044_a0a0,
+        ] {
+            e.register_double(address, move |e, a| logged(e, a, address));
+        }
+        let comparator = block(e, 4, &[0]);
+        e.call(0x00b3_b770, &args![IDV_CACHE, comparator, 0u32]);
+        let cached = block(e, 0x84, &[0x1234_5678]);
+        let slot = idv_map_index(e, IDV_CACHE, b"");
+        e.mem.set_u32(slot, cached);
+        e.mem.set_u8(FROND_DEFAULT_PROFILE_TEXT, 0);
+        e.map(0x0101_8000, 0x1000);
+        e.mem.set_f32(FROND_LARGE_RETENTION_DEFAULT, 0.05);
+        if c.word(0) == 1 {
+            e.register(OPERATOR_NEW, |e, a| {
+                if a[0] == 0x84 {
+                    ret(0)
+                } else {
+                    ret(e.mem.alloc(a[0].max(4)))
+                }
+            });
+        }
+        vec![block(e, 0x84, &[0xcdcd_cdcd; 33])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_d_destruct() {
+    // No profile, and a profile with real vectors behind it.
+    Diff::new(entry!(0x00b1_81b0, frond_d::frond_engine_destruct(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            world(e);
+            let this = block(e, 0x84, &[]);
+            if c.word(0) != 0 {
+                let profile = block(e, 0x84, &[]);
+                e.mem.set_u32(this + FROND_PROFILE, profile);
+            }
+            let guides = frond_vector(e, 0x38, 0, 0, 0);
+            let lods = frond_vector(e, 0x18, 0, 0, 0);
+            let textures = frond_vector(e, 0x2c, 0, 0, 0);
+            e.mem.set_u32(this + 8, guides);
+            e.mem.set_u32(this + FROND_LOD_VECTOR, lods);
+            e.mem.set_u32(this + FROND_TEXTURE_VECTOR, textures);
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_d_set_profile() {
+    // The same spline (nothing), a different one over a profile, and one over none.
+    Diff::new(entry!(0x00b1_8f60, frond_d::set_profile(Ptr, Ptr)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
+            world(e);
+            e.register_double(FROND_OPERATOR_DELETE, quiet);
+            let this = block(e, 0x84, &[]);
+            let old = block(e, 0x84, &[]);
+            let replacement = block(e, 4, &[]);
+            let (current, spline) = match c.word(0) {
+                0 => (old, old),
+                1 => (old, replacement),
+                _ => (0, replacement),
+            };
+            if current != 0 {
+                e.mem.set_u32(this + FROND_PROFILE, current);
+            }
+            vec![this, spline]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_d_format_string() {
+    // One and two variable arguments, formatted into the buffer and made into the string.
+    Diff::new((0x00b1_8860, frond_d::idv_format_string_entry as AbiFn))
+        .tree()
+        .inputs(&[Input::Of(&[1, 2])])
+        .setup(|e, c| {
+            world(e);
+            frond_d_string_world(e);
+            let out = block(e, 0x20, &[]);
+            let format = block(e, 8, &[]);
+            e.mem.set_cstr(format, b"%d");
+            let mut words = vec![out, format, 7];
+            if c.word(0) == 2 {
+                words.push(9);
+            }
+            words
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_d_parse() {
+    // Every setting, a texture list, an unknown token and an unknown texture token.
+    Diff::new(entry!(0x00b1_8340, frond_d::parse(Ptr, Ptr)))
+        .tree()
+        .goes_by_address(&[0x0044_a730])
+        .inputs(&[Input::Of(&[0, 1, 2, 3])])
+        .max_calls(100_000)
+        .setup(|e, c| {
+            world(e);
+            frond_d_string_world(e);
+            e.map(0x0106_3000, 0x1000);
+            e.mem.set_cstr(0x0106_3e18, b"]");
+            e.mem.set_cstr(0x010a_51e8, b"[");
+            e.mem.set_cstr(0x0101_1584, b"");
+            e.mem.set_f32(FROND_HALF_FLOAT, 0.5);
+            e.register_double(FROND_THROW, quiet);
+            e.register_double(0x00b3_ee40, |e, a| {
+                idv_write_string(e, a[1], b"oak");
+                ret(a[1])
+            });
+            let this = block(e, 0x84, &[]);
+            vector(e, this + FROND_TEXTURE_VECTOR, 0x2c, &[], 0);
+            let file = file_access(e, &[1, 0, 0, 0, 0, 0, 0, 0]);
+            match c.word(0) {
+                0 => {
+                    scripted_words(
+                        e,
+                        0x00b3_ed80,
+                        &[
+                            0x32ca, 5, 0x32cb, 1, 0x32cc, 3, 0x32ce, 7, 0x32cf, 0x32d1, 6, 0x32d2,
+                            0x32d3, 0x32d4, 0x32d5, 0x36b7, 9, 0x36b8, 2, 0x32c9,
+                        ],
+                    );
+                    scripted_floats(
+                        e,
+                        0x00b3_ed20,
+                        &[0x3e80_0000, 0x3f00_0000, 0x3f40_0000, 0x3e00_0000],
+                    );
+                }
+                1 => {
+                    scripted_words(
+                        e,
+                        0x00b3_ed80,
+                        &[
+                            0x32d0, 1, 0xdead, 0x36b2, 0x36b3, 0x36b4, 0x36b5, 0x36b6, 0x36b1,
+                            0x32c9,
+                        ],
+                    );
+                    scripted_floats(
+                        e,
+                        0x00b3_ed20,
+                        &[0x3fc0_0000, 0x4020_0000, 0x4120_0000, 0x41a0_0000],
+                    );
+                }
+                2 => scripted_words(e, 0x00b3_ed80, &[0x1234]),
+                _ => scripted_words(e, 0x00b3_ed80, &[0x32d0, 1, 0, 0x9999]),
+            }
+            vec![this, file]
+        })
+        .run()
+        .assert_same();
+}
+
+/// A zeroed guide vertex, for the vertex vectors of the guides below.
+const ZERO_FROND_VERTEX: [u32; 14] = [0; 14];
+
+/// A guide element (14 words) whose vertex vector holds `vertices` zeroed vertices.
+fn frond_guide_element(e: &mut Engine, vertices: u32, start: u32, per_vertex: u32) -> [u32; 14] {
+    let at = block(e, 0x38, &[]);
+    let refs = vec![&ZERO_FROND_VERTEX[..]; vertices as usize];
+    vector(e, at, 0x38, &refs, vertices);
+    let mut guide = [0u32; 14];
+    for (i, word) in guide.iter_mut().enumerate() {
+        *word = e.mem.u32(at + 4 * i as u32);
+    }
+    guide[6] = 0x3f00_0000;
+    guide[7] = 0x3f80_0000;
+    guide[12] = start;
+    guide[13] = per_vertex;
+    guide
+}
+
+/// Builds the guide-lod vector at `this + 0x20`: one row per lod, each a guide vector of
+/// (vertex count, start index, vertices per guide vertex).
+fn frond_guide_lods(e: &mut Engine, this: u32, lods: &[Vec<(u32, u32, u32)>]) {
+    let mut rows: Vec<[u32; 6]> = Vec::new();
+    for guides in lods {
+        let row = block(e, 0x18, &[]);
+        let elements: Vec<[u32; 14]> = guides
+            .iter()
+            .map(|(vertices, start, per_vertex)| {
+                frond_guide_element(e, *vertices, *start, *per_vertex)
+            })
+            .collect();
+        let refs: Vec<&[u32]> = elements.iter().map(|w| w.as_slice()).collect();
+        vector(e, row, 0x38, &refs, elements.len() as u32);
+        let mut header = [0u32; 6];
+        for (i, word) in header.iter_mut().enumerate() {
+            *word = e.mem.u32(row + 4 * i as u32);
+        }
+        rows.push(header);
+    }
+    let refs: Vec<&[u32]> = rows.iter().map(|w| w.as_slice()).collect();
+    vector(e, this + FROND_LOD_VECTOR, 0x18, &refs, lods.len() as u32);
+}
+
+#[test]
+fn frond_d_compute() {
+    // Blades, cross sections, an unknown type (the default-reached throw) and too many vertices
+    // (the overflow throw).
+    Diff::new(entry!(0x00b1_8fd0, frond_d::compute(Ptr, Ptr, Ptr)))
+        .tree()
+        .family(&scene::SCENE)
+        .goes_by_address(&[0x0044_a730])
+        .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
+        .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
+        .local_at(0x00b3_36a0, 0, 0x18)
+        .inputs(&[Input::Of(&[0, 1, 2, 3])])
+        .max_calls(2_000_000)
+        .setup(|e, c| {
+            frond_geometry_world(e);
+            e.mem.set_u8(FROND_RANDOM_SEEDED, 1);
+            e.map(0x0106_3000, 0x1000);
+            e.mem.set_cstr(0x0106_3e18, b"]");
+            e.mem.set_cstr(0x010a_51e8, b"[");
+            e.mem.set_cstr(0x0101_1584, b"");
+            frond_d_string_world(e);
+            e.register_double(FROND_BASE_EXCEPTION_CONSTRUCT, quiet);
+            e.register_double(FROND_STRING_COPY, quiet);
+            e.register_double(FROND_THROW, quiet);
+            let this = block(e, 0x84, &[]);
+            let guides = frond_vector(e, 0x38, 0, 0, 0);
+            e.mem.set_u32(this + 8, guides);
+            let geometry = geometry(e, 0, 0, 0, 2);
+            let lighting = block(e, 4, &[]);
+            match c.word(0) {
+                0 => {
+                    frond_guide_lods(
+                        e,
+                        this,
+                        &[vec![(3, 0x10, 0), (2, 0x40, 0)], vec![(2, 0x99, 0)]],
+                    );
+                    e.mem.set_u32(this + FROND_TYPE, 0);
+                    e.mem.set_u32(this + FROND_BLADES, 2);
+                }
+                1 => {
+                    let profile = frond_profile_doubles(e);
+                    frond_guide_lods(
+                        e,
+                        this,
+                        &[vec![(3, 0x10, 5), (2, 0x40, 5)], vec![(2, 0x99, 0)]],
+                    );
+                    e.mem.set_u32(this + FROND_TYPE, 1);
+                    e.mem.set_u32(this + FROND_PROFILE, profile);
+                    e.mem.set_u32(this + FROND_PROFILE_SEGMENTS, 3);
+                }
+                2 => {
+                    frond_guide_lods(e, this, &[vec![(3, 0, 0)]]);
+                    e.mem.set_u32(this + FROND_TYPE, 7);
+                }
+                _ => {
+                    frond_guide_lods(e, this, &[vec![(1, 0, 0)]]);
+                    e.mem.set_u32(this + FROND_TYPE, 0);
+                    e.mem.set_u32(this + FROND_BLADES, 2);
+                    let row = e.mem.u32(this + FROND_LOD_VECTOR + 0x0c);
+                    let guide = e.mem.u32(row + 0x0c);
+                    e.mem.set_u32(guide + 0x10, guide + 0x38 * 40_000);
+                }
+            }
+            vec![this, geometry, lighting]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_d_build_guide_lods() {
+    // The large guides kept out of the reduction, one lod (the maximum percent) and a zero
+    // budget (an empty list).
+    Diff::new(entry!(0x00b1_c850, frond_d::build_guide_lods(Ptr)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .max_calls(1_000_000)
+        .setup(|e, c| {
+            world(e);
+            e.mem.set_u8(FROND_RANDOM_SEEDED, 1);
+            let this = block(e, 0x84, &[]);
+            let (areas, levels, settings, capacity): (&[u32], u32, [u32; 4], u32) = match c.word(0)
+            {
+                0 => (
+                    &[0x4120_0000, 0x40c0_0000, 0x4040_0000, 0x4000_0000],
+                    2,
+                    [0x3f80_0000, 0x3e4c_cccd, 0x3e99_999a, 0x3e80_0000],
+                    8,
+                ),
+                1 => (&[0x4080_0000, 0x4000_0000], 1, [0x3f00_0000, 0, 0, 0], 4),
+                _ => (&[0x4080_0000], 1, [0, 0, 0, 0], 4),
+            };
+            let elements: Vec<[u32; 14]> = areas
+                .iter()
+                .map(|area| {
+                    let mut guide = [0u32; 14];
+                    guide[10] = *area;
+                    guide
+                })
+                .collect();
+            let refs: Vec<&[u32]> = elements.iter().map(|w| w.as_slice()).collect();
+            vector(e, this + 8, 0x38, &refs, capacity);
+            vector(e, this + FROND_LOD_VECTOR, 0x18, &[], 4);
+            e.mem.set_u32(this + FROND_LOD_LEVELS, levels);
+            e.mem.set_u32(this + FROND_MAX_SURFACE, settings[0]);
+            e.mem.set_u32(this + FROND_MIN_SURFACE, settings[1]);
+            e.mem.set_u32(this + FROND_FUZZINESS, settings[2]);
+            e.mem.set_u32(this + FROND_LARGE_RETENTION, settings[3]);
+            vec![this]
+        })
+        .run()
+        .assert_same();
 }

@@ -434,7 +434,7 @@ fn throw_formatted(e: &mut Engine, format: u32, value: u32) {
     e.with_stack(0x48, |e, frame| {
         let message = frame;
         let object: Ptr = Ptr::new(frame.addr() + 0x20);
-        let text = idv_format_string(e, message, Ptr::new(format), &[value]);
+        let text = e.call(0x00b1_8860, &args![message, format, value]).u32();
         e.call(EXCEPTION_CONSTRUCT, &args![object, text, 0u32]);
         e.call(THROW, &args![object, THROW_INFO]);
     });
@@ -572,7 +572,7 @@ pub fn c_frond_engine_parse(e: &mut Engine, this: Ptr<CFrondEngine>, file: Ptr) 
             }
             0x32cd => {
                 let spline = e.call(PARSE_BRANCH_PARAMETER, &args![file]).ptr::<()>();
-                c_frond_engine_set_profile(e, this, spline);
+                e.call(0x00b1_8f60, &args![this, spline]);
             }
             0x32ce => {
                 let value = e.call(PARSE_INT, &args![file]).u32();
@@ -936,7 +936,7 @@ pub fn c_frond_engine_compute(
     e.set(this, CFrondEngine::m_pGeometry, geometry);
     e.set(this, CFrondEngine::m_pLightingEngine, lighting);
     let mut total = 0i32;
-    c_frond_engine_build_guide_lods(e, this);
+    e.call(0x00b1_c850, &args![this]);
     let mut guide_index = 0u32;
     loop {
         let first_lod = vector_at(e, lods, 0, 0x18);
@@ -968,7 +968,12 @@ pub fn c_frond_engine_compute(
     }
     if total > 0xFFFF {
         e.with_stack(0x60, |e, frame| {
-            let text = idv_format_string(e, frame, Ptr::new(VERTICES_EXCEED_MESSAGE), &[0xFFFFu32]);
+            let text = e
+                .call(
+                    0x00b1_8860,
+                    &args![frame, VERTICES_EXCEED_MESSAGE, 0xFFFFu32],
+                )
+                .u32();
             let exception = frame.addr() + 0x20;
             e.call(BASE_EXCEPTION_CONSTRUCT, &args![exception]);
             e.mem.set_u32(exception, OVERFLOW_EXCEPTION_VTABLE);
