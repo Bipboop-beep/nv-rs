@@ -183,14 +183,14 @@ fn wide(value: f32) -> f64 {
 
 /// `FLD dword; FSTP dword`: a float copied through the x87 stack (a signalling NaN quieted).
 #[inline]
-fn copy_float(e: &mut Engine, to: u32, from: u32) {
+pub(super) fn copy_float(e: &mut Engine, to: u32, from: u32) {
     let bits = x87_quiet_bits(e.mem.u32(from));
     e.mem.set_u32(to, bits);
 }
 
 /// `MOV` and `MOVSD` word copies.
 #[inline]
-fn copy_words(e: &mut Engine, to: u32, from: u32, count: u32) {
+pub(super) fn copy_words(e: &mut Engine, to: u32, from: u32, count: u32) {
     for i in 0..count {
         let word = e.mem.u32(from.wrapping_add(4 * i));
         e.mem.set_u32(to.wrapping_add(4 * i), word);
@@ -312,7 +312,7 @@ fn truncate_low(value: f64) -> u32 {
 
 /// `trig(angle / divisor)` as the rotations compute it: `FLD angle; FDIV qword divisor` stored as a
 /// float, passed as a double to `cos` or `sin`, the result stored as a float.
-fn scaled_trig(e: &mut Engine, function: u32, angle: f32) -> f32 {
+pub(super) fn scaled_trig(e: &mut Engine, function: u32, angle: f32) -> f32 {
     let divisor = double(e, ANGLE_DIVISOR);
     let argument = narrow(x87_div(x87_load32(angle.to_bits()), divisor));
     e.call(function, &args![wide(argument)]).f32()

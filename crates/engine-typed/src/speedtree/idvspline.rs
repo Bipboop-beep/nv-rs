@@ -13,7 +13,7 @@
 //! end pointers at `+0xc`, `+0x10`, `+0x14`); the PC spline is therefore 0x84 bytes.
 
 use super::branch::{INVALID_PARAMETER, OPERATOR_DELETE, OPERATOR_NEW};
-use super::{idvspline_map, idvspline_vector, FAMILY};
+use super::{frond_g, idvspline_map, idvspline_vector, FAMILY};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{x87_quiet, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
@@ -35,8 +35,6 @@ const SAMPLE_SCALE: u32 = 0x010a_57e0;
 const SAMPLE_SPACING: u32 = 0x010a_57dc;
 const HALF: u32 = 0x0101_1588;
 
-/// `CIdvBezierSpline`'s field-wise assignment (`00b1c7a0`).
-const SPLINE_ASSIGN: u32 = 0x00b1_c7a0;
 /// The cache of splines by name (`std::map<std::string, CIdvBezierSpline*>`) and its head slot.
 const SPLINE_CACHE: u32 = 0x011f_8e2c;
 const SPLINE_CACHE_HEAD: u32 = 0x011f_8e44;
@@ -205,7 +203,11 @@ pub fn construct(e: &mut Engine, this: Ptr, name: Ptr) -> Ptr {
         );
         e.mem.set_u32(slot, copy);
     } else {
-        e.call(SPLINE_ASSIGN, &args![this, cached]);
+        typed_call!(
+            FAMILY,
+            0x00b1_c7a0,
+            frond_g::spline_assign(e, this, Ptr::new(cached))
+        );
     }
     this
 }
@@ -235,7 +237,7 @@ pub fn copy_construct(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
         VECTOR_CVEC_CONSTRUCT,
         &args![base.wrapping_add(SPLINE_POINTS)],
     );
-    e.call(SPLINE_ASSIGN, &args![this, other]);
+    typed_call!(FAMILY, 0x00b1_c7a0, frond_g::spline_assign(e, this, other));
     this
 }
 

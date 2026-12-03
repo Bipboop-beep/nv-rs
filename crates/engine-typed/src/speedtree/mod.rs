@@ -25,6 +25,7 @@ pub mod branch;
 pub mod frond_a;
 pub mod frond_b;
 pub mod frond_c;
+pub mod frond_g;
 pub mod idvspline;
 pub mod idvspline_map;
 pub mod idvspline_vector;
@@ -236,6 +237,19 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b1_db00, frond_b::element_at(Ptr, u32) -> Ptr),
         entry!(0x00b1_db40, frond_b::push_guide(Ptr, Ptr)),
         entry!(0x00b1_df80, frond_b::push_guide_lod(Ptr, Ptr)),
+        // the frond engine's CVec3/CRotTransform helpers and its vector template code.
+        entry!(0x00b1_ada0, frond_g::vec3_construct(Ptr, f32, f32, f32) -> Ptr),
+        entry!(0x00b1_ae00, frond_g::rotate_x(Ptr, f32)),
+        entry!(0x00b1_c7a0, frond_g::spline_assign(Ptr, Ptr) -> Ptr),
+        entry!(0x00b1_d130, frond_g::cvec_vector_assign(Ptr, Ptr) -> Ptr),
+        entry!(0x00b1_d5d0, frond_g::float_vector_assign(Ptr, Ptr) -> Ptr),
+        entry!(0x00b1_d8a0, frond_g::guide_vector_construct(Ptr) -> Ptr),
+        entry!(0x00b1_da90, frond_g::guide_vector_destruct(Ptr)),
+        entry!(0x00b1_df10, frond_g::guide_lod_vector_destruct(Ptr)),
+        entry!(0x00b1_e090, frond_g::texture_vector_construct(Ptr) -> Ptr),
+        entry!(0x00b1_e170, frond_g::texture_vector_destruct(Ptr)),
+        entry!(0x00b2_3e80, frond_g::cvec_range_copy(u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(0x00b4_2980, frond_g::const_iterator(Ptr, u32, Ptr) -> Ptr),
         entry!(0x00b0_53e0, speedtreert_i::delete_transient_data(Ptr)),
         entry!(0x00b0_5420, speedtreert_i::load_tree(Ptr, u32) -> u8),
         entry!(0x00b0_8ec0, speedtreert_i::notify_all_trees_of_event(i32)),

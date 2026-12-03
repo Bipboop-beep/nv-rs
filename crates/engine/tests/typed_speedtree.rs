@@ -32,7 +32,7 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
-    self, branch, frond_a, frond_b, frond_c, idvspline, idvspline_map, idvspline_vector,
+    self, branch, frond_a, frond_b, frond_c, frond_g, idvspline, idvspline_map, idvspline_vector,
     indexedgeometry, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e,
     speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j, speedtreert_k,
 };
@@ -6330,6 +6330,303 @@ fn frond_push_guide_lod() {
         .assert_same();
 }
 
+// ---- The frond engine's spline assignment and vector template code (frond_g) ----
+
+/// A `std::vector` at `at`: `count` elements of `size` bytes (word `w` of element `i` is
+/// `seed + 0x100 * i + w`), with room for `capacity`.
+fn frond_vector_at(e: &mut Engine, at: u32, size: u32, count: u32, capacity: u32, seed: u32) {
+    let elements: Vec<Vec<u32>> = (0..count)
+        .map(|i| {
+            (0..size / 4)
+                .map(|w| seed.wrapping_add(0x100 * i + w))
+                .collect()
+        })
+        .collect();
+    let refs: Vec<&[u32]> = elements.iter().map(|v| v.as_slice()).collect();
+    vector(e, at, size, &refs, capacity);
+}
+
+/// A fresh block holding such a vector.
+fn frond_vector(e: &mut Engine, size: u32, count: u32, capacity: u32, seed: u32) -> u32 {
+    let at = block(e, 0x18, &[]);
+    frond_vector_at(e, at, size, count, capacity, seed);
+    at
+}
+
+/// What one `operator=` case has: the target's and source's element counts and capacities.
+fn assign_counts(mode: u32) -> (u32, u32, u32, u32) {
+    match mode {
+        0 => (1, 1, 0, 0),
+        1 => (2, 2, 1, 1),
+        2 => (1, 4, 3, 3),
+        _ => (1, 1, 3, 3),
+    }
+}
+
+#[test]
+fn frond_g_vec3_construct() {
+    // Three floats stored through the x87 stack (a signalling NaN is quieted).
+    Diff::new(entry!(
+        0x00b1_ada0,
+        frond_g::vec3_construct(Ptr, f32, f32, f32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[
+        Input::F32,
+        Input::F32Swept(0x3f9d_70a4),
+        Input::F32Swept(0xbf40_0000),
+    ])
+    .float_sweep(24)
+    .setup(|e, c| {
+        world(e);
+        vec![
+            block(e, 0x18, &[0x5555_5555; 6]),
+            bits(c, 0),
+            bits(c, 1),
+            bits(c, 2),
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_g_rotate_x() {
+    // The rotation about X of a fixed matrix, the angle swept.
+    Diff::new(entry!(0x00b1_ae00, frond_g::rotate_x(Ptr, f32)))
+        .tree()
+        .inputs(&[Input::F32])
+        .float_sweep(8)
+        .setup(|e, c| {
+            world(e);
+            let this = block(e, 0x24, &[HALF, ONE, TWO, 0, ONE, HALF, TWO, 0, ONE]);
+            vec![this, bits(c, 0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_g_spline_assign() {
+    // The three floats (a signalling NaN copied through the x87) and the five vector fields,
+    // with the source empty, shorter than the target, fitting its capacity and needing a
+    // reallocation.
+    Diff::new(entry!(0x00b1_c7a0, frond_g::spline_assign(Ptr, Ptr) -> Ptr))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2, 3])])
+        .max_calls(100_000)
+        .setup(|e, c| {
+            world(e);
+            let (target_count, target_capacity, source_count, source_capacity) =
+                assign_counts(c.word(0));
+            let target = block(e, 0x84, &[0x5555_5555; 0x21]);
+            let source = block(e, 0x84, &[]);
+            for (offset, value) in [(0u32, 0x3f80_0000), (4, 0x7f80_0001), (8, 0xc000_0000)] {
+                e.mem.set_u32(target + offset, 0x4000_0000);
+                e.mem.set_u32(source + offset, value);
+            }
+            for offset in [0x0c, 0x24, 0x54, 0x6c] {
+                frond_vector_at(
+                    e,
+                    target + offset,
+                    0x18,
+                    target_count,
+                    target_capacity,
+                    0x1111_0000,
+                );
+                frond_vector_at(
+                    e,
+                    source + offset,
+                    0x18,
+                    source_count,
+                    source_capacity,
+                    0x2222_0000,
+                );
+            }
+            frond_vector_at(
+                e,
+                target + 0x3c,
+                4,
+                target_count,
+                target_capacity,
+                0x3333_0000,
+            );
+            frond_vector_at(
+                e,
+                source + 0x3c,
+                4,
+                source_count,
+                source_capacity,
+                0x4444_0000,
+            );
+            vec![target, source]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_g_cvec_vector_assign() {
+    // A self-assignment, an empty source, a source no longer than the target, one that fits the
+    // capacity and one that has to reallocate.
+    Diff::new(entry!(
+        0x00b1_d130,
+        frond_g::cvec_vector_assign(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .max_calls(100_000)
+    .setup(|e, c| {
+        world(e);
+        let mode = c.word(0);
+        let (target_count, target_capacity, source_count, source_capacity) = assign_counts(mode);
+        let target = frond_vector(e, 0x18, target_count, target_capacity, 0x1111_0000);
+        let source = if mode == 0 {
+            target
+        } else {
+            frond_vector(e, 0x18, source_count, source_capacity, 0x2222_0000)
+        };
+        vec![target, source]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_g_float_vector_assign() {
+    // The same branches for the 4-byte float vector.
+    Diff::new(entry!(
+        0x00b1_d5d0,
+        frond_g::float_vector_assign(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .max_calls(100_000)
+    .setup(|e, c| {
+        world(e);
+        let mode = c.word(0);
+        let (target_count, target_capacity, source_count, source_capacity) = assign_counts(mode);
+        let target = frond_vector(e, 4, target_count, target_capacity, 0x5555_0000);
+        let source = if mode == 0 {
+            target
+        } else {
+            frond_vector(e, 4, source_count, source_capacity, 0x6666_0000)
+        };
+        vec![target, source]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_g_vector_constructors() {
+    // The proxy allocated and pointed at the vector, then the empty reserve.
+    Diff::new(entry!(
+        0x00b1_d8a0,
+        frond_g::guide_vector_construct(Ptr) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        world(e);
+        vec![block(e, 0x18, &[0x5555_5555; 6])]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b1_e090,
+        frond_g::texture_vector_construct(Ptr) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        world(e);
+        vec![block(e, 0x18, &[0x5555_5555; 6])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_g_vector_destructors() {
+    // The tidy and the proxy's free.
+    Diff::new(entry!(0x00b1_da90, frond_g::guide_vector_destruct(Ptr)))
+        .tree()
+        .setup(|e, _| {
+            world(e);
+            vec![frond_vector(e, 0x38, 0, 0, 0)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x00b1_df10, frond_g::guide_lod_vector_destruct(Ptr)))
+        .tree()
+        .translation_calls_plainly(&[0x00b1_f650])
+        .setup(|e, _| {
+            world(e);
+            vec![frond_vector(e, 0x18, 0, 0, 0)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x00b1_e170, frond_g::texture_vector_destruct(Ptr)))
+        .tree()
+        .translation_calls_plainly(&[0x00b1_f9e0])
+        .setup(|e, _| {
+            world(e);
+            vec![frond_vector(e, 0x2c, 0, 0, 0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_g_cvec_range_copy() {
+    // No element, one and three: the copy and the returned end.
+    Diff::new(entry!(
+        0x00b2_3e80,
+        frond_g::cvec_range_copy(u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 3])])
+    .setup(|e, c| {
+        world(e);
+        let count = c.word(0);
+        let source = block(e, 0x18 * 3, &[0x1111_1111; 18]);
+        let destination = block(e, 0x18 * 3, &[0x2222_2222; 18]);
+        let last = source + 0x18 * count;
+        vec![source, last, destination, 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_g_const_iterator() {
+    // The iterator at the first, second and last element, and below and above the range (the
+    // invalid-parameter path, then the position still stored).
+    Diff::new(entry!(
+        0x00b4_2980,
+        frond_g::const_iterator(Ptr, u32, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        world(e);
+        let list = block(e, 0x18, &[]);
+        vector(e, list, 0x38, &[&[ONE; 14], &[TWO; 14]], 4);
+        let first = e.mem.u32(list + 0x0c);
+        let last = e.mem.u32(list + 0x10);
+        let position = match c.word(0) {
+            0 => first,
+            1 => first + 0x38,
+            2 => last,
+            3 => first.wrapping_sub(0x38),
+            _ => last.wrapping_add(0x38),
+        };
+        let this = block(e, 8, &[0xaaaa_aaaa; 2]);
+        vec![this, position, list]
+    })
+    .run()
+    .assert_same();
+}
+
 // ---- CSpeedTreeRT (speedtreert_i) ----
 
 #[test]
@@ -7305,7 +7602,6 @@ const IDV_VEC_FLOAT_PUSH: u32 = 0x0065_78e0;
 const IDV_CVEC_LENGTH: u32 = 0x00b3_c5a0;
 const IDV_TRIVIAL_DESTRUCT: u32 = 0x00aa_7830;
 const IDV_GET_UNIFORM: u32 = 0x00b3_f130;
-const IDV_ASSIGN: u32 = 0x00b1_c7a0;
 const IDV_OPERATOR_DELETE: u32 = 0x0040_1030;
 
 /// A choice word for the stand-ins, in the log page.
@@ -7826,13 +8122,15 @@ fn idvspline_copy_construct_and_destruct() {
     .tree()
     .setup(|e, _| {
         idv_world(e);
-        for address in [IDV_VEC_CVEC_CTOR, IDV_VEC_FLOAT_CTOR, IDV_ASSIGN] {
+        for address in [
+            IDV_VEC_CVEC_CTOR,
+            IDV_VEC_FLOAT_CTOR,
+            0x00b1_e750,
+            0x0044_a0a0,
+        ] {
             e.register_double(address, move |e, a| logged(e, a, address));
         }
-        vec![
-            block(e, 0x84, &[0x1111_1111; 0x21]),
-            block(e, 0x84, &[0x2222_2222; 0x21]),
-        ]
+        vec![block(e, 0x84, &[]), block(e, 0x84, &[])]
     })
     .run()
     .assert_same();
@@ -7859,7 +8157,12 @@ fn idvspline_construct_cache_hit() {
         .tree()
         .setup(|e, _| {
             idv_container_world(e);
-            for address in [IDV_VEC_CVEC_CTOR, IDV_VEC_FLOAT_CTOR, IDV_ASSIGN] {
+            for address in [
+                IDV_VEC_CVEC_CTOR,
+                IDV_VEC_FLOAT_CTOR,
+                0x00b1_e750,
+                0x0044_a0a0,
+            ] {
                 e.register_double(address, move |e, a| logged(e, a, address));
             }
             let comparator = block(e, 4, &[0]);

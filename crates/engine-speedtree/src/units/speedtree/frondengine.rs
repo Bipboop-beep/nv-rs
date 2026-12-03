@@ -469,14 +469,14 @@ pub fn c_frond_engine_c_frond_engine(e: &mut Engine, this: Ptr<CFrondEngine>) ->
     let base = this.addr();
     e.set(this, CFrondEngine::m_pGeometry, Ptr::NULL);
     e.set(this, CFrondEngine::m_pLightingEngine, Ptr::NULL);
-    fn_00b1d8a0(e, Ptr::new(base + 8));
+    e.call(0x00b1_d8a0, &args![base + 8]);
     e.call(VECTOR_VECTOR_CONSTRUCT, &args![base + 0x20]);
     e.set(this, CFrondEngine::m_eFrondType, 1);
     e.set(this, CFrondEngine::m_nNumBlades, 2);
     e.set(this, CFrondEngine::m_nProfileSegments, 4);
     e.set(this, CFrondEngine::m_nLevel, 1);
     e.set(this, CFrondEngine::m_bEnabled, 0);
-    fn_00b1e090(e, Ptr::new(base + 0x50));
+    e.call(0x00b1_e090, &args![base + 0x50]);
     e.set(this, CFrondEngine::m_nNumLodLevels, 4);
     e.set(this, CFrondEngine::m_fMaxSurfaceAreaPercent, 1.0);
     e.set(this, CFrondEngine::m_fMinSurfaceAreaPercent, 0.0);
@@ -744,7 +744,7 @@ pub fn fn_00b188d0(e: &mut Engine, this: Ptr<CFrondEngine>) {
 /// (`00b1d8a0`) and zeroes length, radius, map index, offset angle, the two surface areas, the
 /// vertex start index and the vertices per guide vertex. Returns `this`.
 pub fn fn_00b18970(e: &mut Engine, this: Ptr<SFrondGuide>) -> Ptr<SFrondGuide> {
-    fn_00b1d8a0(e, this.cast());
+    e.call(0x00b1_d8a0, &args![this.addr()]);
     e.set(this, SFrondGuide::m_fLength, 0.0);
     e.set(this, SFrondGuide::m_fRadius, 0.0);
     e.set(this, SFrondGuide::m_chFrondMapIndex, 0);
@@ -1206,7 +1206,7 @@ pub fn fn_00b19ad0(e: &mut Engine, this: Ptr<CFrondEngine>, guide: Ptr<SFrondGui
                     copy_words(e, rotation, vertex + 0x0C, 9);
                 }
                 let angle = (f64::from(blade) * f64::from(step) + ld(e, g + 0x24)) as f32;
-                fn_00b1ae00(e, Ptr::new(rotation), angle);
+                e.call(0x00b1_ae00, &args![rotation, angle]);
                 e.mem.set_f32(axis, 0.0);
                 e.mem.set_f32(axis + 4, 1.0);
                 e.mem.set_f32(axis + 8, 0.0);
@@ -1376,12 +1376,14 @@ pub fn fn_00b19ad0(e: &mut Engine, this: Ptr<CFrondEngine>, guide: Ptr<SFrondGui
                 for axis_index in 0..3u32 {
                     copy_float(e, edge_a + 4 * axis_index, near + 4 * axis_index);
                 }
-                fn_00b1ada0(
-                    e,
-                    Ptr::new(edge_b),
-                    x87_quiet(e.mem.f32(far)),
-                    x87_quiet(e.mem.f32(far + 4)),
-                    x87_quiet(e.mem.f32(far + 8)),
+                e.call(
+                    0x00b1_ada0,
+                    &args![
+                        edge_b,
+                        x87_quiet(e.mem.f32(far)),
+                        x87_quiet(e.mem.f32(far + 4)),
+                        x87_quiet(e.mem.f32(far + 8))
+                    ],
                 );
                 let distance = e.call(VEC3_DISTANCE, &args![edge_a, edge_b]).f64();
                 let total = distance + ld(e, left_total);
@@ -1689,9 +1691,9 @@ pub fn fn_00b1b000(e: &mut Engine, this: Ptr<CFrondEngine>, guide: Ptr<SFrondGui
                 };
                 copy_words(e, second_matrix, previous, 9);
                 let offset_angle = x87_quiet(e.mem.f32(g + 0x24));
-                fn_00b1ae00(e, Ptr::new(first_matrix), offset_angle);
+                e.call(0x00b1_ae00, &args![first_matrix, offset_angle]);
                 let offset_angle = x87_quiet(e.mem.f32(g + 0x24));
-                fn_00b1ae00(e, Ptr::new(second_matrix), offset_angle);
+                e.call(0x00b1_ae00, &args![second_matrix, offset_angle]);
                 let point = vector_at(e, points, j, 0x0C);
                 e.call(
                     VEC3_TIMES_ROTATION,
@@ -1788,19 +1790,23 @@ pub fn fn_00b1b000(e: &mut Engine, this: Ptr<CFrondEngine>, guide: Ptr<SFrondGui
                 let pointer_b = e
                     .call(GEOMETRY_COORD_POINTER, &args![geometry, index_b])
                     .u32();
-                fn_00b1ada0(
-                    e,
-                    Ptr::new(edge_a),
-                    x87_quiet(e.mem.f32(pointer_a)),
-                    x87_quiet(e.mem.f32(pointer_a + 4)),
-                    x87_quiet(e.mem.f32(pointer_a + 8)),
+                e.call(
+                    0x00b1_ada0,
+                    &args![
+                        edge_a,
+                        x87_quiet(e.mem.f32(pointer_a)),
+                        x87_quiet(e.mem.f32(pointer_a + 4)),
+                        x87_quiet(e.mem.f32(pointer_a + 8))
+                    ],
                 );
-                fn_00b1ada0(
-                    e,
-                    Ptr::new(edge_b),
-                    x87_quiet(e.mem.f32(pointer_b)),
-                    x87_quiet(e.mem.f32(pointer_b + 4)),
-                    x87_quiet(e.mem.f32(pointer_b + 8)),
+                e.call(
+                    0x00b1_ada0,
+                    &args![
+                        edge_b,
+                        x87_quiet(e.mem.f32(pointer_b)),
+                        x87_quiet(e.mem.f32(pointer_b + 4)),
+                        x87_quiet(e.mem.f32(pointer_b + 8))
+                    ],
                 );
                 let distance = e.call(VEC3_DISTANCE, &args![edge_a, edge_b]).f64();
                 let total = distance + ld(e, accumulated);
@@ -2179,11 +2185,11 @@ pub fn fn_00b1c7a0(e: &mut Engine, this: Ptr, other: Ptr) -> Ptr {
     for offset in [0u32, 4, 8] {
         copy_float(e, t + offset, o + offset);
     }
-    fn_00b1d130(e, Ptr::new(t + 0x0C), Ptr::new(o + 0x0C));
-    fn_00b1d130(e, Ptr::new(t + 0x24), Ptr::new(o + 0x24));
-    fn_00b1d5d0(e, Ptr::new(t + 0x3C), Ptr::new(o + 0x3C));
-    fn_00b1d130(e, Ptr::new(t + 0x54), Ptr::new(o + 0x54));
-    fn_00b1d130(e, Ptr::new(t + 0x6C), Ptr::new(o + 0x6C));
+    e.call(0x00b1_d130, &args![t + 0x0C, o + 0x0C]);
+    e.call(0x00b1_d130, &args![t + 0x24, o + 0x24]);
+    e.call(0x00b1_d5d0, &args![t + 0x3C, o + 0x3C]);
+    e.call(0x00b1_d130, &args![t + 0x54, o + 0x54]);
+    e.call(0x00b1_d130, &args![t + 0x6C, o + 0x6C]);
     this
 }
 
@@ -2225,7 +2231,7 @@ pub fn c_frond_engine_build_guide_lods(e: &mut Engine, this: Ptr<CFrondEngine>) 
         let random = frame.addr() + 0x18;
         e.call(RANDOM_CONSTRUCT, &args![random]);
         let retention_gap = (1.0 - ld(e, base + 0x78)) as f32;
-        fn_00b1d8a0(e, Ptr::new(removed));
+        e.call(0x00b1_d8a0, &args![removed]);
         let mut i = 0u32;
         while i < vector_len(e, guides, 0x38) {
             let guide = vector_at(e, guides, i, 0x38);
@@ -2241,7 +2247,7 @@ pub fn c_frond_engine_build_guide_lods(e: &mut Engine, this: Ptr<CFrondEngine>) 
                 let first = e.mem.u32(guides + 0x0C);
                 e.with_stack(0x20, |e, iterators| {
                     let at = iterators.addr();
-                    fn_00b42980(e, iterators, first, Ptr::new(guides));
+                    e.call(0x00b4_2980, &args![at, first, guides]);
                     let (proxy, position) = iterator_words(e, at);
                     e.mem.set_u32(at + 8, proxy);
                     e.mem.set_u32(at + 12, position);
@@ -2269,7 +2275,7 @@ pub fn c_frond_engine_build_guide_lods(e: &mut Engine, this: Ptr<CFrondEngine>) 
             e.with_stack(0x20, |e, iterators| {
                 let at = iterators.addr();
                 let first = e.mem.u32(guides + 0x0C);
-                fn_00b42980(e, iterators, first, Ptr::new(guides));
+                e.call(0x00b4_2980, &args![at, first, guides]);
                 let (proxy, position) = iterator_words(e, at);
                 let element = vector_at(e, removed, k, 0x38);
                 fn_00b1dc50(
@@ -2298,7 +2304,7 @@ pub fn c_frond_engine_build_guide_lods(e: &mut Engine, this: Ptr<CFrondEngine>) 
             let mut accumulated = 0.0f32;
             e.with_stack(0x20, |e, lod| {
                 let list = lod.addr();
-                fn_00b1d8a0(e, Ptr::new(list));
+                e.call(0x00b1_d8a0, &args![list]);
                 if f64::from(budget) > e.global::<f64>(ZERO_DOUBLE) {
                     let mut j = 0u32;
                     while j < vector_len(e, guides, 0x38)
@@ -2337,9 +2343,9 @@ fn sort_guides(e: &mut Engine, vector: u32) {
         let last_iterator = iterators.addr();
         let first_iterator = iterators.addr() + 8;
         let last = e.mem.u32(vector + 0x10);
-        fn_00b42980(e, iterators, last, Ptr::new(vector));
+        e.call(0x00b4_2980, &args![last_iterator, last, vector]);
         let first = e.mem.u32(vector + 0x0C);
-        fn_00b42980(e, Ptr::new(first_iterator), first, Ptr::new(vector));
+        e.call(0x00b4_2980, &args![first_iterator, first, vector]);
         let count = fn_00b1ff00(e, Ptr::new(last_iterator), Ptr::new(first_iterator));
         let (_, last_position) = iterator_words(e, last_iterator);
         let (_, first_position) = iterator_words(e, first_iterator);
@@ -2382,7 +2388,9 @@ pub fn fn_00b1d130(e: &mut Engine, this: Ptr<StlVector>, other: Ptr<StlVector>) 
         let last = e.mem.u32(o + 0x10);
         let target = e.mem.u32(t + 0x0C);
         // The three bytes the exe pushes after the three words are uninitialised stack.
-        let copied_end = fn_00b23e80(e, first, last, target, 0, 0, 0);
+        let copied_end = e
+            .call(0x00b2_3e80, &args![first, last, target, 0u32, 0u32, 0u32])
+            .u32();
         let old_last = e.mem.u32(t + 0x10);
         let mut element = copied_end;
         while element != old_last {
