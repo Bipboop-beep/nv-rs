@@ -32,7 +32,7 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
-    self, branch, frond_a, frond_b, frond_c, frond_g, frond_h, idvspline, idvspline_map,
+    self, branch, frond_a, frond_b, frond_c, frond_e, frond_g, frond_h, idvspline, idvspline_map,
     idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d,
     speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j,
     speedtreert_k,
@@ -70,9 +70,6 @@ const GET_UNIFORM: u32 = 0x00b3_f130;
 const RESEED: u32 = 0x00b3_f160;
 const SPLINE_CONSTRUCT: u32 = 0x00b3_7660;
 const PARSE_STRING: u32 = 0x00b3_ee40;
-const FROND_BEGIN_GUIDE: u32 = 0x00b1_88d0;
-const FROND_ADD_POINT: u32 = 0x00b1_8a60;
-const FROND_END_GUIDE: u32 = 0x00b1_8b70;
 /// The container proxy allocation (`cdecl`: a count, a hint), the children vector's constructor
 /// and the 0x18-byte element vector's constructor (the flare vector's), the geometry's constructor
 /// (`this`, the wind engine, the retain flag) and the levels setter.
@@ -287,18 +284,6 @@ fn logged(e: &mut Engine, a: &[u32], tag: u32) -> Ret {
     ret(0)
 }
 
-fn frond_begin(e: &mut Engine, a: &[u32]) -> Ret {
-    logged(e, a, 0x88d0)
-}
-
-fn frond_add(e: &mut Engine, a: &[u32]) -> Ret {
-    logged(e, a, 0x8a60)
-}
-
-fn frond_end(e: &mut Engine, a: &[u32]) -> Ret {
-    logged(e, a, 0x8b70)
-}
-
 /// `ParseString` builds a `std::string` in its argument (`"oak"` inline, or 20 characters on the
 /// heap when [`HEAP_STRING`] is set) and answers it; the spline's constructor answers `this`.
 fn parse_string(e: &mut Engine, a: &[u32]) -> Ret {
@@ -389,9 +374,6 @@ fn world_with(e: &mut Engine, crt_direct: bool) {
         (GET_UNIFORM, get_uniform),
         (RESEED, reseed),
         (INVALID_PARAMETER, invalid_parameter),
-        (FROND_BEGIN_GUIDE, frond_begin),
-        (FROND_ADD_POINT, frond_add),
-        (FROND_END_GUIDE, frond_end),
         (PARSE_STRING, parse_string),
     ] {
         e.register(addr, double);
@@ -2283,10 +2265,14 @@ fn speedtree_compute_bud() {
 
 /// The frond engine at `[011f8c00]` (its flag at `+0x4c`, its level at `+0x48`).
 fn frond_engine(e: &mut Engine, on: bool, level: u32) {
-    let at = block(e, 0x50, &[]);
+    let at = block(e, 0x84, &[]);
     e.mem.set_u32(at + 0x48, level);
     e.mem.set_u8(at + 0x4c, u8::from(on));
     e.mem.set_u32(FROND_ENGINE, at);
+    // The guide, guide-lod and texture vectors with real proxies, as the constructor makes them.
+    vector(e, at + 8, 0x38, &[], 0);
+    vector(e, at + 0x20, 0x18, &[], 0);
+    vector(e, at + 0x50, 0x2c, &[], 0);
 }
 
 /// The branch computations' cases: the level (0, the marker 1, the last 2); the frond guide (off,
@@ -2310,6 +2296,8 @@ fn grow_world(e: &mut Engine, g: &Grow) -> Vec<u32> {
 /// [`grow_world`] on [`world_crt`] when `crt_direct`.
 fn grow_world_with(e: &mut Engine, g: &Grow, crt_direct: bool) -> Vec<u32> {
     world_with(e, crt_direct);
+    // The random generator is already seeded, so its constructor does not read the clock.
+    e.mem.set_u8(0x011f_8eb8, 1);
     leaf_world(e, 4, 2, 1);
     frond_engine(e, g.frond, 1);
     e.mem.set_u8(WIND_BLEND_FLAG, u8::from(g.blend));
@@ -7010,6 +6998,305 @@ fn frond_h_iterator_difference() {
     })
     .run()
     .assert_same();
+}
+
+// ---- The frond engine's guide building (frond_e) ----
+
+/// A guide element (14 words) whose vertex vector is the vector at `at`: `vertices` elements of
+/// 0x38 bytes with room for `capacity`, and distinct field values from `seed`.
+fn frond_guide_words(
+    e: &mut Engine,
+    at: u32,
+    vertices: &[&[u32]],
+    capacity: u32,
+    seed: u32,
+) -> [u32; 14] {
+    vector(e, at, 0x38, vertices, capacity);
+    let mut guide = [0u32; 14];
+    for (i, word) in guide.iter_mut().enumerate() {
+        *word = e.mem.u32(at + 4 * i as u32);
+    }
+    guide[6] = seed;
+    guide[7] = seed.wrapping_add(1);
+    guide[8] = seed.wrapping_add(2);
+    guide[9] = seed.wrapping_add(3);
+    guide[10] = seed.wrapping_add(4);
+    guide
+}
+
+#[test]
+fn frond_e_texture_construct() {
+    // An empty inline string and a non-empty one.
+    Diff::new(entry!(0x00b1_d100, frond_e::texture_construct(Ptr) -> Ptr))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1])])
+        .setup(|e, c| {
+            world(e);
+            let this = block(e, 0x2c, &[0x5555_5555; 11]);
+            if c.word(0) == 0 {
+                e.mem.set_u32(this + 0x14, 0);
+                e.mem.set_u32(this + 0x18, 0x0f);
+            } else {
+                e.mem.set_u32(this + 0x14, 3);
+                e.mem.set_u32(this + 0x18, 0x0f);
+                e.mem.set_u32(this + 4, 0x0063_6261);
+            }
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_e_vertex_construct() {
+    // The position zeroed (in the exe's order), the identity transform and the two fields.
+    Diff::new(entry!(
+        0x00b1_8b20,
+        frond_e::vertex_construct(Ptr) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        world(e);
+        vec![block(e, 0x38, &[0x5555_5555; 14])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_e_guide_construct() {
+    // The vertex vector constructed and every field zeroed.
+    Diff::new(entry!(
+        0x00b1_8970,
+        frond_e::guide_construct(Ptr) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        world(e);
+        vec![block(e, 0x38, &[0x5555_5555; 14])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_e_guide_destruct() {
+    // An empty vertex vector and one with two elements.
+    Diff::new(entry!(0x00b1_89f0, frond_e::guide_destruct(Ptr)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 2])])
+        .setup(|e, c| {
+            world(e);
+            vec![frond_vector(e, 0x38, c.word(0), c.word(0), 0x1234_0000)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_e_begin_guide() {
+    // Into an empty guide vector (the checked insert) and with spare capacity (the construct).
+    Diff::new(entry!(0x00b1_88d0, frond_e::begin_guide(Ptr)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1])])
+        .max_calls(100_000)
+        .setup(|e, c| {
+            world(e);
+            let this = block(e, 0x84, &[]);
+            let guides = this + 8;
+            match c.word(0) {
+                0 => vector(e, guides, 0x38, &[], 0),
+                _ => vector(e, guides, 0x38, &[&[0u32; 14]], 3),
+            };
+            vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_e_add_point() {
+    // A guide with an empty vertex vector (the construct), a full one (the insert) and an empty
+    // guide vector (the invalid-parameter path, whose guide address is made to land on a real
+    // vertex vector).
+    Diff::new(entry!(
+        0x00b1_8a60,
+        frond_e::add_point(
+            Ptr, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, f32, u32
+        )
+    ))
+    .tree()
+    .inputs(&[
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0x4000_0000]),
+        Input::Of(&[0x4040_0000]),
+        Input::Of(&[1]),
+        Input::Of(&[2]),
+        Input::Of(&[3]),
+        Input::Of(&[4]),
+        Input::Of(&[5]),
+        Input::Of(&[6]),
+        Input::Of(&[7]),
+        Input::Of(&[8]),
+        Input::Of(&[9]),
+        Input::F32Swept(0x7f80_0001),
+        Input::Of(&[0x0000_0007]),
+    ])
+    .float_sweep(8)
+    .setup(|e, c| {
+        world(e);
+        let this = block(e, 0x84, &[]);
+        let guides = this + 8;
+        match c.word(0) {
+            0 | 1 => {
+                let at = block(e, 0x38, &[]);
+                if c.word(0) == 0 {
+                    vector(e, at, 0x38, &[], 1);
+                } else {
+                    vector(e, at, 0x38, &[&[0u32; 14]], 1);
+                }
+                let mut guide = [0u32; 14];
+                for (i, word) in guide.iter_mut().enumerate() {
+                    *word = e.mem.u32(at + 4 * i as u32);
+                }
+                vector(e, guides, 0x38, &[&guide], 1);
+            }
+            _ => {
+                let safe = block(e, 0x38, &[]);
+                vector(e, safe, 0x38, &[], 1);
+                vector(e, guides, 0x38, &[], 0);
+                e.mem.set_u32(guides + 0x0c, safe + 0x38);
+                e.mem.set_u32(guides + 0x10, safe + 0x38);
+                e.mem.set_u32(guides + 0x14, safe + 0x38);
+            }
+        }
+        vec![
+            this,
+            c.word(0),
+            c.word(1),
+            c.word(2),
+            c.word(3),
+            c.word(4),
+            c.word(5),
+            c.word(6),
+            c.word(7),
+            c.word(8),
+            c.word(9),
+            c.word(10),
+            c.word(11),
+            c.f32(12).to_bits(),
+            c.word(13),
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_e_end_guide() {
+    // No textures (odd guide count), textures with an odd guide count (the mirror), textures
+    // with an even count, and one vertex only (the distance loop does not run).
+    static AREAS: [u32; 5] = [
+        0x3f80_0000,
+        0x4000_0000,
+        0x4040_0000,
+        0x4080_0000,
+        0x40a0_0000,
+    ];
+    Diff::new(entry!(0x00b1_8b70, frond_e::end_guide(Ptr, f32)))
+        .tree()
+        .inputs(&[Input::Of(&AREAS)])
+        .max_calls(100_000)
+        .setup(|e, c| {
+            world(e);
+            // The random generator is already seeded, so its constructor does not read the clock.
+            e.mem.set_u8(0x011f_8eb8, 1);
+            let this = block(e, 0x84, &[]);
+            let guides = this + 8;
+            let vertex = |x: u32| {
+                let mut w = [0u32; 14];
+                w[0] = x;
+                w[1] = 0x4000_0000;
+                w[2] = 0x4040_0000;
+                w
+            };
+            match c.word(0) {
+                0 => {
+                    let a = vertex(0x3f80_0000);
+                    let b = vertex(0x4040_0000);
+                    let at = block(e, 0x38, &[]);
+                    let g = frond_guide_words(e, at, &[&a, &b], 2, 0x3f00_0000);
+                    vector(e, guides, 0x38, &[&g], 2);
+                }
+                1 => {
+                    let a = vertex(0x3f80_0000);
+                    let b = vertex(0x4040_0000);
+                    let at = block(e, 0x38, &[]);
+                    let g = frond_guide_words(e, at, &[&a, &b], 2, 0x3f00_0000);
+                    vector(e, guides, 0x38, &[&g], 1);
+                    let textures: Vec<[u32; 11]> = (0..3)
+                        .map(|k| {
+                            let mut w = texture_words(0x3000_0000 + k);
+                            w[7] = 0x3f80_0000 + k;
+                            w[8] = 0x4000_0000 + k;
+                            w[9] = 0x4040_0000 + k;
+                            w[10] = 0x4080_0000 + k;
+                            w
+                        })
+                        .collect();
+                    let refs: Vec<&[u32]> = textures.iter().map(|w| w.as_slice()).collect();
+                    vector(e, this + 0x50, 0x2c, &refs, 3);
+                }
+                2 => {
+                    let a = vertex(0x3f80_0000);
+                    let b = vertex(0x4040_0000);
+                    let at = block(e, 0x38, &[]);
+                    let first = frond_guide_words(e, at, &[&a], 1, 0x3f00_0000);
+                    let at = block(e, 0x38, &[]);
+                    let last = frond_guide_words(e, at, &[&a, &b], 2, 0x3f80_0000);
+                    vector(e, guides, 0x38, &[&first, &last], 2);
+                    let textures: Vec<[u32; 11]> = (0..2)
+                        .map(|k| {
+                            let mut w = texture_words(0x4000_0000 + k);
+                            w[7] = 0x3f80_0000 + k;
+                            w[8] = 0x4000_0000 + k;
+                            w[9] = 0x4040_0000 + k;
+                            w[10] = 0x4080_0000 + k;
+                            w
+                        })
+                        .collect();
+                    let refs: Vec<&[u32]> = textures.iter().map(|w| w.as_slice()).collect();
+                    vector(e, this + 0x50, 0x2c, &refs, 2);
+                }
+                3 => {
+                    let a = vertex(0x3f80_0000);
+                    let at = block(e, 0x38, &[]);
+                    let g = frond_guide_words(e, at, &[&a], 1, 0x3f00_0000);
+                    vector(e, guides, 0x38, &[&g], 1);
+                }
+                _ => {
+                    let a = vertex(0x3f80_0000);
+                    let at = block(e, 0x38, &[]);
+                    let g = frond_guide_words(e, at, &[&a], 1, 0x3f00_0000);
+                    vector(e, guides, 0x38, &[&g], 1);
+                    let textures: Vec<[u32; 11]> = (0..2)
+                        .map(|k| {
+                            let mut w = texture_words(0x5000_0000 + k);
+                            w[7] = 0x3f80_0000 + k;
+                            w[8] = 0x4000_0000 + k;
+                            w[9] = 0x4040_0000 + k;
+                            w[10] = 0x4080_0000 + k;
+                            w
+                        })
+                        .collect();
+                    let refs: Vec<&[u32]> = textures.iter().map(|w| w.as_slice()).collect();
+                    vector(e, this + 0x50, 0x2c, &refs, 2);
+                }
+            }
+            vec![this, c.word(0)]
+        })
+        .run()
+        .assert_same();
 }
 
 // ---- CSpeedTreeRT (speedtreert_i) ----

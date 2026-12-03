@@ -641,7 +641,7 @@ fn parse_textures(e: &mut Engine, this: Ptr<CFrondEngine>, file: Ptr) -> bool {
         let texture = frame.addr() + 0x60;
         let mut index = 0i32;
         while index < count {
-            fn_00b1d100(e, Ptr::new(texture));
+            e.call(0x00b1_d100, &args![Ptr::<()>::new(texture)]);
             copy_float(e, texture + 0x1C, HALF_FLOAT);
             e.mem.set_f32(texture + 0x20, 1.0);
             e.mem.set_f32(texture + 0x24, 0.0);
@@ -731,7 +731,7 @@ fn idv_format_string_entry(e: &mut Engine, words: &[u32]) -> Ret {
 /// tidied with `00b1e970` and the proxy freed).
 pub fn fn_00b188d0(e: &mut Engine, this: Ptr<CFrondEngine>) {
     e.with_stack(0x38, |e, guide| {
-        fn_00b18970(e, guide.cast());
+        e.call(0x00b1_8970, &args![guide]);
         e.call(0x00b1_db40, &args![Ptr::<()>::new(this.addr() + 8), guide]);
         e.call(VERTEX_VECTOR_TIDY, &args![guide]);
         let proxy = e.mem.u32(guide.addr());
@@ -793,7 +793,7 @@ pub fn fn_00b18a60(
     wind_group: u32,
 ) {
     e.with_stack(0x38, |e, vertex| {
-        fn_00b18b20(e, vertex.cast());
+        e.call(0x00b1_8b20, &args![vertex]);
         let v = vertex.addr();
         e.mem.set_u32(v, x);
         e.mem.set_u32(v + 4, y);
