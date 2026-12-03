@@ -25,6 +25,7 @@ pub mod branch;
 pub mod frond_a;
 pub mod frond_b;
 pub mod frond_c;
+pub mod idvspline;
 pub mod indexedgeometry;
 pub mod speedtreert_a;
 pub mod speedtreert_b;
@@ -250,5 +251,24 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b0_9f90, speedtreert_k::filename_no_path(Ptr, Ptr) -> Ptr),
         entry!(0x00b0_a490, speedtreert_k::parse_collision_objects(Ptr, Ptr)),
         entry!(0x00b0_d810, speedtreert_k::parse_composite_map(Ptr, Ptr)),
+        // the Xbox PDB unit `SpeedTree/idvspline`: the Bezier spline and the CVec maths.
+        entry!(0x00b3_7660, idvspline::construct(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_77c0, idvspline::copy_construct(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_7880, idvspline::destruct(Ptr)),
+        entry!(0x00b3_7a00, idvspline::clear_cache()),
+        entry!(0x00b3_7ad0, idvspline::evaluate(Ptr, f32) -> f32),
+        entry!(0x00b3_7cc0, idvspline::parse(Ptr, Ptr)),
+        entry!(0x00b3_7f50, idvspline::next_token(u32, u32) -> u32),
+        entry!(0x00b3_7fa0, idvspline::scaled_variance(Ptr, f32) -> f32),
+        entry!(0x00b3_80e0, idvspline::add_point(Ptr, Ptr, Ptr, f32)),
+        entry!(0x00b3_8430, idvspline::resample(Ptr, u32)),
+        entry!(0x00b3_8b50, idvspline::point_at(Ptr, Ptr, f32) -> Ptr),
+        entry!(0x00b3_8f40, idvspline::bezier(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, f32) -> Ptr),
+        entry!(0x00b3_c500, idvspline::cvec_from_two(Ptr, f32, f32) -> Ptr),
+        entry!(0x00b3_c550, idvspline::cvec_from_five(Ptr, f32, f32, f32, f32, f32) -> Ptr),
+        entry!(0x00b3_c600, idvspline::cvec_normalize(Ptr)),
+        entry!(0x00b3_c660, idvspline::cvec_add(Ptr, Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_c750, idvspline::cvec_subtract(Ptr, Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_c840, idvspline::cvec_scale(Ptr, Ptr, f32) -> Ptr),
     ]
 }

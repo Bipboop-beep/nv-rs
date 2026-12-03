@@ -32,9 +32,9 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
-    self, branch, frond_a, frond_b, frond_c, indexedgeometry, speedtreert_a, speedtreert_b,
-    speedtreert_c, speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h,
-    speedtreert_i, speedtreert_j, speedtreert_k,
+    self, branch, frond_a, frond_b, frond_c, idvspline, indexedgeometry, speedtreert_a,
+    speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g,
+    speedtreert_h, speedtreert_i, speedtreert_j, speedtreert_k,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -67,8 +67,6 @@ const POW: u32 = 0x00ec_9ac0;
 const ABSOLUTE_VALUE: u32 = 0x00ec_6cde;
 const GET_UNIFORM: u32 = 0x00b3_f130;
 const RESEED: u32 = 0x00b3_f160;
-const SPLINE_EVALUATE: u32 = 0x00b3_7ad0;
-const SCALED_VARIANCE: u32 = 0x00b3_7fa0;
 const SPLINE_CONSTRUCT: u32 = 0x00b3_7660;
 const PARSE_STRING: u32 = 0x00b3_ee40;
 const FROND_BEGIN_GUIDE: u32 = 0x00b1_88d0;
@@ -259,18 +257,6 @@ fn ret_float(value: f64) -> Ret {
     ret_f(f64::from(value as f32))
 }
 
-/// A spline (`this`): the two floats at `this` and `this + 4`, `a + b * t`.
-fn spline_evaluate(e: &mut Engine, a: &[u32]) -> Ret {
-    let (base, slope) = (f(e.mem.u32(a[0])), f(e.mem.u32(a[0] + 4)));
-    ret_float(f64::from(base) + f64::from(slope) * f64::from(f(a[1])))
-}
-
-/// A spline's scaled variance: the float at `this + 8` times `t + 1/3`.
-fn scaled_variance(e: &mut Engine, a: &[u32]) -> Ret {
-    let scale = f(e.mem.u32(a[0] + 8));
-    ret_float(f64::from(scale) * (f64::from(f(a[1])) + 1.0 / 3.0))
-}
-
 /// The uniform sequence: `low + (high - low) * frac(k * golden)` for the counter `k`.
 fn get_uniform(e: &mut Engine, a: &[u32]) -> Ret {
     let k = e.mem.u32(UNIFORM_COUNTER);
@@ -399,8 +385,6 @@ fn world_with(e: &mut Engine, crt_direct: bool) {
         (ACOS, acos_double),
         (POW, pow_double),
         (ABSOLUTE_VALUE, fabs_double),
-        (SPLINE_EVALUATE, spline_evaluate),
-        (SCALED_VARIANCE, scaled_variance),
         (GET_UNIFORM, get_uniform),
         (RESEED, reseed),
         (INVALID_PARAMETER, invalid_parameter),
@@ -408,10 +392,13 @@ fn world_with(e: &mut Engine, crt_direct: bool) {
         (FROND_ADD_POINT, frond_add),
         (FROND_END_GUIDE, frond_end),
         (PARSE_STRING, parse_string),
-        (SPLINE_CONSTRUCT, spline_construct),
     ] {
         e.register(addr, double);
     }
+    // The static random generators are already built, so `Evaluate` and `ScaledVariance` do not
+    // construct them (and register their destructors) in every test.
+    e.mem.set_u32(0x011f_8e14, 1);
+    e.mem.set_u32(0x011f_8e1c, 1);
     if crt_direct {
         e.map(SSE2_PAGE, 0x1000);
         e.mem.set_u32(SSE2_AVAILABLE, 1);
@@ -1175,12 +1162,15 @@ fn speedtree_parse_branch_parameter() {
     // An allocation that fails (`operator new` answering null), and one that works with the parsed
     // string inline or on the heap (the forms family's tidy frees it).
     Diff::new(entry!(0x00b1_3970, branch::parse_branch_parameter(Ptr) -> Ptr))
-        .tree()
+        .family(&leaf::LEAVES)
+        .goes_by_address(&CRT_CALLS)
+        .max_calls(20_000)
         .family(&forms::FORMS)
         .ignore_calls(&STRING_IN_PLACE)
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
             world(e);
+            e.register(SPLINE_CONSTRUCT, spline_construct);
             match c.word(0) {
                 0 => e.register(OPERATOR_NEW, |_, _| ret(0)),
                 2 => e.mem.set_u32(HEAP_STRING, 1),
@@ -1955,7 +1945,7 @@ fn emit_ring_case(segments: &'static [u32]) {
         vector(e, b + 0x38, 0x18, &flares[..c.word(3) as usize], 2);
         let g = geometry(e, c.word(5), c.word(4), 1, 1);
         let v = vertex_block(e, [ONE, TWO, 0x4040_0000], 0x3e99_999a, ROWS);
-        let profile = block(e, 12, &[0x3fc0_0000, 0x3f40_0000, 0x3e80_0000]);
+        let profile = spline(e, 0x3fc0_0000, 0x3f40_0000, 0x3e80_0000);
         vec![
             b,
             v,
@@ -2007,7 +1997,7 @@ fn rounding_emit_ring() {
             let g = geometry(e, 0, 0, 1, 1);
             let rows = [ROWS[0], [0x4015_f443, 0, 0], ROWS[2]];
             let v = vertex_block(e, [0xc059_0f0c, 0, 0], 0x4001_2c5e, rows);
-            let profile = block(e, 12, &[ONE, ONE, ONE]);
+            let profile = spline(e, ONE, ONE, ONE);
             vec![b, v, HALF, HALF, 0, g, profile, ONE, 0, 0, 0]
         })
         .run()
@@ -2076,10 +2066,10 @@ const INFO: Info = Info {
     flares: 2,
 };
 
-/// A spline object for the stand-ins: `Evaluate` is `a + b * t`, `ScaledVariance` `scale * (t +
-/// 1/3)`.
+/// A spline (`this`): the fields at `this`, `this + 4` and `this + 8`, with empty vectors, so
+/// `Evaluate` and `ScaledVariance` answer 0 (their sample table is not 500 long).
 fn spline(e: &mut Engine, a: u32, b: u32, scale: u32) -> u32 {
-    block(e, 12, &[a, b, scale])
+    block(e, 0x84, &[a, b, scale])
 }
 
 fn info_block(e: &mut Engine, info: &Info) -> u32 {
@@ -3139,7 +3129,7 @@ fn crt_direct_emit_ring() {
         vector(e, b + 0x38, 0x18, &flares[..c.word(0) as usize], 2);
         let g = geometry(e, 0, 1, 1, 1);
         let v = vertex_block(e, [ONE, TWO, 0x4040_0000], 0x3e99_999a, ROWS);
-        let profile = block(e, 12, &[0x3fc0_0000, 0x3f40_0000, 0x3e80_0000]);
+        let profile = spline(e, 0x3fc0_0000, 0x3f40_0000, 0x3e80_0000);
         vec![
             b,
             v,
@@ -7291,4 +7281,654 @@ fn speedtree_parse_error_construct() {
     })
     .run()
     .assert_same();
+}
+
+// ---- idvspline: the Bezier spline and CVec ----
+
+const IDV_SAMPLE_SCALE: u32 = 0x010a_57e0;
+const IDV_SAMPLE_SPACING: u32 = 0x010a_57dc;
+const IDV_HALF: u32 = 0x0101_1588;
+const IDV_FORMAT: u32 = 0x0101_9f08;
+const IDV_TAG: u32 = 0x010a_57e8;
+const IDV_CACHE: u32 = 0x011f_8e2c;
+const IDV_CACHE_HEAD: u32 = 0x011f_8e44;
+const IDV_ISSPACE: u32 = 0x00ec_8965;
+const IDV_SSCANF: u32 = 0x00ec_a4a6;
+const IDV_STRLEN: u32 = 0x00ec_6130;
+const IDV_STRCMP: u32 = 0x00ec_6da0;
+const IDV_ATOF: u32 = 0x00ec_a573;
+const IDV_ATOL: u32 = 0x00ec_a6d3;
+const IDV_MAP_INDEX: u32 = 0x00b3_9210;
+const IDV_MAP_BEGIN: u32 = 0x00b3_93b0;
+const IDV_MAP_CLEAR: u32 = 0x00b3_9400;
+const IDV_ITERATOR_NE: u32 = 0x00b1_6830;
+const IDV_ITERATOR_VALUE: u32 = 0x00b3_b090;
+const IDV_ITERATOR_NEXT: u32 = 0x00b3_b100;
+const IDV_VEC_CVEC_CTOR: u32 = 0x00b3_1270;
+const IDV_VEC_FLOAT_CTOR: u32 = 0x0044_9fd0;
+const IDV_VEC_CVEC_TIDY: u32 = 0x00b3_97f0;
+const IDV_VEC_FLOAT_TIDY: u32 = 0x0065_f240;
+const IDV_VEC_CVEC_PUSH: u32 = 0x00b3_9100;
+const IDV_VEC_FLOAT_PUSH: u32 = 0x0065_78e0;
+const IDV_CVEC_LENGTH: u32 = 0x00b3_c5a0;
+const IDV_TRIVIAL_DESTRUCT: u32 = 0x00aa_7830;
+const IDV_GET_UNIFORM: u32 = 0x00b3_f130;
+const IDV_ASSIGN: u32 = 0x00b1_c7a0;
+const IDV_OPERATOR_DELETE: u32 = 0x0040_1030;
+
+/// A choice word for the stand-ins, in the log page.
+const IDV_CHOICE: u32 = LOG + 0xfc0;
+const IDV_COUNTER: u32 = LOG + 0xfc4;
+
+/// The constants the spline reads, and the pages they live on.
+fn idv_world(e: &mut Engine) {
+    world(e);
+    e.map(0x010a_5000, 0x1000);
+    e.mem.set_u64(IDV_SAMPLE_SCALE, 499.0f64.to_bits());
+    e.mem
+        .set_u32(IDV_SAMPLE_SPACING, (1.0f32 / 499.0).to_bits());
+    e.mem.set_u64(IDV_HALF, 0.5f64.to_bits());
+    e.mem.set_cstr(IDV_FORMAT, b"%s");
+    e.mem.set_cstr(IDV_TAG, b"BezierSpline");
+}
+
+fn idv_isspace(_: &mut Engine, a: &[u32]) -> Ret {
+    ret(u32::from((a[0] as u8).is_ascii_whitespace()))
+}
+
+fn idv_strlen(e: &mut Engine, a: &[u32]) -> Ret {
+    ret(e.mem.cstr(a[0]).len() as u32)
+}
+
+fn idv_sscanf(e: &mut Engine, a: &[u32]) -> Ret {
+    let (text, token) = (a[0], a[2]);
+    let mut at = text;
+    while e.mem.u8(at) != 0 && !e.mem.u8(at).is_ascii_whitespace() {
+        at += 1;
+    }
+    for i in 0..at - text {
+        let byte = e.mem.u8(text + i);
+        e.mem.set_u8(token + i, byte);
+    }
+    e.mem.set_u8(token + (at - text), 0);
+    ret(at - text)
+}
+
+fn idv_strcmp(e: &mut Engine, a: &[u32]) -> Ret {
+    let order = e.mem.cstr(a[0]).cmp(&e.mem.cstr(a[1]));
+    ret(order as i32 as u32)
+}
+
+fn idv_atof(e: &mut Engine, a: &[u32]) -> Ret {
+    let text = String::from_utf8_lossy(&e.mem.cstr(a[0])).into_owned();
+    ret_f(text.trim().parse::<f64>().unwrap_or(0.0))
+}
+
+fn idv_atol(e: &mut Engine, a: &[u32]) -> Ret {
+    let text = String::from_utf8_lossy(&e.mem.cstr(a[0])).into_owned();
+    ret(text.trim().parse::<i32>().unwrap_or(0) as u32)
+}
+
+fn idv_string_doubles(e: &mut Engine) {
+    e.register(IDV_ISSPACE, idv_isspace);
+    e.register(IDV_SSCANF, idv_sscanf);
+    e.register(IDV_STRLEN, idv_strlen);
+    e.register(IDV_STRCMP, idv_strcmp);
+    e.register(IDV_ATOF, idv_atof);
+    e.register(IDV_ATOL, idv_atol);
+}
+
+/// A `std::string` at `at` holding `text` inline.
+fn idv_string(e: &mut Engine, text: &[u8]) -> u32 {
+    let at = block(e, text.len() as u32 + 0x20, &[]);
+    e.mem.set_cstr(at + 4, text);
+    e.mem.set_u32(at + 0x14, text.len() as u32);
+    e.mem.set_u32(at + 0x18, 0x0f);
+    at
+}
+
+/// A sample table of `count` `CVec`s whose second component is `y(k)`.
+fn idv_samples(e: &mut Engine, count: u32, y: impl Fn(u32) -> f32) -> u32 {
+    let buffer = e.mem.alloc(count * 0x18);
+    for k in 0..count {
+        e.mem.set_f32(buffer + 0x18 * k, k as f32 / count as f32);
+        e.mem.set_f32(buffer + 0x18 * k + 4, y(k));
+        e.mem.set_i32(buffer + 0x18 * k + 0x14, 2);
+    }
+    buffer
+}
+
+/// A spline with the fields `min`, `max`, `variance` and a `count`-sample table.
+fn idv_spline_with_samples(
+    e: &mut Engine,
+    count: u32,
+    min: u32,
+    max: u32,
+    variance: u32,
+    y: impl Fn(u32) -> f32,
+) -> u32 {
+    let spline = block(e, 0x84, &[min, max, variance]);
+    let buffer = idv_samples(e, count, y);
+    words(
+        e,
+        spline + 0x54 + 0x0c,
+        &[buffer, buffer + count * 0x18, buffer + count * 0x18],
+    );
+    spline
+}
+
+/// A `CVec` at a fresh block: five floats and the size.
+fn idv_cvec(e: &mut Engine, values: &[u32], size: u32) -> u32 {
+    let at = block(e, 0x18, values);
+    e.mem.set_i32(at + 0x14, size as i32);
+    at
+}
+
+#[test]
+fn idvspline_next_token() {
+    Diff::new(entry!(0x00b3_7f50, idvspline::next_token(u32, u32) -> u32))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
+            idv_world(e);
+            idv_string_doubles(e);
+            let text = match c.word(0) {
+                0 => b"  \t first  second".to_vec(),
+                1 => b"word".to_vec(),
+                _ => b"   ".to_vec(),
+            };
+            let text = idv_string(e, &text);
+            vec![text, block(e, 0x20, &[])]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_cvec_constructors() {
+    Diff::new(entry!(
+        0x00b3_c500,
+        idvspline::cvec_from_two(Ptr, f32, f32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::F32Swept(0x3f9d_70a4), Input::F32Swept(0xbf40_0000)])
+    .float_sweep(8)
+    .setup(|e, c| vec![block(e, 0x18, &[0x7777_7777; 6]), bits(c, 0), bits(c, 1)])
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_c550,
+        idvspline::cvec_from_five(Ptr, f32, f32, f32, f32, f32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[
+        Input::F32Swept(0x3f9d_70a4),
+        Input::F32Swept(0xbf40_0000),
+        Input::F32Swept(0x3eaa_aaab),
+        Input::F32Swept(0x4049_0fdb),
+        Input::F32Swept(0xbe4c_cccd),
+    ])
+    .float_sweep(8)
+    .setup(|e, c| {
+        vec![
+            block(e, 0x18, &[0x7777_7777; 6]),
+            bits(c, 0),
+            bits(c, 1),
+            bits(c, 2),
+            bits(c, 3),
+            bits(c, 4),
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_cvec_normalize() {
+    Diff::new(entry!(0x00b3_c600, idvspline::cvec_normalize(Ptr)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 3, 5])])
+        .setup(|e, c| {
+            idv_world(e);
+            e.mem.set_u32(IDV_CHOICE, c.word(0));
+            e.register(IDV_CVEC_LENGTH, |e, _| {
+                let answer = match e.mem.u32(IDV_CHOICE) {
+                    0 => 0.0f32,
+                    1 => 2.0,
+                    2 => f32::NAN,
+                    _ => -1.5,
+                };
+                ret_f(f64::from(answer))
+            });
+            let at = block(
+                e,
+                0x100,
+                &[
+                    0x3f80_0000,
+                    0x4000_0000,
+                    0x4040_0000,
+                    0x4080_0000,
+                    0x40a0_0000,
+                ],
+            );
+            e.mem.set_i32(at + 0x14, c.word(1) as i32);
+            vec![at]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_cvec_operators() {
+    Diff::new(entry!(
+        0x00b3_c660,
+        idvspline::cvec_add(Ptr, Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0, 1, 3, 5]),
+        Input::Of(&[0, 2, 4, 5]),
+    ])
+    .setup(|e, c| {
+        idv_world(e);
+        let this = idv_cvec(
+            e,
+            &[
+                0x3f80_0000,
+                0x4000_0000,
+                0x4040_0000,
+                0x4080_0000,
+                0x40a0_0000,
+            ],
+            c.word(1),
+        );
+        let other = idv_cvec(
+            e,
+            &[0xbf80_0000, 0x3f00_0000, 0xbe80_0000, 0x4040_0000, 0],
+            c.word(2),
+        );
+        let out = out_for(e, c.word(0), this, other, 0x18);
+        vec![this, out, other]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_c750,
+        idvspline::cvec_subtract(Ptr, Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0, 1, 3, 5]),
+        Input::Of(&[0, 2, 4, 5]),
+    ])
+    .setup(|e, c| {
+        idv_world(e);
+        let this = idv_cvec(
+            e,
+            &[
+                0x3f80_0000,
+                0x4000_0000,
+                0x4040_0000,
+                0x4080_0000,
+                0x40a0_0000,
+            ],
+            c.word(1),
+        );
+        let other = idv_cvec(
+            e,
+            &[0xbf80_0000, 0x3f00_0000, 0xbe80_0000, 0x4040_0000, 0],
+            c.word(2),
+        );
+        let out = out_for(e, c.word(0), this, other, 0x18);
+        vec![this, out, other]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_c840,
+        idvspline::cvec_scale(Ptr, Ptr, f32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[
+        Input::Of(&[0, 1, 2]),
+        Input::Of(&[0, 1, 3, 5]),
+        Input::F32Swept(0x3f9d_70a4),
+    ])
+    .float_sweep(8)
+    .setup(|e, c| {
+        idv_world(e);
+        let this = idv_cvec(
+            e,
+            &[
+                0x3f80_0000,
+                0x4000_0000,
+                0x4040_0000,
+                0x4080_0000,
+                0x40a0_0000,
+            ],
+            c.word(1),
+        );
+        let out = out_for(e, c.word(0), this, this, 0x18);
+        vec![this, out, bits(c, 2)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_bezier() {
+    Diff::new(entry!(
+        0x00b3_8f40,
+        idvspline::bezier(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, f32) -> Ptr
+    ))
+    .tree()
+    .inputs(&inputs(&[&[Input::F32Swept(0x3f00_0000)], &SWEPT[..8]]))
+    .float_sweep(8)
+    .setup(|e, c| {
+        idv_world(e);
+        let p0 = block(e, 12, &floats(c, 1, 2));
+        let p1 = block(e, 12, &floats(c, 3, 2));
+        let p2 = block(e, 12, &floats(c, 5, 2));
+        let p3 = block(e, 12, &floats(c, 7, 2));
+        let out = block(e, 0x18, &[0x5555_5555; 6]);
+        vec![0, out, p0, p1, p2, p3, bits(c, 0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// A two-point spline with the control points, tangents, lengths and four spline points of the
+/// translation's fixture.
+fn idv_two_point_spline(e: &mut Engine) -> u32 {
+    let spline = block(e, 0x84, &[]);
+    vector(
+        e,
+        spline + 0x0c,
+        0x18,
+        &[&[0, 0, 0, 0, 0, 2], &[0x3f80_0000, 0x3f80_0000, 0, 0, 0, 2]],
+        4,
+    );
+    vector(
+        e,
+        spline + 0x24,
+        0x18,
+        &[&[0x3f80_0000, 0, 0, 0, 0, 2], &[0, 0x3f80_0000, 0, 0, 0, 2]],
+        4,
+    );
+    vector(e, spline + 0x3c, 4, &[&[0x3e80_0000], &[0x3f00_0000]], 4);
+    vector(
+        e,
+        spline + 0x6c,
+        0x18,
+        &[
+            &[0, 0, 0, 0, 0, 2],
+            &[0x3e80_0000, 0, 0, 0, 0, 2],
+            &[0x3f80_0000, 0x3f00_0000, 0, 0, 0, 2],
+            &[0x3f80_0000, 0x3f80_0000, 0, 0, 0, 2],
+        ],
+        8,
+    );
+    spline
+}
+
+#[test]
+fn idvspline_point_at() {
+    Diff::new(entry!(0x00b3_8b50, idvspline::point_at(Ptr, Ptr, f32) -> Ptr))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1]), Input::F32Swept(0x3f00_0000)])
+        .float_sweep(8)
+        .setup(|e, c| {
+            idv_world(e);
+            let spline = if c.word(0) == 0 {
+                idv_two_point_spline(e)
+            } else {
+                let one = block(e, 0x84, &[]);
+                vector(
+                    e,
+                    one + 0x0c,
+                    0x18,
+                    &[&[0x40a0_0000, 0x40c0_0000, 0, 0, 0, 2]],
+                    1,
+                );
+                one
+            };
+            let out = block(e, 0x18, &[0x5555_5555; 6]);
+            vec![spline, out, bits(c, 1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_resample() {
+    Diff::new(entry!(0x00b3_8430, idvspline::resample(Ptr, u32)))
+        .tree()
+        .inputs(&[Input::Of(&[3, 4, 8])])
+        .max_calls(100_000)
+        .setup(|e, c| {
+            idv_world(e);
+            let spline = idv_two_point_spline(e);
+            vec![spline, c.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_evaluate() {
+    Diff::new(entry!(0x00b3_7ad0, idvspline::evaluate(Ptr, f32) -> f32))
+        .tree()
+        .inputs(&[
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 0x3f00_0000, 0x3f7f_c000, 0x3f80_0000]),
+        ])
+        .setup(|e, c| {
+            idv_world(e);
+            let spline = if c.word(0) == 0 {
+                idv_spline_with_samples(e, 500, 0x4000_0000, 0x4080_0000, 0x3f00_0000, |k| {
+                    k as f32 / 499.0
+                })
+            } else {
+                idv_spline_with_samples(e, 10, 0, 0x3f80_0000, 0, |k| k as f32)
+            };
+            e.register(IDV_GET_UNIFORM, |_, a| {
+                let _ = a;
+                ret_f(0.25)
+            });
+            vec![spline, c.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_scaled_variance() {
+    Diff::new(entry!(
+        0x00b3_7fa0,
+        idvspline::scaled_variance(Ptr, f32) -> f32
+    ))
+    .tree()
+    .inputs(&[
+        Input::Of(&[0, 1]),
+        Input::Of(&[0, 0x3f00_0000, 0x3f7f_c000, 0x3f80_0000]),
+    ])
+    .setup(|e, c| {
+        idv_world(e);
+        let spline = if c.word(0) == 0 {
+            idv_spline_with_samples(e, 500, 0, 0x3f80_0000, 0x4000_0000, |k| k as f32 / 100.0)
+        } else {
+            idv_spline_with_samples(e, 3, 0, 0x3f80_0000, 0x4000_0000, |_| 1.0)
+        };
+        e.register(IDV_GET_UNIFORM, |_, _| ret_f(1.5));
+        vec![spline, c.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_add_point() {
+    Diff::new(entry!(
+        0x00b3_80e0,
+        idvspline::add_point(Ptr, Ptr, Ptr, f32)
+    ))
+    .tree()
+    .inputs(&[Input::Flag, Input::F32Swept(0x3f00_0000)])
+    .float_sweep(8)
+    .setup(|e, c| {
+        idv_world(e);
+        e.register(IDV_VEC_CVEC_PUSH, |e, a| logged(e, a, 0x9100));
+        e.register(IDV_VEC_FLOAT_PUSH, |e, a| logged(e, a, 0x78e0));
+        e.register(IDV_TRIVIAL_DESTRUCT, |e, a| logged(e, a, 0x7830));
+        let spline = block(e, 0x84, &[]);
+        if c.word(0) != 0 {
+            vector(e, spline + 0x0c, 0x18, &[&[0, 0, 0, 0, 0, 2]], 2);
+            vector(e, spline + 0x24, 0x18, &[&[0x3f80_0000, 0, 0, 0, 0, 2]], 2);
+            vector(e, spline + 0x3c, 4, &[&[0x3e80_0000]], 2);
+            vector(e, spline + 0x6c, 0x18, &[&[0, 0, 0, 0, 0, 2]], 2);
+        }
+        let point = idv_cvec(e, &[0x4000_0000, 0x4040_0000, 0, 0, 0], 2);
+        let tangent = idv_cvec(e, &[0x4080_0000, 0x40a0_0000, 0, 0, 0], 2);
+        vec![spline, point, tangent, bits(c, 1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_parse() {
+    Diff::new(entry!(0x00b3_7cc0, idvspline::parse(Ptr, Ptr)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .max_calls(100_000)
+        .setup(|e, c| {
+            idv_world(e);
+            idv_string_doubles(e);
+            e.register(IDV_VEC_CVEC_PUSH, |e, a| logged(e, a, 0x9100));
+            e.register(IDV_VEC_FLOAT_PUSH, |e, a| logged(e, a, 0x78e0));
+            e.register(IDV_TRIVIAL_DESTRUCT, |e, a| logged(e, a, 0x7830));
+            let spline = block(e, 0x84, &[]);
+            vector(e, spline + 0x0c, 0x18, &[&[0, 0, 0, 0, 0, 2]], 3);
+            vector(e, spline + 0x24, 0x18, &[&[0x3f80_0000, 0, 0, 0, 0, 2]], 3);
+            vector(e, spline + 0x3c, 4, &[&[0x3e80_0000]], 3);
+            vector(e, spline + 0x6c, 0x18, &[&[0, 0, 0, 0, 0, 2]], 3);
+            let text: &[u8] = match c.word(0) {
+                0 => b"BezierSpline 2 4 0.5 { 2 0 0 1 0 0.25 1 1 0 1 0.5 }",
+                1 => b"Other 2 4 0.5 { 1 0 0 1 0 0.25 }",
+                _ => b"BezierSpline 1 3 0 [ 1 0 0 1 0 0.25 ]",
+            };
+            let text = idv_string(e, text);
+            vec![spline, text]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_copy_construct_and_destruct() {
+    Diff::new(entry!(
+        0x00b3_77c0,
+        idvspline::copy_construct(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        idv_world(e);
+        for address in [IDV_VEC_CVEC_CTOR, IDV_VEC_FLOAT_CTOR, IDV_ASSIGN] {
+            e.register_double(address, move |e, a| logged(e, a, address));
+        }
+        vec![
+            block(e, 0x84, &[0x1111_1111; 0x21]),
+            block(e, 0x84, &[0x2222_2222; 0x21]),
+        ]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(0x00b3_7880, idvspline::destruct(Ptr)))
+        .tree()
+        .setup(|e, _| {
+            idv_world(e);
+            for address in [IDV_VEC_CVEC_TIDY, IDV_VEC_FLOAT_TIDY, IDV_OPERATOR_DELETE] {
+                e.register_double(address, move |e, a| logged(e, a, address));
+            }
+            let spline = block(e, 0x84, &[]);
+            for (i, offset) in [0x0c, 0x24, 0x3c, 0x54, 0x6c].into_iter().enumerate() {
+                e.mem.set_u32(spline + offset, 0x100 + i as u32);
+            }
+            vec![spline]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_construct_cache_hit() {
+    Diff::new(entry!(0x00b3_7660, idvspline::construct(Ptr, Ptr) -> Ptr))
+        .tree()
+        .setup(|e, _| {
+            idv_world(e);
+            for address in [IDV_VEC_CVEC_CTOR, IDV_VEC_FLOAT_CTOR, IDV_ASSIGN] {
+                e.register_double(address, move |e, a| logged(e, a, address));
+            }
+            let slot = block(e, 4, &[0]);
+            let cached = block(e, 0x84, &[0x1234_5678]);
+            e.mem.set_u32(slot, cached);
+            e.register_double(IDV_MAP_INDEX, move |_, _| ret(slot));
+            vec![block(e, 0x84, &[]), block(e, 0x20, &[])]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_construct_miss_null_allocation() {
+    Diff::new(entry!(0x00b3_7660, idvspline::construct(Ptr, Ptr) -> Ptr))
+        .goes_by_address(&[0x00b3_7cc0, 0x00b3_8430, 0x00b3_77c0])
+        .setup(|e, _| {
+            idv_world(e);
+            for address in [IDV_VEC_CVEC_CTOR, IDV_VEC_FLOAT_CTOR] {
+                e.register_double(address, move |e, a| logged(e, a, address));
+            }
+            e.register(0x00b3_7cc0, |e, a| logged(e, a, 0x7cc0));
+            e.register(0x00b3_8430, |e, a| logged(e, a, 0x8430));
+            e.register(0x00b3_77c0, |e, a| logged(e, a, 0x77c0));
+            let slot = block(e, 4, &[0]);
+            e.register_double(IDV_MAP_INDEX, move |_, _| ret(slot));
+            e.register(OPERATOR_NEW, |_, _| ret(0));
+            vec![block(e, 0x84, &[]), block(e, 0x20, &[])]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_clear_cache() {
+    Diff::new(entry!(0x00b3_7a00, idvspline::clear_cache()))
+        .tree()
+        .setup(|e, _| {
+            idv_world(e);
+            let pair = block(e, 0x20, &[]);
+            let spline = block(e, 0x84, &[]);
+            e.mem.set_u32(pair + 0x1c, spline);
+            e.mem.set_u32(IDV_CACHE_HEAD, 0x2000);
+            e.mem.set_u32(IDV_CACHE, 0x1000);
+            e.mem.set_u32(IDV_COUNTER, 0);
+            e.register(IDV_MAP_BEGIN, |e, a| logged(e, a, 0x93b0));
+            e.register(IDV_MAP_CLEAR, |e, a| logged(e, a, 0x9400));
+            e.register(IDV_ITERATOR_NE, |e, _| {
+                let n = e.mem.u32(IDV_COUNTER);
+                e.mem.set_u32(IDV_COUNTER, n + 1);
+                // One node, then the end.
+                ret(u32::from(n == 0))
+            });
+            e.register_double(IDV_ITERATOR_VALUE, move |_, _| ret(pair));
+            e.register(IDV_ITERATOR_NEXT, |e, a| logged(e, a, 0xb100));
+            for address in [IDV_VEC_CVEC_TIDY, IDV_VEC_FLOAT_TIDY, IDV_OPERATOR_DELETE] {
+                e.register_double(address, move |e, a| logged(e, a, address));
+            }
+            vec![]
+        })
+        .run()
+        .assert_same();
 }

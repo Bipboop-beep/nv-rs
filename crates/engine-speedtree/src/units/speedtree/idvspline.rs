@@ -592,20 +592,20 @@ pub fn cidv_bezier_spline_parse(e: &mut Engine, this: Ptr<CIdvBezierSpline>, tex
         let token = frame + 0x24;
         let numbers = frame + 8;
         let mut position = string_data(e, text.addr());
-        position = next_token(e, position, token);
+        position = e.call(0x00b3_7f50, &args![position, token]).u32();
         if e.call(STRCMP, &args![token, BEZIER_SPLINE_TAG]).i32() == 0 {
             for field in [
                 CIdvBezierSpline::m_fMin,
                 CIdvBezierSpline::m_fMax,
                 CIdvBezierSpline::m_fVariance,
             ] {
-                position = next_token(e, position, token);
+                position = e.call(0x00b3_7f50, &args![position, token]).u32();
                 let value = e.call(ATOF, &args![token]).f64() as f32;
                 e.set(this, field, value);
             }
-            position = next_token(e, position, token);
+            position = e.call(0x00b3_7f50, &args![position, token]).u32();
             if e.mem.u8(token) as i8 as i32 == 0x7b {
-                position = next_token(e, position, token);
+                position = e.call(0x00b3_7f50, &args![position, token]).u32();
                 let count = e.call(ATOL, &args![token]).i32();
                 let mut i = 0i32;
                 while i < count {
@@ -614,7 +614,7 @@ pub fn cidv_bezier_spline_parse(e: &mut Engine, this: Ptr<CIdvBezierSpline>, tex
                     // the exe does: point at +0 and +4, length at +8, tangent
                     // at +0xc and +0x10.
                     for offset in [0u32, 4, 0xc, 0x10, 8] {
-                        position = next_token(e, position, token);
+                        position = e.call(0x00b3_7f50, &args![position, token]).u32();
                         let value = e.call(ATOF, &args![token]).f64() as f32;
                         e.mem.set_f32(numbers + offset, value);
                     }
