@@ -39,6 +39,7 @@ pub mod indexedgeometry;
 pub mod layout;
 pub mod leafinfo;
 pub mod leaflod;
+pub mod random;
 pub mod speedtreert_a;
 pub mod speedtreert_b;
 pub mod speedtreert_c;
@@ -139,6 +140,34 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b3_d910, leafinfo::texture_vector_resize(Ptr, u32, leafinfo::LeafTextureArg)),
         // the Xbox PDB unit `SpeedTree/leaflod`: the `std::vector<bool>` length check.
         entry!(0x00b4_29d0, leaflod::fn_00b429d0(Ptr)),
+        // the Xbox PDB unit `SpeedTree/robertdavies_random`: the Newran generator, its samplers
+        // and their names.
+        entry!(0x00b4_3310, random::random_raw() -> f32),
+        entry!(0x00b4_3390, random::random_density(Ptr, u32) -> f32),
+        entry!(0x00b4_33a0, random::random_next(Ptr) -> f32),
+        entry!(0x00b4_3480, random::fn_00b43480(u32)),
+        entry!(0x00b4_3490, random::random_load(Ptr)),
+        entry!(0x00b4_3510, random::random_set(f64)),
+        entry!(0x00b4_35f0, random::random_set_long(i32)),
+        entry!(0x00b4_3630, random::pos_gen_construct(Ptr<random::PosGen>) -> Ptr<random::PosGen>),
+        entry!(0x00b4_3680, random::pos_gen_mean(Ptr<random::PosGen>, Ptr) -> Ptr),
+        entry!(0x00b4_36b0, random::pos_gen_destruct(Ptr<random::PosGen>)),
+        entry!(0x00b4_3710, random::pos_gen_build(Ptr<random::PosGen>, u8)),
+        entry!(0x00b4_3910, random::pos_gen_next(Ptr<random::PosGen>) -> f32),
+        entry!(0x00b4_39e0, random::sym_gen_next(Ptr<random::PosGen>) -> f32),
+        entry!(0x00b4_3ae0, random::normal_construct(Ptr<random::PosGen>) -> Ptr<random::PosGen>),
+        entry!(0x00b4_3bc0, random::normal_mean(Ptr<random::PosGen>, Ptr) -> Ptr),
+        entry!(0x00b4_3bf0, random::normal_variance(Ptr<random::PosGen>, Ptr) -> Ptr),
+        entry!(0x00b4_3c20, random::normal_scalar_deleting_destructor(Ptr<random::PosGen>, u32) -> Ptr<random::PosGen>),
+        entry!(0x00b4_3c50, random::fn_00b43c50(Ptr<random::PosGen>)),
+        entry!(0x00b4_3c70, random::pos_gen_scalar_deleting_destructor(Ptr<random::PosGen>, u32) -> Ptr<random::PosGen>),
+        entry!(0x00b4_3ca0, random::normal_destruct(Ptr<random::PosGen>)),
+        entry!(0x00b4_3ce0, random::normal_density(Ptr<random::PosGen>, f32) -> f32),
+        entry!(0x00b4_3d60, random::random_name(Ptr) -> u32),
+        entry!(0x00b4_3d70, random::uniform_name(Ptr) -> u32),
+        entry!(0x00b4_3d80, random::normal_name(Ptr) -> u32),
+        entry!(0x00b4_3d90, random::pos_gen_name(Ptr) -> u32),
+        entry!(0x00b4_3da0, random::sym_gen_name(Ptr) -> u32),
         // the Xbox PDB unit `SpeedTree/indexedgeometry`.
         entry!(0x00b2_fb30, indexedgeometry::set_num_lod_levels(Ptr, u16)),
         entry!(0x00b2_fc50, indexedgeometry::transform_coords(Ptr, Ptr)),

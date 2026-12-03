@@ -34,7 +34,7 @@ use engine_core::typed::leaf;
 use engine_typed::speedtree::{
     self, billboardleaf, branch, frond_a, frond_b, frond_c, frond_d, frond_e, frond_f, frond_g,
     frond_h, idvspline, idvspline_map, idvspline_vector, indexedgeometry, layout, leafinfo,
-    leaflod, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e,
+    leaflod, random, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e,
     speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j, speedtreert_k,
     treeengine, treeengine_parse,
 };
@@ -12240,6 +12240,668 @@ fn speedtree_leaf_lod_length_error() {
                 }))
             });
             vec![block(e, 4, &[])]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- Newran random (robertdavies_random) ----
+
+const R_FTOL: u32 = 0x00ec_62c0;
+const R_OPERATOR_NEW: u32 = 0x0040_1000;
+const R_OPERATOR_DELETE: u32 = 0x0040_1030;
+const R_STRING_FROM_C: u32 = 0x0044_a4c0;
+const R_RUNTIME_ERROR: u32 = 0x0044_a310;
+const R_CXX_THROW: u32 = 0x00ec_7894;
+const R_EXP: u32 = 0x00ec_ae30;
+const R_STATE: u32 = 0x011f_9120;
+const R_TABLE: u32 = 0x011f_8f20;
+const R_RAW_SCALE: u32 = 0x0102_29b8;
+const R_TABLE_SIZE: u32 = 0x0102_e430;
+const R_SEED_SCALE: u32 = 0x010a_5990;
+const R_ZERO: u32 = 0x0101_2060;
+const R_HALF: u32 = 0x0101_1588;
+const R_TWO: u32 = 0x0101_1590;
+const R_DENSITY_CUTOFF: u32 = 0x0102_40b0;
+const R_NORMAL_FACTOR: u32 = 0x010a_5a78;
+const R_MINUS_ONE: u32 = 0x0101_2054;
+const R_BUILD_STEP_SYMMETRIC: u32 = 0x0101_3ea4;
+const R_BUILD_STEP_ONE_SIDED: u32 = 0x0102_d934;
+const R_NORMAL_VTABLE: u32 = 0x010a_5a2c;
+const R_NORMAL_COUNT: u32 = 0x011f_912c;
+const R_NORMAL_XI: u32 = 0x011f_9128;
+const R_NORMAL_SX: u32 = 0x011f_8f18;
+const R_NORMAL_SFX: u32 = 0x011f_8f1c;
+const R_DENSITY_DOUBLE: u32 = 0x0900_0100;
+const R_DENSITY_COUNT: u32 = LOG + 0x300;
+const R_THROWN_OBJECT: u32 = LOG + 0x200;
+
+/// The Newran world: the shared one plus the generator's statics, its constants and a truncating
+/// `_ftol2_sse`.
+fn random_world(e: &mut Engine) {
+    world(e);
+    e.map(0x011f_9000, 0x1000);
+    e.map(0x0102_4000, 0x1000);
+    e.map(0x0102_d000, 0x1000);
+    e.map(0x0102_e000, 0x1000);
+    e.set_global(R_RAW_SCALE, 1.0f64 / 2147483648.0);
+    e.set_global(R_TABLE_SIZE, 128.0f64);
+    e.set_global(R_SEED_SCALE, 2147483648.0f64);
+    e.set_global(R_ZERO, 0.0f64);
+    e.set_global(R_HALF, 0.5f64);
+    e.set_global(R_TWO, 2.0f64);
+    e.set_global(R_DENSITY_CUTOFF, 8.0f64);
+    e.set_global(R_NORMAL_FACTOR, 0.3989422804014327f64);
+    e.set_global(R_MINUS_ONE, -1.0f32);
+    e.set_global(R_BUILD_STEP_SYMMETRIC, 0.01f32);
+    e.set_global(R_BUILD_STEP_ONE_SIDED, 0.02f32);
+    e.put_vtable(0x0900_0000, &[0, 0, 0, R_DENSITY_DOUBLE]);
+    e.register(R_FTOL, |_, a| ret(dbl(a, 0) as i32 as u32));
+}
+
+/// A `PosGen`-shaped object with the test vtable.
+fn r_object(e: &mut Engine) -> Ptr<random::PosGen> {
+    let this: Ptr<random::PosGen> = e.new_object();
+    e.set(this, random::PosGen::vtable, 0x0900_0000);
+    this
+}
+
+/// A ready `PosGen` with four segments [0,1,2,3,4] and the given densities at the five boundaries.
+fn r_ready(e: &mut Engine, densities: [f32; 5]) -> Ptr<random::PosGen> {
+    let this = r_object(e);
+    let sx = e.mem.alloc(20);
+    let sfx = e.mem.alloc(20);
+    for i in 0..5u32 {
+        e.mem.set_f32(sx + 4 * i, i as f32);
+        e.mem.set_f32(sfx + 4 * i, densities[i as usize]);
+    }
+    e.set(this, random::PosGen::xi, 4.0);
+    e.set(this, random::PosGen::sx, Ptr::new(sx));
+    e.set(this, random::PosGen::sfx, Ptr::new(sfx));
+    e.set(this, random::PosGen::NotReady, false);
+    this
+}
+
+/// The generator state and table so the next uniform samples are the given ones: slots
+/// 0, 96 and 68 answer the first three (the Park-Miller sequence from 1 picks those slots), slots
+/// 6, 86 and 49 the next three.
+fn r_scripted(e: &mut Engine, samples: [f32; 6]) {
+    e.set_global(R_STATE, 1.0f64);
+    for (slot, value) in [0, 96, 68, 6, 86, 49].into_iter().zip(samples) {
+        e.mem.set_f32(R_TABLE + 4 * slot, value);
+    }
+}
+
+/// A density double that answers the given values in order (the last repeated), counted in the
+/// engine's memory so every case starts again.
+fn r_density_values(e: &mut Engine, values: Vec<f32>) {
+    e.mem.set_u32(R_DENSITY_COUNT, 0);
+    e.register_double(R_DENSITY_DOUBLE, move |e, _| {
+        let n = e.mem.u32(R_DENSITY_COUNT) as usize;
+        e.mem.set_u32(R_DENSITY_COUNT, n as u32 + 1);
+        Ret {
+            st0: f64::from(values[n.min(values.len() - 1)]),
+            ..Ret::default()
+        }
+    });
+}
+
+/// A density double that answers by the point asked about: 1 below `stop`, 0 from it on.
+fn r_density_until(e: &mut Engine, stop: f32) {
+    e.register_double(R_DENSITY_DOUBLE, move |_, a| Ret {
+        st0: if f32::from_bits(a[1]) < stop {
+            1.0
+        } else {
+            0.0
+        },
+        ..Ret::default()
+    });
+}
+
+/// Doubles for the throw machinery of the `runtime_error` throws, with deterministic bytes in the
+/// temporaries so the calls compare.
+fn r_runtime_throw(e: &mut Engine) {
+    e.register_double(R_STRING_FROM_C, |e, a| {
+        for i in 0..7u32 {
+            e.mem.set_u32(a[0] + 4 * i, 0x5a5a_0000 + i);
+        }
+        ret(a[0])
+    });
+    e.register_double(R_RUNTIME_ERROR, |e, a| {
+        for i in 0..10u32 {
+            e.mem.set_u32(a[0] + 4 * i, 0x6b6b_0000 + i);
+        }
+        ret(a[0])
+    });
+    e.register_double(R_CXX_THROW, |_, a| {
+        std::panic::resume_unwind(Box::new(engine_core::cxx_exception::Thrown {
+            object: R_THROWN_OBJECT,
+            throw_info: a[1],
+        }))
+    });
+}
+
+/// The real `operator new`, handing out real blocks.
+fn r_allocator(e: &mut Engine) {
+    e.register(R_OPERATOR_NEW, |e, a| ret(e.mem.alloc(a[0])));
+}
+
+#[test]
+fn robertdavies_random_raw() {
+    // 1 is the ordinary step; 127773 makes the step negative and adds the modulus.
+    Diff::new(entry!(0x00b4_3310, random::random_raw() -> f32))
+        .tree()
+        .inputs(&[])
+        .setup(|e, _| {
+            random_world(e);
+            e.set_global(R_STATE, 127773.0f64);
+            vec![]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_random_density() {
+    Diff::new(entry!(0x00b4_3390, random::random_density(Ptr, u32) -> f32))
+        .tree()
+        .inputs(&[Input::Flag, Input::Word])
+        .setup(|e, _| {
+            random_world(e);
+            vec![0, 0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_random_next() {
+    // 0 is the never-seeded state (it throws); 1 is seeded with scripted slots.
+    Diff::new(entry!(0x00b4_33a0, random::random_next(Ptr) -> f32))
+        .tree()
+        .inputs(&[Input::Flag])
+        .expect_stops(|c| c.word(0) == 0)
+        .setup(|e, c| {
+            random_world(e);
+            r_runtime_throw(e);
+            if c.word(0) == 0 {
+                e.set_global(R_STATE, 0.0f64);
+            } else {
+                r_scripted(e, [0.5, 0.25, 0.5, 0.0, 0.0, 0.0]);
+            }
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_random_index_check() {
+    Diff::new(entry!(0x00b4_3480, random::fn_00b43480(u32)))
+        .tree()
+        .inputs(&[Input::Word])
+        .setup(|e, c| {
+            random_world(e);
+            vec![c.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_random_load() {
+    Diff::new(entry!(0x00b4_3490, random::random_load(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .expect_stops(|_| true)
+        .setup(|e, _| {
+            random_world(e);
+            r_runtime_throw(e);
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_random_set() {
+    // Seeds inside (0, 1) and NaN seed; 0, 1, negative and infinite seeds throw.
+    Diff::new(entry!(0x00b4_3510, random::random_set(f64)))
+        .tree()
+        .inputs(&[Input::F64])
+        .expect_stops(|c| {
+            let seed = c.f64(0);
+            1.0 <= seed || 0.0 >= seed
+        })
+        .setup(|e, c| {
+            random_world(e);
+            r_runtime_throw(e);
+            vec![c.words()[0], c.words()[1]]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_random_set_long() {
+    Diff::new(entry!(0x00b4_35f0, random::random_set_long(i32)))
+        .tree()
+        .inputs(&[Input::Word])
+        .setup(|e, c| {
+            random_world(e);
+            vec![c.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_pos_gen_construct() {
+    Diff::new(entry!(
+        0x00b4_3630,
+        random::pos_gen_construct(Ptr<random::PosGen>) -> Ptr<random::PosGen>
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, _| {
+        random_world(e);
+        let this: Ptr<random::PosGen> = e.new_object();
+        e.mem.set_u32(this.addr() + 4, 0x4000_0000);
+        e.mem.set_u32(this.addr() + 8, 0x1111);
+        e.mem.set_u32(this.addr() + 12, 0x2222);
+        vec![this.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_pos_gen_mean() {
+    Diff::new(entry!(
+        0x00b4_3680,
+        random::pos_gen_mean(Ptr<random::PosGen>, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, _| {
+        random_world(e);
+        let this = r_object(e);
+        let result = e.mem.alloc(8);
+        e.mem.set_u32(result, 0xffff_ffff);
+        vec![this.addr(), result]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_pos_gen_destruct() {
+    // Not ready frees nothing; ready frees both tables.
+    Diff::new(entry!(
+        0x00b4_36b0,
+        random::pos_gen_destruct(Ptr<random::PosGen>)
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        random_world(e);
+        e.register(R_OPERATOR_DELETE, quiet);
+        let this = r_object(e);
+        e.set(this, random::PosGen::NotReady, c.word(0) == 0);
+        e.set(this, random::PosGen::sx, Ptr::new(0x1000));
+        e.set(this, random::PosGen::sfx, Ptr::new(0x2000));
+        vec![this.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_pos_gen_build() {
+    // 0 one-sided valid, 1 never reaches zero (too large), 2 stops too early (too small),
+    // 3 symmetric valid.
+    Diff::new(entry!(
+        0x00b4_3710,
+        random::pos_gen_build(Ptr<random::PosGen>, u8)
+    ))
+    .tree()
+    .goes_by_address(&[0x0044_a730])
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .expect_stops(|c| matches!(c.word(0), 1 | 2))
+    .setup(|e, c| {
+        random_world(e);
+        k_parse_world(e);
+        r_allocator(e);
+        match c.word(0) {
+            0 => r_density_until(e, 1.09),
+            1 => r_density_until(e, f32::INFINITY),
+            2 => r_density_until(e, 0.05),
+            _ => r_density_until(e, 0.549),
+        }
+        let this = r_object(e);
+        vec![this.addr(), c.word(0).min(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_pos_gen_next() {
+    // 0 accepts under the next density, 1 the density decides, 2 a NaN density accepts,
+    // 3 rejects once and retries, 4 builds the tables first.
+    Diff::new(entry!(
+        0x00b4_3910,
+        random::pos_gen_next(Ptr<random::PosGen>) -> f32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        random_world(e);
+        r_allocator(e);
+        let scenario = c.word(0);
+        let densities = match scenario {
+            1 | 2 => [1.0, 1.0, 1.0, 0.25, 0.25],
+            3 => [1.0, 1.0, 1.0, 0.25, 0.25],
+            _ => [1.0; 5],
+        };
+        if scenario == 4 {
+            r_scripted(e, [0.0; 6]);
+            r_density_until(e, 1.09);
+            let this = r_object(e);
+            e.set(this, random::PosGen::NotReady, true);
+            return vec![this.addr()];
+        }
+        let samples = match scenario {
+            3 => [0.5, 0.25, 0.5, 0.0, 0.5, 0.0],
+            _ => [0.5, 0.25, 0.5, 0.0, 0.0, 0.0],
+        };
+        r_scripted(e, samples);
+        match scenario {
+            1 => r_density_values(e, vec![0.9]),
+            2 => r_density_values(e, vec![f32::NAN]),
+            3 => r_density_values(e, vec![0.1, 0.2]),
+            _ => r_density_values(e, vec![0.0]),
+        }
+        let this = r_ready(e, densities);
+        vec![this.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_sym_gen_next() {
+    // 0 reflects a sample above one half, 1 keeps the sign, 2 a NaN density accepts,
+    // 3 rejects once and restores the sign, 4 builds the symmetric tables first.
+    Diff::new(entry!(
+        0x00b4_39e0,
+        random::sym_gen_next(Ptr<random::PosGen>) -> f32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        random_world(e);
+        r_allocator(e);
+        let scenario = c.word(0);
+        if scenario == 4 {
+            r_scripted(e, [0.0; 6]);
+            r_density_until(e, 0.549);
+            let this = r_object(e);
+            e.set(this, random::PosGen::NotReady, true);
+            return vec![this.addr()];
+        }
+        let samples = match scenario {
+            0 => [0.75, 0.5, 0.5, 0.0, 0.0, 0.0],
+            1 => [0.5, 0.5, 0.5, 0.0, 0.0, 0.0],
+            2 => [0.25, 0.25, 0.5, 0.0, 0.0, 0.0],
+            _ => [0.75, 0.5, 0.5, 0.0, 0.5, 0.0],
+        };
+        r_scripted(e, samples);
+        let densities = match scenario {
+            2 => [1.0, 1.0, 0.25, 0.25, 0.25],
+            3 => [1.0, 1.0, 0.25, 1.0, 1.0],
+            _ => [1.0; 5],
+        };
+        match scenario {
+            2 => r_density_values(e, vec![f32::NAN]),
+            3 => r_density_values(e, vec![0.1]),
+            _ => r_density_values(e, vec![0.0]),
+        }
+        let this = r_ready(e, densities);
+        vec![this.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_normal_construct() {
+    // 0 builds the tables, 1 shares the ones already built.
+    Diff::new(entry!(
+        0x00b4_3ae0,
+        random::normal_construct(Ptr<random::PosGen>) -> Ptr<random::PosGen>
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        random_world(e);
+        r_allocator(e);
+        e.put_vtable(R_NORMAL_VTABLE, &[0, 0, 0, R_DENSITY_DOUBLE]);
+        r_density_until(e, 0.549);
+        if c.word(0) != 0 {
+            e.set_global(R_NORMAL_COUNT, 1u32);
+            e.set_global(R_NORMAL_XI, 110.0f32);
+            e.set_global(R_NORMAL_SX, 0x1111u32);
+            e.set_global(R_NORMAL_SFX, 0x2222u32);
+        }
+        let this: Ptr<random::PosGen> = e.new_object();
+        vec![this.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_normal_mean() {
+    Diff::new(entry!(
+        0x00b4_3bc0,
+        random::normal_mean(Ptr<random::PosGen>, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, _| {
+        random_world(e);
+        let result = e.mem.alloc(8);
+        e.mem.set_u32(result + 4, 7);
+        vec![0, result]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_normal_variance() {
+    Diff::new(entry!(
+        0x00b4_3bf0,
+        random::normal_variance(Ptr<random::PosGen>, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, _| {
+        random_world(e);
+        let result = e.mem.alloc(8);
+        e.mem.set_u32(result + 4, 7);
+        vec![0, result]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_normal_scalar_deleting_destructor() {
+    // One Normal left or another still alive; bit 0 of the flags deletes or not.
+    Diff::new(entry!(
+        0x00b4_3c20,
+        random::normal_scalar_deleting_destructor(Ptr<random::PosGen>, u32) -> Ptr<random::PosGen>
+    ))
+    .tree()
+    .inputs(&[Input::Flag, Input::Flag])
+    .setup(|e, c| {
+        random_world(e);
+        e.register(R_OPERATOR_DELETE, quiet);
+        e.set_global(R_NORMAL_COUNT, if c.word(0) == 0 { 1u32 } else { 2u32 });
+        let this = r_object(e);
+        e.set(this, random::PosGen::NotReady, false);
+        e.set(this, random::PosGen::sx, Ptr::new(0x1000));
+        e.set(this, random::PosGen::sfx, Ptr::new(0x2000));
+        vec![this.addr(), c.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_destructor_thunk() {
+    Diff::new(entry!(
+        0x00b4_3c50,
+        random::fn_00b43c50(Ptr<random::PosGen>)
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        random_world(e);
+        e.register(R_OPERATOR_DELETE, quiet);
+        let this = r_object(e);
+        e.set(this, random::PosGen::NotReady, c.word(0) == 0);
+        e.set(this, random::PosGen::sx, Ptr::new(0x1000));
+        e.set(this, random::PosGen::sfx, Ptr::new(0x2000));
+        vec![this.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_pos_gen_scalar_deleting_destructor() {
+    Diff::new(entry!(
+        0x00b4_3c70,
+        random::pos_gen_scalar_deleting_destructor(Ptr<random::PosGen>, u32) -> Ptr<random::PosGen>
+    ))
+    .tree()
+    .inputs(&[Input::Flag, Input::Flag])
+    .setup(|e, c| {
+        random_world(e);
+        e.register(R_OPERATOR_DELETE, quiet);
+        let this = r_object(e);
+        e.set(this, random::PosGen::NotReady, c.word(0) == 0);
+        e.set(this, random::PosGen::sx, Ptr::new(0x1000));
+        e.set(this, random::PosGen::sfx, Ptr::new(0x2000));
+        vec![this.addr(), c.word(1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_normal_destruct() {
+    // The last Normal frees the shared tables; one with others left marks itself not ready.
+    Diff::new(entry!(
+        0x00b4_3ca0,
+        random::normal_destruct(Ptr<random::PosGen>)
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        random_world(e);
+        e.register(R_OPERATOR_DELETE, quiet);
+        e.set_global(R_NORMAL_COUNT, if c.word(0) == 0 { 1u32 } else { 2u32 });
+        let this = r_object(e);
+        e.set(this, random::PosGen::NotReady, false);
+        e.set(this, random::PosGen::sx, Ptr::new(0x1000));
+        e.set(this, random::PosGen::sfx, Ptr::new(0x2000));
+        vec![this.addr()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_normal_density() {
+    Diff::new(entry!(
+        0x00b4_3ce0,
+        random::normal_density(Ptr<random::PosGen>, f32) -> f32
+    ))
+    .tree()
+    .inputs(&[Input::F32])
+    .setup(|e, c| {
+        random_world(e);
+        e.register(R_EXP, |_, a| ret_f(dbl(a, 0).exp()));
+        vec![0, c.f32(0).to_bits()]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn robertdavies_random_name() {
+    Diff::new(entry!(0x00b4_3d60, random::random_name(Ptr) -> u32))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            random_world(e);
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_uniform_name() {
+    Diff::new(entry!(0x00b4_3d70, random::uniform_name(Ptr) -> u32))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            random_world(e);
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_normal_name() {
+    Diff::new(entry!(0x00b4_3d80, random::normal_name(Ptr) -> u32))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            random_world(e);
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_pos_gen_name() {
+    Diff::new(entry!(0x00b4_3d90, random::pos_gen_name(Ptr) -> u32))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            random_world(e);
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn robertdavies_sym_gen_name() {
+    Diff::new(entry!(0x00b4_3da0, random::sym_gen_name(Ptr) -> u32))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            random_world(e);
+            vec![0]
         })
         .run()
         .assert_same();

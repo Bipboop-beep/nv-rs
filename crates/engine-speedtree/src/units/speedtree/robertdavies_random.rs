@@ -187,15 +187,15 @@ pub fn random_next(e: &mut Engine, _this: Ptr) -> f32 {
             RUNTIME_ERROR_THROW_INFO,
         );
     }
-    let raw = random_raw(e);
+    let raw = e.call(0x00b4_3310, &args![]).f32();
     let table_size: f64 = e.global(TABLE_SIZE);
     let index = float_to_int(e, raw as f64 * table_size);
     // Two calls of the empty index check, as the exe makes them.
-    fn_00b43480(e, index as u32);
-    fn_00b43480(e, index as u32);
+    e.call(0x00b4_3480, &args![index as u32]);
+    e.call(0x00b4_3480, &args![index as u32]);
     let slot = RANDOM_TABLE.wrapping_add((index as u32).wrapping_mul(4));
     let result = x87_quiet(e.mem.f32(slot));
-    let refill = random_raw(e);
+    let refill = e.call(0x00b4_3310, &args![]).f32();
     e.mem.set_f32(slot, refill);
     result
 }
@@ -233,7 +233,7 @@ pub fn random_set(e: &mut Engine, seed: f64) {
         let state = float_to_int(e, x87_mul(seed, scale));
         e.set_global(RANDOM_STATE, state as f64);
         for i in 0..0x80u32 {
-            let sample = random_raw(e);
+            let sample = e.call(0x00b4_3310, &args![]).f32();
             e.mem.set_f32(RANDOM_TABLE + 4 * i, sample);
         }
         return;
@@ -252,7 +252,7 @@ pub fn random_set(e: &mut Engine, seed: f64) {
 pub fn random_set_long(e: &mut Engine, seed: i32) {
     e.set_global(RANDOM_STATE, seed as f64);
     for i in 0..0x80u32 {
-        let sample = random_raw(e);
+        let sample = e.call(0x00b4_3310, &args![]).f32();
         e.mem.set_f32(RANDOM_TABLE + 4 * i, sample);
     }
 }
@@ -371,10 +371,10 @@ pub fn pos_gen_build(e: &mut Engine, this: Ptr<PosGen>, symmetric: u8) {
 /// (00b439c9 `TEST AH,1`, whose bit is set when unordered).
 pub fn pos_gen_next(e: &mut Engine, this: Ptr<PosGen>) -> f32 {
     if e.get(this, PosGen::NotReady) {
-        pos_gen_build(e, this, 0);
+        e.call(0x00b4_3710, &args![this, 0u32]);
     }
     loop {
-        let selector = random_next(e, this.cast());
+        let selector = e.call(0x00b4_33a0, &args![this]).f32();
         let xi = e.get(this, PosGen::xi);
         let index = float_to_int(e, x87_mul(selector as f64, xi as f64)) as u32;
         let offset = index.wrapping_mul(4);
@@ -383,13 +383,13 @@ pub fn pos_gen_next(e: &mut Engine, this: Ptr<PosGen>) -> f32 {
         let sx = e.get(this, PosGen::sx).addr();
         let right = e.mem.f32(sx.wrapping_add(offset).wrapping_add(4));
         let width = x87_sub(right as f64, left as f64);
-        let across = random_next(e, this.cast());
+        let across = e.call(0x00b4_33a0, &args![this]).f32();
         let candidate = f32::from_bits(x87_store32(x87_add(
             x87_mul(across as f64, width),
             left as f64,
         )));
         let sfx = e.get(this, PosGen::sfx).addr();
-        let up = random_next(e, this.cast());
+        let up = e.call(0x00b4_33a0, &args![this]).f32();
         let height = f32::from_bits(x87_store32(x87_mul(
             up as f64,
             e.mem.f32(sfx.wrapping_add(offset)) as f64,
@@ -418,11 +418,11 @@ pub fn pos_gen_next(e: &mut Engine, this: Ptr<PosGen>) -> f32 {
 /// accepts as in `PosGen::Next` (00b43ac1).
 pub fn sym_gen_next(e: &mut Engine, this: Ptr<PosGen>) -> f32 {
     if e.get(this, PosGen::NotReady) {
-        pos_gen_build(e, this, 1);
+        e.call(0x00b4_3710, &args![this, 1u32]);
     }
     loop {
         let mut sign = 1.0f32;
-        let mut selector = random_next(e, this.cast());
+        let mut selector = e.call(0x00b4_33a0, &args![this]).f32();
         // `FCOMP` then `TEST AH,0x41; JNZ` skips the reflection for
         // below, equal and NaN.
         let half: f64 = e.global(HALF);
@@ -438,13 +438,13 @@ pub fn sym_gen_next(e: &mut Engine, this: Ptr<PosGen>) -> f32 {
         let sx = e.get(this, PosGen::sx).addr();
         let right = e.mem.f32(sx.wrapping_add(offset).wrapping_add(4));
         let width = x87_sub(right as f64, left as f64);
-        let across = random_next(e, this.cast());
+        let across = e.call(0x00b4_33a0, &args![this]).f32();
         let candidate = f32::from_bits(x87_store32(x87_add(
             x87_mul(across as f64, width),
             left as f64,
         )));
         let sfx = e.get(this, PosGen::sfx).addr();
-        let up = random_next(e, this.cast());
+        let up = e.call(0x00b4_33a0, &args![this]).f32();
         let height = f32::from_bits(x87_store32(x87_mul(
             up as f64,
             e.mem.f32(sfx.wrapping_add(offset)) as f64,
@@ -472,7 +472,7 @@ pub fn sym_gen_next(e: &mut Engine, this: Ptr<PosGen>) -> f32 {
 /// keeps them in the statics; every later one shares them and is marked
 /// ready. `count` goes up by one. Returns `this`.
 pub fn fn_00b43ae0(e: &mut Engine, this: Ptr<PosGen>) -> Ptr<PosGen> {
-    fn_00b43630(e, this);
+    e.call(0x00b4_3630, &args![this]);
     e.set(this, PosGen::vtable, SYM_GEN_VTABLE);
     e.set(this, PosGen::vtable, NORMAL_VTABLE);
     let count: u32 = e.global(NORMAL_COUNT);
@@ -485,7 +485,7 @@ pub fn fn_00b43ae0(e: &mut Engine, this: Ptr<PosGen>) -> Ptr<PosGen> {
         let sfx: u32 = e.global(NORMAL_SFX);
         e.set(this, PosGen::sfx, Ptr::new(sfx));
     } else {
-        pos_gen_build(e, this, 1);
+        e.call(0x00b4_3710, &args![this, 1u32]);
         let xi = x87_quiet(e.get(this, PosGen::xi));
         e.set_global(NORMAL_XI, xi);
         let sx = e.get(this, PosGen::sx).addr();
@@ -523,7 +523,7 @@ pub fn normal_scalar_deleting_destructor(
     this: Ptr<PosGen>,
     flags: u32,
 ) -> Ptr<PosGen> {
-    fn_00b43ca0(e, this);
+    e.call(0x00b4_3ca0, &args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -534,7 +534,7 @@ pub fn normal_scalar_deleting_destructor(
 /// A destructor thunk (unnamed in the engine map): runs the `PosGen`
 /// destructor body (`00b436b0`).
 pub fn fn_00b43c50(e: &mut Engine, this: Ptr<PosGen>) {
-    fn_00b436b0(e, this);
+    e.call(0x00b4_36b0, &args![this]);
 }
 
 // Translated from 00b43c70 (decompiled, FalloutNV.exe 1.4.0.525)
@@ -546,7 +546,7 @@ pub fn pos_gen_scalar_deleting_destructor(
     this: Ptr<PosGen>,
     flags: u32,
 ) -> Ptr<PosGen> {
-    fn_00b436b0(e, this);
+    e.call(0x00b4_36b0, &args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -565,7 +565,7 @@ pub fn fn_00b43ca0(e: &mut Engine, this: Ptr<PosGen>) {
     if count != 0 {
         e.set(this, PosGen::NotReady, true);
     }
-    fn_00b436b0(e, this);
+    e.call(0x00b4_36b0, &args![this]);
 }
 
 // Translated from 00b43ce0 (decompiled, FalloutNV.exe 1.4.0.525)
