@@ -317,7 +317,7 @@ pub fn c_tree_engine_scalar_deleting_destructor(
     this: Ptr<CTreeEngine>,
     flags: u32,
 ) -> Ptr<CTreeEngine> {
-    fn_00b2ae90(e, this);
+    e.call(0x00b2_ae90, &args![this]);
     if flags & 1 != 0 {
         e.call(OPERATOR_DELETE, &args![this]);
     }
@@ -476,9 +476,9 @@ pub fn c_tree_engine_compute(e: &mut Engine, this: Ptr<CTreeEngine>, lod_step: f
             );
         });
     });
-    fn_00b2c130(e, this);
+    e.call(0x00b2_c130, &args![this]);
     if e.mem.u8(t + 0xF0) == 0 {
-        fn_00b2c890(e, this, x87_quiet(lod_step));
+        e.call(0x00b2_c890, &args![this, x87_quiet(lod_step)]);
     }
     let now = e.call(TIME64, &args![0u32]).u32();
     e.call(SRAND, &args![now]);
@@ -583,7 +583,7 @@ pub fn c_tree_engine_parse(e: &mut Engine, this: Ptr<CTreeEngine>, file: Ptr) ->
         if override_size > e.global::<f64>(MINUS_ONE_DOUBLE) {
             let size = x87_quiet(e.mem.f32(t + 0x18));
             let variance = x87_quiet(e.mem.f32(t + 0x1C));
-            c_tree_engine_set_size(e, this, size, variance);
+            e.call(0x00b2_bd20, &args![this, size, variance]);
         }
         e.call(STRING_TIDY, &args![header, 1u32, 0u32]);
     });
@@ -661,7 +661,7 @@ pub fn c_tree_engine_free_transient_data(e: &mut Engine, this: Ptr<CTreeEngine>)
     }
     let array = e.mem.u32(t + 0xEC);
     if array != 0 {
-        std_vector_c_billboard_leaf_p_vector_deleting_destructor(e, Ptr::new(array), 3);
+        e.call(0x00b2_b490, &args![array, 3u32]);
     }
     e.mem.set_u32(t + 0xEC, 0);
     let mut info_index = 0u32;
@@ -797,7 +797,7 @@ pub fn c_tree_engine_parse_tree_info(e: &mut Engine, this: Ptr<CTreeEngine>, fil
                 }
                 4 => {
                     let seed = parse_int(e, file);
-                    c_tree_engine_set_seed(e, this, seed as u32);
+                    e.call(0x00b2_c0c0, &args![this, seed as u32]);
                 }
                 5 => {
                     let value = parse_float(e, file);
@@ -1156,7 +1156,7 @@ pub fn fn_00b2c890(e: &mut Engine, this: Ptr<CTreeEngine>, lod_step: f32) {
                         e.call(OPERATOR_DELETE, &args![result_proxy]);
                     });
                 });
-                fn_00b2e1b0(e, reducer.cast());
+                e.call(0x00b2_e1b0, &args![reducer]);
                 let reducer_proxy = e.mem.u32(reducer.addr());
                 e.call(OPERATOR_DELETE, &args![reducer_proxy]);
             });
@@ -1170,7 +1170,7 @@ pub fn fn_00b2c890(e: &mut Engine, this: Ptr<CTreeEngine>, lod_step: f32) {
 /// The destructor of a vector of 8-byte elements (the engine map gives it no name): tidies it
 /// (`00b2e1b0`) and frees its proxy block.
 pub fn fn_00b2cb50(e: &mut Engine, this: Ptr<StlVector>) {
-    fn_00b2e1b0(e, this);
+    e.call(0x00b2_e1b0, &args![this]);
     let proxy = e.mem.u32(this.addr());
     e.call(OPERATOR_DELETE, &args![proxy]);
 }
@@ -1192,7 +1192,7 @@ pub fn c_tree_engine_parse_leaf_cluster(e: &mut Engine, this: Ptr<CTreeEngine>, 
     e.mem.set_i32(t + 0xD8, count);
     let old = e.mem.u32(t + 0xEC);
     if old != 0 {
-        std_vector_c_billboard_leaf_p_vector_deleting_destructor(e, Ptr::new(old), 3);
+        e.call(0x00b2_b490, &args![old, 3u32]);
     }
     let count = e.mem.u32(t + 0xD8);
     let array = construct_vector_array(e, count);

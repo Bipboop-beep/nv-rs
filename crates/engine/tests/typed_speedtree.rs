@@ -35,7 +35,7 @@ use engine_typed::speedtree::{
     self, branch, frond_a, frond_b, frond_c, frond_d, frond_e, frond_f, frond_g, frond_h,
     idvspline, idvspline_map, idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b,
     speedtreert_c, speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h,
-    speedtreert_i, speedtreert_j, speedtreert_k,
+    speedtreert_i, speedtreert_j, speedtreert_k, treeengine,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -4091,7 +4091,6 @@ fn speedtreert_set_two_engine_floats() {
     .float_sweep(24)
     .setup(|e, c| {
         world(e);
-        e.register(0x00b2_bdc0, quiet);
         let engine = e.mem.alloc(0x100);
         let tree = speedtreert_tree(e, &[(TREE_ENGINE, engine)]);
         vec![tree, c.f32(0).to_bits(), c.f32(1).to_bits()]
@@ -4440,11 +4439,6 @@ fn speedtreert_set_size_outputs() {
         let tree = speed_tree(e);
         let size = block(e, 4, &[0]);
         let variance = block(e, 4, &[0]);
-        e.register(0x00b2_bcf0, |e, a| {
-            e.mem.set_u32(a[1], 0x3f80_0000);
-            e.mem.set_u32(a[2], 0x4000_0000);
-            Ret::default()
-        });
         vec![tree, size, variance]
     })
     .run()
@@ -4466,7 +4460,6 @@ fn speedtreert_set_tree_size() {
         let tree = speed_tree(e);
         e.mem
             .set_u8(e.mem.u32(tree) + 0x21, u8::from(c.word(2) == 1));
-        e.register(0x00b2_bd20, |_, _| Ret::default());
         set_error_callees(e);
         vec![tree, bits(c, 0), bits(c, 1)]
     })
@@ -7320,8 +7313,7 @@ fn speedtreert_delete_transient_data() {
     .setup(|e, c| {
         world(e);
         error_doubles(e);
-        e.register_double(0x00b2_b940, quiet);
-        let engine = block(e, 0x40, &[]);
+        let engine = block(e, 0x128, &[]);
         e.mem.set_u8(engine + 0x21, u8::from(c.word(0) == 1));
         vec![speedtreert_tree(e, &[(TREE_ENGINE, engine)])]
     })
@@ -7643,7 +7635,12 @@ fn speedtree_compute_minimal() {
         0x00b0_44a0,
         speedtreert_j::compute(Ptr, Ptr, u32, bool) -> u8
     ))
-    .tree()
+    // The tree engine's Compute and SetSeed are stand-ins here, so the speedtree family is not
+    // named: the typed calls run by address against their translations.
+    .family(&leaf::LEAVES)
+    .goes_by_address(&CRT_CALLS)
+    .goes_by_address(&[0x00b0_d5f0])
+    .max_calls(20_000)
     .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
     .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
     .local_at(0x00b3_36a0, 0, 0x18)
@@ -7667,7 +7664,12 @@ fn speedtree_compute_lighting_and_shadow() {
         0x00b0_44a0,
         speedtreert_j::compute(Ptr, Ptr, u32, bool) -> u8
     ))
-    .tree()
+    // The tree engine's Compute and SetSeed are stand-ins here, so the speedtree family is not
+    // named: the typed calls run by address against their translations.
+    .family(&leaf::LEAVES)
+    .goes_by_address(&CRT_CALLS)
+    .goes_by_address(&[0x00b0_8cc0, 0x00b0_cdd0, 0x00b0_d5f0])
+    .max_calls(20_000)
     .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
     .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
     .local_at(0x00b3_36a0, 0, 0x18)
@@ -10718,6 +10720,483 @@ fn frond_d_build_guide_lods() {
             e.mem.set_u32(this + FROND_FUZZINESS, settings[2]);
             e.mem.set_u32(this + FROND_LARGE_RETENTION, settings[3]);
             vec![this]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- The tree engine ----
+
+/// `CTreeEngine`'s fields the tree engine tests set (the PC offsets).
+const TE_RANDOM: u32 = 0x20;
+const TE_INTACT: u32 = 0x21;
+const TE_SEED: u32 = 0x48;
+const TE_SIZE: u32 = 0x4C;
+const TE_VARIANCE: u32 = 0x50;
+const TE_FLARE_SEED: u32 = 0x54;
+const TE_BRANCH: u32 = 0x58;
+const TE_GEOMETRY: u32 = 0x5C;
+const TE_BRANCH_INFO: u32 = 0x60;
+const TE_BRANCH_LOD_LEVELS: u32 = 0x78;
+const TE_BILLBOARD_LEAVES: u32 = 0x7C;
+const TE_LEAF_INFO: u32 = 0x94;
+const TE_LEAF_LOD_LEVELS: u32 = 0xD8;
+const TE_LEAF_LODS: u32 = 0xEC;
+const TE_PARSED: u32 = 0xF0;
+const TE_MIN_BRANCH_VOLUME: u32 = 0xF4;
+const TE_MAX_BRANCH_VOLUME: u32 = 0xF8;
+const TE_LEAF_REDUCTION: u32 = 0xFC;
+const TE_BRANCH_FUZZINESS: u32 = 0x100;
+const TE_LARGE_BRANCH: u32 = 0x104;
+const TE_WEIGHT_LEVEL: u32 = 0x108;
+const TE_WIND_FACTOR_X: u32 = 0x10C;
+const TE_WIND_X: u32 = 0x118;
+
+const TE_TEN_FLOAT: u32 = 0x0101_7b78;
+const TE_LOD_SCALE_DOUBLE: u32 = 0x0102_0758;
+const TE_SEED_LOW_FLOAT: u32 = 0x0101_62c0;
+const TE_SEED_HIGH_FLOAT: u32 = 0x0108_cb00;
+const TE_WIND_SCALE_FIRST: u32 = 0x010a_5664;
+const TE_WIND_SCALE_SECOND: u32 = 0x010a_5668;
+const TE_EXPAND_LAST_FLAG: u32 = 0x011a_d148;
+const TE_LEVEL_MARKER: u32 = 0x011a_d14c;
+
+/// The constants the tree engine's functions load.
+fn tree_engine_constants(e: &mut Engine) {
+    e.map(0x0102_0000, 0x1000);
+    e.mem.set_u32(TE_TEN_FLOAT, 0x4120_0000);
+    e.mem.set_u64(TE_LOD_SCALE_DOUBLE, 0.5f64.to_bits());
+    e.mem.set_u32(TE_SEED_LOW_FLOAT, 0xc248_0000);
+    e.mem.set_u32(TE_SEED_HIGH_FLOAT, 0x4974_2400);
+    e.mem.set_u32(TE_WIND_SCALE_FIRST, 0x3f80_0000);
+    e.mem.set_u32(TE_WIND_SCALE_SECOND, 0x4000_0000);
+}
+
+/// The tree engine's world: the SpeedTree world plus the constants these functions load.
+fn tree_engine_world(e: &mut Engine) {
+    world(e);
+    tree_engine_constants(e);
+}
+
+/// [`tree_engine_world`] with the crt family running directly (no `sqrt`/`rand` stand-in).
+fn tree_engine_world_crt(e: &mut Engine) {
+    world_crt(e);
+    tree_engine_constants(e);
+}
+
+/// A zeroed `CTreeEngine` (0x128 bytes) in test memory.
+fn tree_engine(e: &mut Engine) -> u32 {
+    block(e, 0x128, &[])
+}
+
+/// The leaf info at `at`: the textures vector at `+0x10`, the spacing at `+0x28`, the texture
+/// count at `+0x40` and the leaf lod level count at `+0x44`.
+fn tree_engine_leaf_info(
+    e: &mut Engine,
+    at: u32,
+    textures: &[Vec<u32>],
+    spacing: u32,
+    lod_levels: u32,
+) {
+    words(e, at, &[1, 0x3e4c_cccd, 0x3f19_999a, 0]);
+    let refs: Vec<&[u32]> = textures.iter().map(|t| t.as_slice()).collect();
+    vector(e, at + 0x10, 0x54, &refs, 0);
+    words(e, at + 0x28, &[spacing, 0x3e80_0000, 0x3f40_0000, 0]);
+    e.mem.set_u32(at + 0x40, textures.len() as u32);
+    e.mem.set_u32(at + 0x44, lod_levels);
+}
+
+/// Stand-ins for the calls the destructor tests make, each logging under its own tag.
+fn tree_engine_destruct_world(e: &mut Engine) {
+    tree_engine_world(e);
+    e.register(0x00b3_ce30, |e, a| logged(e, a, 0xce30));
+    e.register(0x00b1_7f50, |e, a| logged(e, a, 0x7f50));
+    e.register(0x0044_a730, |e, a| logged(e, a, 0xa730));
+    e.register(0x00aa_7830, |e, a| logged(e, a, 0x7830));
+    e.register(0x00b3_f0a0, |e, a| logged(e, a, 0xf0a0));
+    e.register(0x0040_1030, |e, a| logged(e, a, 0x1030));
+}
+
+#[test]
+fn speedtree_treeengine_accessors() {
+    // SetSize: both floats.
+    Diff::new(entry!(0x00b2_bd20, treeengine::set_size(Ptr, f32, f32)))
+        .tree()
+        .inputs(&inputs(&[&[Input::F32], &SWEPT]))
+        .float_sweep(32)
+        .setup(|e, c| {
+            tree_engine_world(e);
+            let t = tree_engine(e);
+            words(e, t + TE_SIZE, &[0x1111_1111, 0x2222_2222]);
+            vec![t, bits(c, 0), bits(c, 1)]
+        })
+        .run()
+        .assert_same();
+
+    // The size getter: the outputs separate or the same block.
+    Diff::new(entry!(0x00b2_bcf0, treeengine::size_outputs(Ptr, Ptr, Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            tree_engine_world(e);
+            let t = tree_engine(e);
+            words(e, t + TE_SIZE, &[0x4120_0000, 0x3e80_0000]);
+            let size = block(e, 8, &[0x5555_5555; 2]);
+            let variance = if c.word(0) == 1 {
+                size
+            } else {
+                block(e, 8, &[0x6666_6666; 2])
+            };
+            vec![t, size, variance]
+        })
+        .run()
+        .assert_same();
+
+    // The lod distances: near then far.
+    Diff::new(entry!(
+        0x00b2_bdc0,
+        treeengine::set_lod_distances(Ptr, f32, f32)
+    ))
+    .tree()
+    .inputs(&inputs(&[&[Input::F32], &SWEPT]))
+    .float_sweep(32)
+    .setup(|e, c| {
+        tree_engine_world(e);
+        let t = tree_engine(e);
+        words(e, t + 0x40, &[0x1111_1111, 0x2222_2222]);
+        vec![t, bits(c, 0), bits(c, 1)]
+    })
+    .run()
+    .assert_same();
+
+    // The wind strength: the oscillation's three floats from the leaf factors.
+    Diff::new(entry!(0x00b2_bc70, treeengine::set_wind_strength(Ptr, f32)))
+        .tree()
+        .inputs(&inputs(&[&[Input::F32], &SWEPT]))
+        .float_sweep(32)
+        .setup(|e, c| {
+            tree_engine_world(e);
+            let t = tree_engine(e);
+            words(e, t + TE_WIND_FACTOR_X, &[0x3f80_0000, 0xbf00_0000]);
+            words(e, t + TE_WIND_X, &[0x5555_5555; 3]);
+            vec![t, bits(c, 0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_set_seed() {
+    // 0 draws one, 1 leaves it, any other stores it.
+    Diff::new(entry!(0x00b2_c0c0, treeengine::set_seed(Ptr, u32)))
+        .tree()
+        .family(&crt::CRT)
+        .inputs(&[Input::Of(&[0, 1, 2, u32::MAX])])
+        .setup(|e, c| {
+            tree_engine_world_crt(e);
+            let t = tree_engine(e);
+            e.mem.set_u32(t + TE_SEED, 0x1234_5678);
+            vec![t, c.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_8_byte_vector() {
+    // The tidy: storage or none.
+    Diff::new(entry!(0x00b2_e1b0, treeengine::tidy_8_byte_vector(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            tree_engine_world(e);
+            let v = block(e, 0x18, &[]);
+            if c.word(0) == 1 {
+                vector(e, v, 8, &[&[1, 2], &[3, 4]], 3);
+            } else {
+                vector(e, v, 8, &[], 0);
+            }
+            vec![v]
+        })
+        .run()
+        .assert_same();
+
+    // The destructor: tidy then free the proxy.
+    Diff::new(entry!(0x00b2_cb50, treeengine::vector_8_byte_destruct(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            tree_engine_world(e);
+            let v = block(e, 0x18, &[]);
+            if c.word(0) == 1 {
+                vector(e, v, 8, &[&[1, 2], &[3, 4]], 3);
+            } else {
+                vector(e, v, 8, &[], 0);
+            }
+            vec![v]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_vector_deleting_destructor() {
+    // The flags: the one vector (tidy, proxy free, this free) or the array (count word before,
+    // element destructor, block free); the array empty or one element.
+    Diff::new(entry!(
+        0x00b2_b490,
+        treeengine::vector_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Of(&[0, 1])])
+    .setup(|e, c| {
+        tree_engine_world(e);
+        e.register(0x00ec_5fce, |e, a| logged(e, a, 0x5fce));
+        let flags = c.word(0);
+        let with_element = c.word(1) == 1;
+        if flags & 2 != 0 {
+            let count = u32::from(with_element);
+            let block = heap(e, 4 + 0x18 * count, &[count]);
+            let array = block + 4;
+            if with_element {
+                vector(e, array, 0x18, &[], 0);
+            }
+            vec![array, flags]
+        } else {
+            let v = block(e, 0x18, &[]);
+            if with_element {
+                vector(e, v, 0x18, &[], 4);
+            } else {
+                vector(e, v, 0x18, &[], 0);
+            }
+            vec![v, flags]
+        }
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_destruct() {
+    // The destructor: every field it tears down.
+    Diff::new(entry!(0x00b2_ae90, treeengine::destruct(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            tree_engine_destruct_world(e);
+            let t = tree_engine(e);
+            e.mem.set_u32(t + TE_BILLBOARD_LEAVES, 0x7000_0000);
+            e.mem.set_u32(t + TE_BRANCH_INFO, 0x7000_0004);
+            e.mem.set_u32(t + 0x24, 0x7000_0008);
+            if c.word(0) == 1 {
+                e.mem.set_u32(t + TE_RANDOM, 0x7000_000c);
+            }
+            vec![t]
+        })
+        .run()
+        .assert_same();
+
+    // The scalar deleting destructor: destroy, then free when bit 0 is set.
+    Diff::new(entry!(
+        0x00b2_ae60,
+        treeengine::scalar_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        tree_engine_destruct_world(e);
+        let t = tree_engine(e);
+        e.mem.set_u32(t + TE_BILLBOARD_LEAVES, 0x7000_0000);
+        e.mem.set_u32(t + TE_BRANCH_INFO, 0x7000_0004);
+        vec![t, c.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// A leaf whose virtual destructor (slot 0) is `destructor`: a vtable with that address.
+fn tree_engine_leaf(e: &mut Engine, destructor: u32) -> u32 {
+    let vtable = block(e, 4, &[destructor]);
+    block(e, 4, &[vtable])
+}
+
+#[test]
+fn speedtree_treeengine_free_transient_data() {
+    // Not intact; intact with no branch, no leaf lods, no infos; intact with all of them.
+    Diff::new(entry!(0x00b2_b940, treeengine::free_transient_data(Ptr)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .max_calls(200_000)
+        .setup(|e, c| {
+            tree_engine_world(e);
+            e.register(0x00b3_f620, |e, a| logged(e, a, 0xf620));
+            e.register(0x0040_1030, |e, a| logged(e, a, 0x1030));
+            e.register(0x0300_1000, |e, a| logged(e, a, 0x1000));
+            let t = tree_engine(e);
+            match c.word(0) {
+                0 => {}
+                1 => e.mem.set_u8(t + TE_INTACT, 1),
+                _ => {
+                    e.mem.set_u8(t + TE_INTACT, 1);
+                    let branch = tree(e, 0);
+                    e.mem.set_u32(t + TE_BRANCH, branch);
+                    int_vector(e, t + TE_BRANCH_INFO, &[0x7000_0010], 1);
+                    let array = block(e, 4 + 0x18, &[1]);
+                    let leaf = tree_engine_leaf(e, 0x0300_1000);
+                    vector(e, array, 0x18, &[&[leaf]], 4);
+                    e.mem.set_u32(t + TE_LEAF_LODS, array);
+                    e.mem.set_i32(t + TE_LEAF_LOD_LEVELS, 1);
+                }
+            }
+            vec![t]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_reduce() {
+    // The branch's volume (moved to the front, or blended) and the lod level count (none, one
+    // empty level).
+    Diff::new(entry!(0x00b2_c130, treeengine::reduce(Ptr)))
+        .tree()
+        .inputs(&[
+            Input::Of(&[0, 0x3f80_0000, 0x3e80_0000]),
+            Input::Of(&[0, 1]),
+        ])
+        .translation_calls_plainly(&[0x00b2_def0])
+        .max_calls(200_000)
+        .setup(|e, c| {
+            tree_engine_world(e);
+            e.mem.set_u8(0x011f_8eb8, 1);
+            let t = tree_engine(e);
+            let root = tree(e, 1);
+            e.mem.set_u32(root + 0x30, c.word(0));
+            let geometry = geometry(e, 1, 1, 1, 1);
+            // Three 16-bit indices: one triangle.
+            let first = e.mem.u32(geometry + 0x88 + 0x0c);
+            e.mem.set_u32(geometry + 0x88 + 0x10, first + 12);
+            e.mem.set_u32(t + TE_BRANCH, root);
+            e.mem.set_u32(t + TE_GEOMETRY, geometry);
+            e.mem.set_u32(t + TE_BRANCH_LOD_LEVELS, c.word(1));
+            e.mem.set_u32(t + TE_MIN_BRANCH_VOLUME, 0);
+            e.mem.set_u32(t + TE_MAX_BRANCH_VOLUME, 0x3f80_0000);
+            e.mem.set_u32(t + TE_BRANCH_FUZZINESS, 0x3f00_0000);
+            e.mem.set_u32(t + TE_LARGE_BRANCH, 0x3f00_0000);
+            e.mem.set_u8(TE_EXPAND_LAST_FLAG, 1);
+            e.mem.set_u32(TE_LEVEL_MARKER, 1);
+            vec![t]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_build_leaf_lods() {
+    // No textures (10 is the largest) or two; no lod array or two levels with a vector each.
+    Diff::new(entry!(0x00b2_c890, treeengine::build_leaf_lods(Ptr, f32)))
+        .tree()
+        .inputs(&[
+            Input::Of(&[0, 1]),
+            Input::Of(&[0, 1]),
+            Input::Of(&[0x3f80_0000]),
+        ])
+        .translation_calls_plainly(&[0x00b355d0])
+        .max_calls(100_000)
+        .setup(|e, c| {
+            tree_engine_world(e);
+            e.register(0x00b3_6330, |e, a| logged(e, a, 0x6330));
+            e.register(0x00b4_0ad0, |e, a| logged(e, a, 0x0ad0));
+            e.register(0x00b1_7f50, |e, a| logged(e, a, 0x7f50));
+            e.register(0x0040_1030, |e, a| logged(e, a, 0x1030));
+            e.register(0x00b4_0b30, |e, a| {
+                logged(e, a, 0x0b30);
+                ret(a[1])
+            });
+            let t = tree_engine(e);
+            let textures = if c.word(0) == 1 {
+                textures()
+            } else {
+                Vec::new()
+            };
+            let levels = c.word(1) * 2;
+            tree_engine_leaf_info(e, t + TE_LEAF_INFO, &textures, 0x3fc0_0000, levels);
+            e.mem.set_u32(t + TE_LEAF_REDUCTION, 0x3f00_0000);
+            int_vector(e, t + TE_BILLBOARD_LEAVES, &[], 4);
+            if levels > 0 {
+                let array = block(e, 4 + 0x18 * levels, &[levels]);
+                for level in 0..levels {
+                    vector(e, array + level * 0x18, 0x18, &[], 0);
+                }
+                e.mem.set_u32(t + TE_LEAF_LODS, array);
+            }
+            vec![t, c.word(2)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn speedtree_treeengine_compute() {
+    // Parsed leaf lods (no array, no leaf lod builder) with a non-positive size, or unparsed with
+    // a positive size and leaf textures; no branch lod levels.
+    Diff::new(entry!(0x00b2_af80, treeengine::compute(Ptr, f32)))
+        .tree()
+        .family(&scene::SCENE)
+        .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
+        // The geometry level resize's row vector: the translation builds it in its own frame and
+        // the native in a local, so the row's inserts and tidies are left out of the call
+        // comparison (the memory they leave still compares).
+        .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
+        .local_at(0x00b3_36a0, 0, 0x18)
+        .inputs(&[Input::Of(&[0, 1]), Input::Of(&[0x3f80_0000])])
+        .max_calls(1_000_000)
+        .setup(|e, c| {
+            tree_engine_world(e);
+            e.mem.set_u8(0x011f_8eb8, 1);
+            e.register(0x00ec_ada6, |e, a| logged(e, a, 0xada6));
+            e.register(0x00ec_adda, |e, a| {
+                logged(e, a, 0xadda);
+                ret(0x1234)
+            });
+            frond_engine(e, false, 1);
+            e.mem.set_u8(WIND_BLEND_FLAG, 0);
+            e.mem.set_u8(TE_EXPAND_LAST_FLAG, 1);
+            int_vector(e, LOCAL_LEAVES, &[], 4);
+            int_vector(e, BLOSSOM_INDICES, &[], 4);
+            int_vector(e, NON_BLOSSOM_INDICES, &[], 4);
+            int_vector(e, 0x011f_8c50, &[], 8);
+            let infos: Vec<u32> = (0..3)
+                .map(|k| {
+                    info_block(
+                        e,
+                        &Info {
+                            frequency: if k == 1 { 0x3dcc_cccd } else { 0x3e4c_cccd },
+                            ..INFO
+                        },
+                    )
+                })
+                .collect();
+            let t = tree_engine(e);
+            tree_engine_leaf_info(e, t + TE_LEAF_INFO, &textures(), 0x3fc0_0000, 0);
+            int_vector(e, t + TE_BRANCH_INFO, &infos, 2);
+            int_vector(e, t + TE_BILLBOARD_LEAVES, &[], 8);
+            words(e, t + 4, &[ONE, TWO, 0x4040_0000]);
+            e.mem.set_u32(t + TE_SEED, 9);
+            e.mem.set_u32(t + TE_SIZE, c.word(0) * 0x3f80_0000);
+            e.mem.set_u32(t + TE_VARIANCE, 0x3e80_0000);
+            e.mem.set_u32(t + TE_FLARE_SEED, 5);
+            let geometry = geometry(e, 1, 1, 1, 1);
+            e.mem.set_u32(t + TE_GEOMETRY, geometry);
+            e.mem.set_u32(t + TE_BRANCH_LOD_LEVELS, 0);
+            e.mem.set_u32(t + TE_MIN_BRANCH_VOLUME, 0);
+            e.mem.set_u32(t + TE_MAX_BRANCH_VOLUME, 0x3f80_0000);
+            e.mem.set_u32(t + TE_LEAF_REDUCTION, 0);
+            e.mem.set_u32(t + TE_BRANCH_FUZZINESS, 0x3f00_0000);
+            e.mem.set_u32(t + TE_LARGE_BRANCH, 0x7fc0_0000);
+            e.mem.set_u32(t + TE_WEIGHT_LEVEL, 0);
+            e.mem.set_u8(t + TE_PARSED, u8::from(c.word(0) == 0));
+            vec![t, c.word(1)]
         })
         .run()
         .assert_same();

@@ -46,6 +46,7 @@ pub mod speedtreert_h;
 pub mod speedtreert_i;
 pub mod speedtreert_j;
 pub mod speedtreert_k;
+pub mod treeengine;
 
 /// This family's bit: what each `typed_call!` of it names.
 pub const FAMILY: FamilyId = FamilyId::new(50);
@@ -310,6 +311,22 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b0_9f90, speedtreert_k::filename_no_path(Ptr, Ptr) -> Ptr),
         entry!(0x00b0_a490, speedtreert_k::parse_collision_objects(Ptr, Ptr)),
         entry!(0x00b0_d810, speedtreert_k::parse_composite_map(Ptr, Ptr)),
+        // the Xbox PDB unit `SpeedTree/treeengine`: the tree engine's lifetime, compute,
+        // reduction and leaf lod builder, and its accessors.
+        entry!(0x00b2_ae60, treeengine::scalar_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x00b2_ae90, treeengine::destruct(Ptr)),
+        entry!(0x00b2_af80, treeengine::compute(Ptr, f32)),
+        entry!(0x00b2_b490, treeengine::vector_deleting_destructor(Ptr, u32) -> Ptr),
+        entry!(0x00b2_b940, treeengine::free_transient_data(Ptr)),
+        entry!(0x00b2_bc70, treeengine::set_wind_strength(Ptr, f32)),
+        entry!(0x00b2_bcf0, treeengine::size_outputs(Ptr, Ptr, Ptr)),
+        entry!(0x00b2_bd20, treeengine::set_size(Ptr, f32, f32)),
+        entry!(0x00b2_bdc0, treeengine::set_lod_distances(Ptr, f32, f32)),
+        entry!(0x00b2_c0c0, treeengine::set_seed(Ptr, u32)),
+        entry!(0x00b2_c130, treeengine::reduce(Ptr)),
+        entry!(0x00b2_c890, treeengine::build_leaf_lods(Ptr, f32)),
+        entry!(0x00b2_cb50, treeengine::vector_8_byte_destruct(Ptr)),
+        entry!(0x00b2_e1b0, treeengine::tidy_8_byte_vector(Ptr)),
         // the Xbox PDB unit `SpeedTree/idvspline`: the Bezier spline and the CVec maths.
         entry!(0x00b3_7660, idvspline::construct(Ptr, Ptr) -> Ptr),
         entry!(0x00b3_77c0, idvspline::copy_construct(Ptr, Ptr) -> Ptr),
