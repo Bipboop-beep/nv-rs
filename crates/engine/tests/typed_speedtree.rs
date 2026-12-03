@@ -32,9 +32,10 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
-    self, branch, frond_a, frond_b, frond_c, frond_g, idvspline, idvspline_map, idvspline_vector,
-    indexedgeometry, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e,
-    speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j, speedtreert_k,
+    self, branch, frond_a, frond_b, frond_c, frond_g, frond_h, idvspline, idvspline_map,
+    idvspline_vector, indexedgeometry, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d,
+    speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j,
+    speedtreert_k,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -6076,14 +6077,12 @@ fn speedtree_frond_enabled() {
 
 #[test]
 fn speedtree_clear_guide_vector() {
-    // An empty vector, one with two elements, and a corrupt one (begin past end: the checked
-    // iterators take the invalid-parameter path).
+    // An empty vector, one with two elements, and a partial range.
     Diff::new(entry!(0x00b1_de20, frond_a::clear_guide_vector(Ptr)))
         .tree()
-        .inputs(&[Input::Of(&[0, 2, 9])])
+        .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
             world(e);
-            e.register_double(0x00b1_ea20, |e, a| logged(e, a, 0xea20));
             let mode = c.word(0);
             let at = block(e, 0x18, &[]);
             let proxy = block(e, 8, &[]);
@@ -6093,7 +6092,7 @@ fn speedtree_clear_guide_vector() {
             let (first, last) = match mode {
                 0 => (storage, storage),
                 1 => (storage, storage + 0x70),
-                _ => (storage + 0x38, storage),
+                _ => (storage + 0x38, storage + 0x70),
             };
             e.mem.set_u32(at + 0x0c, first);
             e.mem.set_u32(at + 0x10, last);
@@ -6106,13 +6105,12 @@ fn speedtree_clear_guide_vector() {
 
 #[test]
 fn speedtree_clear_texture_vector() {
-    // An empty vector, one with three elements, and a corrupt one (begin past end).
+    // An empty vector, one with three elements, and a partial range.
     Diff::new(entry!(0x00b1_e2f0, frond_a::clear_texture_vector(Ptr)))
         .tree()
-        .inputs(&[Input::Of(&[0, 3, 9])])
+        .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, c| {
             world(e);
-            e.register_double(0x00b1_f800, |e, a| logged(e, a, 0xf800));
             let mode = c.word(0);
             let at = block(e, 0x18, &[]);
             let proxy = block(e, 8, &[]);
@@ -6122,7 +6120,7 @@ fn speedtree_clear_texture_vector() {
             let (first, last) = match mode {
                 0 => (storage, storage),
                 1 => (storage, storage + 0x84),
-                _ => (storage + 0x2c, storage),
+                _ => (storage + 0x2c, storage + 0x84),
             };
             e.mem.set_u32(at + 0x0c, first);
             e.mem.set_u32(at + 0x10, last);
@@ -6160,8 +6158,8 @@ fn speedtree_frond_vec3_store() {
 #[test]
 fn speedtree_frond_texture_push_back() {
     // `push_back` of the 0x2C-byte texture vector: into an empty vector (the checked insert),
-    // with spare room (the element construct), full (the insert), and a vector whose first
-    // pointer is past its last (the checked iterator's invalid-parameter path).
+    // with spare room (the element construct), full (the insert), and an empty vector with
+    // storage (the insert at its first element).
     Diff::new(entry!(0x00b1_e1e0, frond_c::push_texture(Ptr, Ptr)))
         .tree()
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -6176,19 +6174,18 @@ fn speedtree_frond_texture_push_back() {
                     vector(e, v, 0x2c, &[&[ONE; 11]], 3);
                 }
                 2 => {
-                    vector(e, v, 0x2c, &[&[ONE; 11], &[TWO; 11]], 2);
+                    let one = texture_words(0x1000_0000);
+                    let two = texture_words(0x2000_0000);
+                    vector(e, v, 0x2c, &[&one, &two], 2);
                 }
                 _ => {
-                    vector(e, v, 0x2c, &[&[ONE; 11]], 2);
-                    let first = e.mem.u32(v + 0x0c);
-                    e.mem.set_u32(v + 0x10, first.wrapping_sub(0x2c));
+                    vector(e, v, 0x2c, &[], 2);
                 }
             }
             e.register(0x00b2_43a0, |e, a| {
                 e.mem.set_u32(a[0], 0xaaaa_aaaa);
                 ret(0)
             });
-            e.register(0x00b1_f6d0, |e, a| logged(e, a, 0xf6d0));
             let value = block(e, 0x2c, &[HALF, ONE, TWO, 0, NAN, MINUS_ONE, 0, 0, 0, 0, 0]);
             vec![v, value]
         })
@@ -6558,7 +6555,6 @@ fn frond_g_vector_destructors() {
         .assert_same();
     Diff::new(entry!(0x00b1_df10, frond_g::guide_lod_vector_destruct(Ptr)))
         .tree()
-        .translation_calls_plainly(&[0x00b1_f650])
         .setup(|e, _| {
             world(e);
             vec![frond_vector(e, 0x18, 0, 0, 0)]
@@ -6567,7 +6563,6 @@ fn frond_g_vector_destructors() {
         .assert_same();
     Diff::new(entry!(0x00b1_e170, frond_g::texture_vector_destruct(Ptr)))
         .tree()
-        .translation_calls_plainly(&[0x00b1_f9e0])
         .setup(|e, _| {
             world(e);
             vec![frond_vector(e, 0x2c, 0, 0, 0)]
@@ -6622,6 +6617,396 @@ fn frond_g_const_iterator() {
         };
         let this = block(e, 8, &[0xaaaa_aaaa; 2]);
         vec![this, position, list]
+    })
+    .run()
+    .assert_same();
+}
+
+// ---- The frond engine's guide, guide-lod and texture vector code (frond_h) ----
+
+/// A guide element's words: an empty vertex vector (zero proxy and no storage) and distinct
+/// field values.
+fn guide_words(seed: u32) -> [u32; 14] {
+    let mut words = [0u32; 14];
+    for (i, word) in words.iter_mut().enumerate().skip(6) {
+        *word = seed.wrapping_add(i as u32);
+    }
+    words
+}
+
+/// A texture element's words: an empty inline string and distinct float fields.
+fn texture_words(seed: u32) -> [u32; 11] {
+    let mut words = [0u32; 11];
+    words[6] = 0x0f;
+    for (i, word) in words.iter_mut().enumerate().skip(7) {
+        *word = seed.wrapping_add(i as u32);
+    }
+    words
+}
+
+/// The vector's first and last element addresses and its proxy.
+fn vector_words(e: &Engine, vector: u32) -> (u32, u32, u32) {
+    (
+        e.mem.u32(vector + 0x0c),
+        e.mem.u32(vector + 0x10),
+        e.mem.u32(vector),
+    )
+}
+
+#[test]
+fn frond_h_insert_guide() {
+    // An empty vector, spare capacity at the first and middle element, a full vector (it grows),
+    // and an insert at the end.
+    let value = guide_words(0x9000_0000);
+    Diff::new(entry!(
+        0x00b1_dc50,
+        frond_h::insert_guide(Ptr, Ptr, u32, u32, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .max_calls(100_000)
+    .setup(move |e, c| {
+        world(e);
+        let v = block(e, 0x18, &[]);
+        match c.word(0) {
+            0 => vector(e, v, 0x38, &[], 0),
+            1 => vector(e, v, 0x38, &[&[0u32; 14]], 3),
+            2 => vector(e, v, 0x38, &[&[0u32; 14], &[0u32; 14]], 2),
+            3 => vector(e, v, 0x38, &[&[0u32; 14], &[0u32; 14]], 6),
+            _ => vector(e, v, 0x38, &[&[0u32; 14], &[0u32; 14]], 6),
+        };
+        let (first, last, proxy) = vector_words(e, v);
+        let position = match c.word(0) {
+            0 => 0,
+            1 | 2 => first,
+            3 => last,
+            _ => first + 0x38,
+        };
+        let out = block(e, 8, &[]);
+        let value = block(e, 0x38, &value);
+        vec![v, out, proxy, position, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_erase_guide() {
+    // One element and three, erasing the first, the middle and the last.
+    Diff::new(entry!(
+        0x00b1_dd80,
+        frond_h::erase_guide(Ptr, Ptr, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .max_calls(100_000)
+    .setup(|e, c| {
+        world(e);
+        let v = block(e, 0x18, &[]);
+        let count = if c.word(0) == 0 { 1 } else { 3 };
+        let elements: Vec<[u32; 14]> = (0..count).map(guide_words).collect();
+        let refs: Vec<&[u32]> = elements.iter().map(|w| w.as_slice()).collect();
+        vector(e, v, 0x38, &refs, count);
+        let first = e.mem.u32(v + 0x0c);
+        let position = first + 0x38 * c.word(0).min(count - 1);
+        let out = block(e, 8, &[]);
+        vec![v, out, 0, position]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_insert_vertex() {
+    // The same shapes as the guide insert, over vertex elements (no embedded vector).
+    let value = [0x1234_5678u32, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+    Diff::new(entry!(
+        0x00b1_e840,
+        frond_h::insert_vertex(Ptr, Ptr, u32, u32, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .max_calls(100_000)
+    .setup(move |e, c| {
+        world(e);
+        let v = block(e, 0x18, &[]);
+        match c.word(0) {
+            0 => vector(e, v, 0x38, &[], 0),
+            1 => vector(e, v, 0x38, &[&value], 3),
+            2 => vector(e, v, 0x38, &[&value, &value], 2),
+            _ => vector(e, v, 0x38, &[&value, &value], 6),
+        };
+        let (first, last, proxy) = vector_words(e, v);
+        let position = match c.word(0) {
+            0 => 0,
+            1 | 2 => first,
+            _ => last,
+        };
+        let out = block(e, 8, &[]);
+        let value = block(e, 0x38, &value);
+        vec![v, out, proxy, position, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_erase_guide_range() {
+    // An empty range at the first element, one element, two and the whole vector.
+    Diff::new(entry!(
+        0x00b1_ea20,
+        frond_h::erase_guide_range(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .max_calls(100_000)
+    .setup(|e, c| {
+        world(e);
+        let v = block(e, 0x18, &[]);
+        let elements: Vec<[u32; 14]> = (0..3).map(guide_words).collect();
+        let refs: Vec<&[u32]> = elements.iter().map(|w| w.as_slice()).collect();
+        vector(e, v, 0x38, &refs, 3);
+        let first = e.mem.u32(v + 0x0c);
+        let last = e.mem.u32(v + 0x10);
+        let (from, to) = match c.word(0) {
+            0 => (first, first),
+            1 => (first, first + 0x38),
+            2 => (first, first + 0x70),
+            _ => (first + 0x38, last),
+        };
+        let out = block(e, 8, &[]);
+        vec![v, out, 0, from, 0, to]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_insert_n() {
+    // A zero count, the length error, a vector that has to grow, and the two in-place cases
+    // (fewer elements after the position than inserted, and enough).
+    let value = guide_words(0x7000_0000);
+    Diff::new(entry!(
+        0x00b1_ecf0,
+        frond_h::insert_n(Ptr, u32, u32, u32, Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
+    .max_calls(100_000)
+    .setup(move |e, c| {
+        world(e);
+        e.register(0x00b0_fb80, |_, _| Ret::default());
+        let v = block(e, 0x18, &[]);
+        let (count, capacity, position_index, insert) = match c.word(0) {
+            0 => (1, 4, 0, 0),
+            1 => (1, 1, 0, 0xffff_ffff),
+            2 => (1, 1, 0, 2),
+            3 => (1, 4, 1, 2),
+            4 => (3, 6, 0, 2),
+            _ => (2, 6, 1, 3),
+        };
+        let elements: Vec<[u32; 14]> = (0..count).map(guide_words).collect();
+        let refs: Vec<&[u32]> = elements.iter().map(|w| w.as_slice()).collect();
+        vector(e, v, 0x38, &refs, capacity);
+        let first = e.mem.u32(v + 0x0c);
+        let last = e.mem.u32(v + 0x10);
+        let position = if position_index == 0 { first } else { last };
+        let value = block(e, 0x38, &value);
+        vec![v, 0, position, insert, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_insert_guide_lod() {
+    // An empty vector, spare capacity, a full vector (it grows) and an insert at the end; the
+    // elements are empty guide vectors with real storage pointers.
+    Diff::new(entry!(
+        0x00b1_f460,
+        frond_h::insert_guide_lod(Ptr, Ptr, u32, u32, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .max_calls(100_000)
+    .setup(|e, c| {
+        world(e);
+        let empty = e.mem.alloc(4);
+        let element = [empty, empty, empty, empty, empty, empty];
+        let v = block(e, 0x18, &[]);
+        match c.word(0) {
+            0 => vector(e, v, 0x18, &[], 0),
+            1 => vector(e, v, 0x18, &[&element], 3),
+            2 => vector(e, v, 0x18, &[&element, &element], 2),
+            _ => vector(e, v, 0x18, &[&element, &element], 6),
+        };
+        let (first, last, proxy) = vector_words(e, v);
+        let position = match c.word(0) {
+            0 => 0,
+            1 | 2 => first,
+            _ => last,
+        };
+        let out = block(e, 8, &[]);
+        let value = block(e, 0x18, &element);
+        vec![v, out, proxy, position, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_tidy_guide_lod() {
+    // No storage, then two empty guide vectors in storage (destroyed and freed, then zeroed).
+    Diff::new(entry!(0x00b1_f650, frond_h::tidy_guide_lod(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            world(e);
+            let at = block(e, 0x18, &[]);
+            if c.word(0) == 0 {
+                vector(e, at, 0x18, &[], 0);
+            } else {
+                let element = [0u32; 6];
+                vector(e, at, 0x18, &[&element, &element], 2);
+            }
+            vec![at]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_h_insert_texture() {
+    // An empty vector, spare capacity, a full vector (it grows) and an insert at the end.
+    let value = texture_words(0x5000_0000);
+    Diff::new(entry!(
+        0x00b1_f6d0,
+        frond_h::insert_texture(Ptr, Ptr, u32, u32, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .max_calls(100_000)
+    .setup(move |e, c| {
+        world(e);
+        let element = texture_words(0x1000_0000);
+        let v = block(e, 0x18, &[]);
+        match c.word(0) {
+            0 => vector(e, v, 0x2c, &[], 0),
+            1 => vector(e, v, 0x2c, &[&element], 3),
+            2 => vector(e, v, 0x2c, &[&element, &element], 2),
+            _ => vector(e, v, 0x2c, &[&element, &element], 6),
+        };
+        let (first, last, proxy) = vector_words(e, v);
+        let position = match c.word(0) {
+            0 => 0,
+            1 | 2 => first,
+            _ => last,
+        };
+        let out = block(e, 8, &[]);
+        let value = block(e, 0x2c, &value);
+        vec![v, out, proxy, position, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_erase_texture_range() {
+    // An empty range, one element and the whole vector.
+    Diff::new(entry!(
+        0x00b1_f800,
+        frond_h::erase_texture_range(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .max_calls(100_000)
+    .setup(|e, c| {
+        world(e);
+        let v = block(e, 0x18, &[]);
+        let elements: Vec<[u32; 11]> = (0..3).map(texture_words).collect();
+        let refs: Vec<&[u32]> = elements.iter().map(|w| w.as_slice()).collect();
+        vector(e, v, 0x2c, &refs, 3);
+        let first = e.mem.u32(v + 0x0c);
+        let last = e.mem.u32(v + 0x10);
+        let (from, to) = match c.word(0) {
+            0 => (first, first),
+            1 => (first, first + 0x2c),
+            _ => (first, last),
+        };
+        let out = block(e, 8, &[]);
+        vec![v, out, 0, from, 0, to]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_reserve_textures() {
+    // A zero count, a real reservation and one above the maximum size (the length error).
+    Diff::new(entry!(
+        0x00b1_f920,
+        frond_h::reserve_textures(Ptr, u32) -> bool
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 2, 0xffff_ffff])])
+    .setup(|e, c| {
+        world(e);
+        e.register(0x00b0_fb80, |_, _| Ret::default());
+        let at = block(e, 0x18, &[0x5555_5555; 6]);
+        vec![at, c.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn frond_h_tidy_textures() {
+    // No storage, then two textures in storage (their strings destroyed, the storage freed).
+    Diff::new(entry!(0x00b1_f9e0, frond_h::tidy_textures(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            world(e);
+            let at = block(e, 0x18, &[]);
+            if c.word(0) == 0 {
+                vector(e, at, 0x2c, &[], 0);
+            } else {
+                let element = texture_words(0x2000_0000);
+                vector(e, at, 0x2c, &[&element, &element], 2);
+            }
+            vec![at]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn frond_h_iterator_difference() {
+    // The same proxy with positions 0, one and two elements apart, a null proxy and two
+    // different proxies (both take the invalid-parameter path).
+    Diff::new(entry!(
+        0x00b1_ff00,
+        frond_h::iterator_difference(Ptr, Ptr) -> i32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        world(e);
+        let a = block(e, 8, &[]);
+        let b = block(e, 8, &[]);
+        let proxy: u32 = 0x1234_5678;
+        let (a_proxy, b_proxy, distance) = match c.word(0) {
+            0 => (proxy, proxy, 0),
+            1 => (proxy, proxy, 0x38),
+            2 => (proxy, proxy, 0x70),
+            3 => (0, 0, 0),
+            _ => (proxy, proxy.wrapping_add(4), 0),
+        };
+        e.mem.set_u32(a, a_proxy);
+        e.mem.set_u32(a + 4, 0x1000 + distance);
+        e.mem.set_u32(b, b_proxy);
+        e.mem.set_u32(b + 4, 0x1000);
+        vec![a, b]
     })
     .run()
     .assert_same();

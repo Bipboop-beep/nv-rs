@@ -26,6 +26,7 @@ pub mod frond_a;
 pub mod frond_b;
 pub mod frond_c;
 pub mod frond_g;
+pub mod frond_h;
 pub mod idvspline;
 pub mod idvspline_map;
 pub mod idvspline_vector;
@@ -250,6 +251,19 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b1_e170, frond_g::texture_vector_destruct(Ptr)),
         entry!(0x00b2_3e80, frond_g::cvec_range_copy(u32, u32, u32, u32, u32, u32) -> u32),
         entry!(0x00b4_2980, frond_g::const_iterator(Ptr, u32, Ptr) -> Ptr),
+        // the frond engine's guide, guide-lod and texture vector template code.
+        entry!(0x00b1_dc50, frond_h::insert_guide(Ptr, Ptr, u32, u32, Ptr) -> Ptr),
+        entry!(0x00b1_dd80, frond_h::erase_guide(Ptr, Ptr, u32, u32) -> Ptr),
+        entry!(0x00b1_e840, frond_h::insert_vertex(Ptr, Ptr, u32, u32, Ptr) -> Ptr),
+        entry!(0x00b1_ea20, frond_h::erase_guide_range(Ptr, Ptr, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00b1_ecf0, frond_h::insert_n(Ptr, u32, u32, u32, Ptr)),
+        entry!(0x00b1_f460, frond_h::insert_guide_lod(Ptr, Ptr, u32, u32, Ptr) -> Ptr),
+        entry!(0x00b1_f650, frond_h::tidy_guide_lod(Ptr)),
+        entry!(0x00b1_f6d0, frond_h::insert_texture(Ptr, Ptr, u32, u32, Ptr) -> Ptr),
+        entry!(0x00b1_f800, frond_h::erase_texture_range(Ptr, Ptr, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00b1_f920, frond_h::reserve_textures(Ptr, u32) -> bool),
+        entry!(0x00b1_f9e0, frond_h::tidy_textures(Ptr)),
+        entry!(0x00b1_ff00, frond_h::iterator_difference(Ptr, Ptr) -> i32),
         entry!(0x00b0_53e0, speedtreert_i::delete_transient_data(Ptr)),
         entry!(0x00b0_5420, speedtreert_i::load_tree(Ptr, u32) -> u8),
         entry!(0x00b0_8ec0, speedtreert_i::notify_all_trees_of_event(i32)),

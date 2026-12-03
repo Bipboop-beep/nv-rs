@@ -518,10 +518,10 @@ pub fn fn_00b181b0(e: &mut Engine, this: Ptr<CFrondEngine>) {
         e.call(OPERATOR_DELETE, &args![spline]);
     }
     e.set(this, CFrondEngine::m_pProfile, Ptr::NULL);
-    fn_00b1f9e0(e, Ptr::new(base + 0x50));
+    e.call(0x00b1_f9e0, &args![base + 0x50]);
     let proxy = e.mem.u32(base + 0x50);
     e.call(OPERATOR_DELETE, &args![proxy]);
-    fn_00b1f650(e, Ptr::new(base + 0x20));
+    e.call(0x00b1_f650, &args![base + 0x20]);
     let proxy = e.mem.u32(base + 0x20);
     e.call(OPERATOR_DELETE, &args![proxy]);
     e.call(GUIDE_VECTOR_TIDY, &args![base + 8]);
@@ -2253,7 +2253,15 @@ pub fn c_frond_engine_build_guide_lods(e: &mut Engine, this: Ptr<CFrondEngine>) 
                     e.mem.set_u32(at + 12, position);
                     e.call(ITERATOR_ADVANCE, &args![at + 8, i]);
                     let (proxy, position) = iterator_words(e, at + 8);
-                    fn_00b1dd80(e, Ptr::new(guides), Ptr::new(at + 0x10), proxy, position);
+                    e.call(
+                        0x00b1_dd80,
+                        &args![
+                            Ptr::<()>::new(guides),
+                            Ptr::<()>::new(at + 0x10),
+                            proxy,
+                            position
+                        ],
+                    );
                 });
                 i = i.wrapping_sub(1);
             } else {
@@ -2278,13 +2286,15 @@ pub fn c_frond_engine_build_guide_lods(e: &mut Engine, this: Ptr<CFrondEngine>) 
                 e.call(0x00b4_2980, &args![at, first, guides]);
                 let (proxy, position) = iterator_words(e, at);
                 let element = vector_at(e, removed, k, 0x38);
-                fn_00b1dc50(
-                    e,
-                    Ptr::new(guides),
-                    Ptr::new(at + 8),
-                    proxy,
-                    position,
-                    Ptr::new(element),
+                e.call(
+                    0x00b1_dc50,
+                    &args![
+                        Ptr::<()>::new(guides),
+                        Ptr::<()>::new(at + 8),
+                        proxy,
+                        position,
+                        Ptr::<()>::new(element)
+                    ],
                 );
             });
             k += 1;
@@ -2346,12 +2356,20 @@ fn sort_guides(e: &mut Engine, vector: u32) {
         e.call(0x00b4_2980, &args![last_iterator, last, vector]);
         let first = e.mem.u32(vector + 0x0C);
         e.call(0x00b4_2980, &args![first_iterator, first, vector]);
-        let count = fn_00b1ff00(e, Ptr::new(last_iterator), Ptr::new(first_iterator));
+        let count = e
+            .call(
+                0x00b1_ff00,
+                &args![
+                    Ptr::<()>::new(last_iterator),
+                    Ptr::<()>::new(first_iterator)
+                ],
+            )
+            .u32();
         let (_, last_position) = iterator_words(e, last_iterator);
         let (_, first_position) = iterator_words(e, first_iterator);
         e.call(
             GUIDE_SORT,
-            &args![first_position, last_position, count as u32, 0u32],
+            &args![first_position, last_position, count, 0u32],
         );
     });
 }
@@ -2628,7 +2646,7 @@ pub fn fn_00b1de20(e: &mut Engine, this: Ptr<StlVector>) {
 /// The destructor of the guide-lod vector (a vector of guide vectors; the engine map gives it no
 /// name): tidies it (`00b1f650`) and frees its proxy.
 pub fn fn_00b1df10(e: &mut Engine, this: Ptr<StlVector>) {
-    fn_00b1f650(e, this);
+    e.call(0x00b1_f650, &args![this]);
     let proxy = e.mem.u32(this.addr());
     e.call(OPERATOR_DELETE, &args![proxy]);
 }
@@ -2657,7 +2675,7 @@ pub fn fn_00b1e090(e: &mut Engine, this: Ptr<StlVector>) -> Ptr<StlVector> {
 /// The destructor of the texture vector (the engine map gives it no name): tidies it
 /// (`00b1f9e0`) and frees its proxy.
 pub fn fn_00b1e170(e: &mut Engine, this: Ptr<StlVector>) {
-    fn_00b1f9e0(e, this);
+    e.call(0x00b1_f9e0, &args![this]);
     let proxy = e.mem.u32(this.addr());
     e.call(OPERATOR_DELETE, &args![proxy]);
 }
