@@ -8,11 +8,11 @@
 //! period and the ring offset, the marker level and the flags), and stand-ins for what lies outside
 //! the family and has no state worth keeping: the C runtime's `cos`, `sin`, `acos`, `pow` and `fabs`
 //! (plain `f64` maths), the splines' `Evaluate` and `ScaledVariance` (a line through two floats of
-//! the spline object) and the random generator's `GetUniform` and `Reseed` (a fixed sequence from a
-//! counter, reseeded by the seed), each answered as a float as the real ones answer, the frond
-//! engine's guide (logging) and `_invalid_parameter_noinfo` (a counter). Everything else is the
-//! game's own translation: the vectors' proxies, storage and inserts, the vector helpers of the
-//! other units, the billboard leaves and the geometry's constructor.
+//! the spline object), the frond engine's guide (logging) and `_invalid_parameter_noinfo` (a
+//! counter). The shared random generator is the game's own (seeded in the world), so a test that
+//! cares about its draws scripts its state and table. Everything else is the game's own
+//! translation: the vectors' proxies, storage and inserts, the vector helpers of the other units,
+//! the billboard leaves and the geometry's constructor.
 //!
 //! The crt family's `sqrt`, `_ftol2`, `rand` and `memcpy` are reached two ways. Most comparisons
 //! call them by address (`sqrt` a stand-in, since its translation stops on a NaN at an import, and
@@ -33,10 +33,10 @@ use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
     self, billboardleaf, branch, frond_a, frond_b, frond_c, frond_d, frond_e, frond_f, frond_g,
-    frond_h, idvspline, idvspline_map, idvspline_vector, indexedgeometry, layout, leafinfo,
-    leaflod, random, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e,
-    speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j, speedtreert_k,
-    treeengine, treeengine_parse,
+    frond_h, idvrandom, idvspline, idvspline_map, idvspline_vector, indexedgeometry, layout,
+    leafinfo, leaflod, random, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d,
+    speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j,
+    speedtreert_k, treeengine, treeengine_parse,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -45,8 +45,7 @@ use engine_typed::{crt, forms, scene};
 /// The stand-ins' log and counters.
 const LOG: u32 = 0x0300_0000;
 const LOG_SIZE: u32 = 0x1000;
-/// The uniform sequence's counter and the invalid-parameter count.
-const UNIFORM_COUNTER: u32 = LOG + 0xff0;
+/// The invalid-parameter count.
 const INVALID_COUNT: u32 = LOG + 0xff4;
 const RAND_STATE: u32 = LOG + 0xff8;
 /// The thread data `_getptd` answers (the crt family's `rand` keeps its state at `+0x14`).
@@ -67,8 +66,6 @@ const SSE2_AVAILABLE: u32 = 0x0127_0a6c;
 const SSE2_PAGE: u32 = 0x0127_0000;
 const POW: u32 = 0x00ec_9ac0;
 const ABSOLUTE_VALUE: u32 = 0x00ec_6cde;
-const GET_UNIFORM: u32 = 0x00b3_f130;
-const RESEED: u32 = 0x00b3_f160;
 const SPLINE_CONSTRUCT: u32 = 0x00b3_7660;
 const PARSE_STRING: u32 = 0x00b3_ee40;
 /// The container proxy allocation (`cdecl`: a count, a hint), the children vector's constructor
@@ -128,6 +125,8 @@ const PAGES: &[u32] = &[
     0x010a_5000,
     0x011a_d000,
     0x011f_8000,
+    0x011f_9000,
+    0x0102_e000,
 ];
 
 fn ret(eax: u32) -> Ret {
@@ -251,26 +250,6 @@ fn fabs_double(_: &mut Engine, a: &[u32]) -> Ret {
     ret_f(dbl(a, 0).abs())
 }
 
-/// A value the stand-ins answer in `ST0`, stored as a float and loaded again as the real ones end
-/// (`Evaluate` at 00b37ca3, `ScaledVariance` at 00b380ba, `GetUniform` at 00b3f152).
-fn ret_float(value: f64) -> Ret {
-    ret_f(f64::from(value as f32))
-}
-
-/// The uniform sequence: `low + (high - low) * frac(k * golden)` for the counter `k`.
-fn get_uniform(e: &mut Engine, a: &[u32]) -> Ret {
-    let k = e.mem.u32(UNIFORM_COUNTER);
-    e.mem.set_u32(UNIFORM_COUNTER, k.wrapping_add(1));
-    let fraction = (f64::from(k) * 0.618_033_988_749_894_9).fract();
-    let (low, high) = (f64::from(f(a[1])), f64::from(f(a[2])));
-    ret_float(low + (high - low) * fraction)
-}
-
-fn reseed(e: &mut Engine, a: &[u32]) -> Ret {
-    e.mem.set_u32(UNIFORM_COUNTER, a[1]);
-    ret(0)
-}
-
 fn invalid_parameter(e: &mut Engine, _: &[u32]) -> Ret {
     let n = e.mem.u32(INVALID_COUNT);
     e.mem.set_u32(INVALID_COUNT, n + 1);
@@ -373,8 +352,6 @@ fn world_with(e: &mut Engine, crt_direct: bool) {
         (ACOS, acos_double),
         (POW, pow_double),
         (ABSOLUTE_VALUE, fabs_double),
-        (GET_UNIFORM, get_uniform),
-        (RESEED, reseed),
         (INVALID_PARAMETER, invalid_parameter),
         (PARSE_STRING, parse_string),
     ] {
@@ -384,6 +361,19 @@ fn world_with(e: &mut Engine, crt_direct: bool) {
     // construct them (and register their destructors) in every test.
     e.mem.set_u32(0x011f_8e14, 1);
     e.mem.set_u32(0x011f_8e1c, 1);
+    // The shared Newran generator, already seeded so the tests that draw from it run: its flag,
+    // state, raw scale and table size (the random tests script the state and slots again).
+    e.mem.set_u8(I_SEEDED, 1);
+    e.set_global(R_STATE, 1.0f64);
+    e.set_global(R_RAW_SCALE, 1.0f64 / 2147483648.0);
+    e.set_global(R_TABLE_SIZE, 128.0f64);
+    e.mem.set_f32(R_TABLE, 0.5);
+    e.map(0x0107_d000, 0x1000);
+    e.set_global(I_SEED_RANGE_END, 2147483648.0f32);
+    e.register(I_TIME64, |_, _| ret(2_000_000_000));
+    // `_ftol2_sse` takes its SSE2 path, so the draws' float-to-integer step needs no stand-in.
+    e.map(SSE2_PAGE, 0x1000);
+    e.mem.set_u32(SSE2_AVAILABLE, 1);
     if crt_direct {
         e.map(SSE2_PAGE, 0x1000);
         e.mem.set_u32(SSE2_AVAILABLE, 1);
@@ -1284,7 +1274,6 @@ fn speedtree_is_blossom() {
                     ..PLAIN_LEAVES
                 },
             );
-            e.mem.set_u32(UNIFORM_COUNTER, 3);
             let node = match c.word(1) {
                 0 => 0,
                 1 => branch(e, 0, 0x3f00_0000),
@@ -1464,7 +1453,6 @@ fn speedtree_make_leaf() {
     .setup(|e, c| {
         world(e);
         leaf_world(e, c.word(0), c.word(1), c.word(3));
-        e.mem.set_u32(UNIFORM_COUNTER, 11);
         let position = block(e, 12, &[ONE, TWO, 0x4040_0000]);
         let blocking = if c.word(2) == 1 {
             leaf_at(e, [ONE, TWO, 0x4040_0000])
@@ -8345,7 +8333,6 @@ const IDV_VEC_FLOAT_TIDY: u32 = 0x0065_f240;
 const IDV_VEC_FLOAT_PUSH: u32 = 0x0065_78e0;
 const IDV_CVEC_LENGTH: u32 = 0x00b3_c5a0;
 const IDV_TRIVIAL_DESTRUCT: u32 = 0x00aa_7830;
-const IDV_GET_UNIFORM: u32 = 0x00b3_f130;
 const IDV_OPERATOR_DELETE: u32 = 0x0040_1030;
 
 /// A choice word for the stand-ins, in the log page.
@@ -8764,10 +8751,6 @@ fn idvspline_evaluate() {
             } else {
                 idv_spline_with_samples(e, 10, 0, 0x3f80_0000, 0, |k| k as f32)
             };
-            e.register(IDV_GET_UNIFORM, |_, a| {
-                let _ = a;
-                ret_f(0.25)
-            });
             vec![spline, c.word(1)]
         })
         .run()
@@ -8792,7 +8775,6 @@ fn idvspline_scaled_variance() {
         } else {
             idv_spline_with_samples(e, 3, 0, 0x3f80_0000, 0x4000_0000, |_| 1.0)
         };
-        e.register(IDV_GET_UNIFORM, |_, _| ret_f(1.5));
         vec![spline, c.word(1)]
     })
     .run()
@@ -9180,8 +9162,6 @@ fn idv_container_world(e: &mut Engine) {
         ret(value as i32 as u32)
     });
     e.register(0x00ec_658f, |_, _| Ret::default());
-    e.register(0x00b3_f100, |_, a| ret(a[0]));
-    e.register(0x00b3_f130, |_, _| Ret::default());
     e.register(0x00ec_8965, |_, a| {
         ret(u32::from(matches!(a[0], 9..=13 | 32)))
     });
@@ -10127,7 +10107,7 @@ fn frond_geometry_world(e: &mut Engine) {
 fn frond_profile_doubles(e: &mut Engine) -> u32 {
     e.register(FROND_ATAN2, |_, a| ret_f(dbl(a, 0).atan2(dbl(a, 2))));
     idv_world(e);
-    e.register(IDV_GET_UNIFORM, |_, _| ret_f(0.25));
+    e.mem.set_f32(R_TABLE, 0.25);
     idv_spline_with_samples(e, 500, 0x4000_0000, 0x4080_0000, 0x3f00_0000, |k| {
         k as f32 / 499.0
     })
@@ -12076,7 +12056,6 @@ fn speedtree_leaf_info_init_tables() {
             let size = a[0].clamp(4, 0x2000);
             ret(e.mem.alloc(size))
         });
-        e.register(0x00b3_f100, quiet);
         e.register(0x00aa_7830, quiet);
         let info = block(e, 0x58, &[]);
         e.mem.set_i32(info + 0x40, (c.word(0) % 3) as i32);
@@ -12905,4 +12884,185 @@ fn robertdavies_sym_gen_name() {
         })
         .run()
         .assert_same();
+}
+
+// ---- IDV random front end (idvrandom) ----
+
+const I_TIME64: u32 = 0x00ec_adda;
+const I_SEEDED: u32 = 0x011f_8eb8;
+const I_SEED_RANGE_END: u32 = 0x0107_dd24;
+const I_MEAN: u32 = 0x0101_6248;
+const I_VARIANCE: u32 = 0x010a_58ec;
+const I_ONE: u32 = 0x0101_2070;
+
+/// The Newran world plus the IDV front end's constants: the range `Reseed` draws its time seed
+/// from.
+fn idv_random_world(e: &mut Engine) {
+    random_world(e);
+    e.map(0x0107_d000, 0x1000);
+    e.set_global(I_SEED_RANGE_END, 2147483648.0f32);
+}
+
+#[test]
+fn idvrandom_constructor() {
+    // Never seeded seeds from the clock; seeded draws from the generator already running.
+    Diff::new(entry!(
+        0x00b3_f100,
+        idvrandom::cidv_random_constructor(Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_random_world(e);
+        e.mem.set_u8(I_SEEDED, u8::from(c.word(0) != 0));
+        e.mem.set_f32(R_TABLE, 0.5);
+        e.register_double(I_TIME64, |_, _| ret(2_000_000_000));
+        vec![0x1234]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvrandom_get_uniform() {
+    // The draw from the shared generator scaled and offset by the two floats.
+    Diff::new(entry!(
+        0x00b3_f130,
+        idvrandom::cidv_random_get_uniform(Ptr, f32, f32) -> f32
+    ))
+    .tree()
+    .inputs(&[
+        Input::Flag,
+        Input::F32Swept(0x3f9d_70a4),
+        Input::F32Swept(0xbf40_0000),
+    ])
+    .setup(|e, c| {
+        idv_random_world(e);
+        e.mem.set_f32(R_TABLE, 0.25);
+        vec![0, bits(c, 1), bits(c, 2)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvrandom_reseed() {
+    // -1 seeds from the clock (seeded or not, the clock above or below the draw); any other seed
+    // is the integer seed, 1 or less becoming 1.
+    Diff::new(entry!(0x00b3_f160, idvrandom::cidv_random_reseed(Ptr, i32)))
+        .tree()
+        .inputs(&[
+            Input::Flag,
+            Input::Of(&[u32::MAX, 0, 1, 2, 5, 0xffff_fffe]),
+            Input::Of(&[1000, 2_000_000_000]),
+        ])
+        .setup(|e, c| {
+            idv_random_world(e);
+            e.mem.set_u8(I_SEEDED, u8::from(c.word(0) != 0));
+            e.mem.set_f32(R_TABLE, 0.5);
+            let now = c.word(2);
+            e.register_double(I_TIME64, move |_, _| ret(now));
+            vec![0x1234, c.word(1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvrandom_random_mean() {
+    Diff::new(entry!(0x00b3_f210, idvrandom::random_mean(Ptr, Ptr) -> Ptr))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            idv_random_world(e);
+            e.set_global(I_MEAN, 0.5f32);
+            let result = e.mem.alloc(8);
+            e.mem.set_u32(result + 4, 9);
+            vec![0, result]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvrandom_random_variance() {
+    Diff::new(entry!(
+        0x00b3_f240,
+        idvrandom::random_variance(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, _| {
+        idv_random_world(e);
+        e.set_global(I_VARIANCE, f32::from_bits(0x3daa_aaab));
+        let result = e.mem.alloc(8);
+        e.mem.set_u32(result + 4, 9);
+        vec![0, result]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvrandom_constant_one() {
+    Diff::new(entry!(0x00b3_f270, idvrandom::fn_00b3f270(Ptr) -> u32))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, _| {
+            idv_random_world(e);
+            vec![0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvrandom_uniform_next() {
+    Diff::new(entry!(0x00b3_f280, idvrandom::uniform_next(Ptr) -> f64))
+        .tree()
+        .inputs(&[Input::Word])
+        .setup(|e, c| {
+            idv_random_world(e);
+            e.mem.set_f32(R_TABLE, 0.375);
+            vec![c.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvrandom_uniform_density() {
+    // On [0, 1] it is 1; outside it 0; NaN stays inside.
+    Diff::new(entry!(
+        0x00b3_f2a0,
+        idvrandom::uniform_density(Ptr, f32) -> f32
+    ))
+    .tree()
+    .inputs(&[Input::Flag, Input::F32])
+    .setup(|e, c| {
+        idv_random_world(e);
+        e.set_global(I_ONE, 1.0f64);
+        vec![0, bits(c, 1)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvrandom_scalar_deleting_destructor() {
+    // Bit 0 of the flags deletes; the vtable is stored either way.
+    Diff::new(entry!(
+        0x00b3_f2e0,
+        idvrandom::random_scalar_deleting_destructor(Ptr, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        idv_random_world(e);
+        e.register(R_OPERATOR_DELETE, quiet);
+        let this = e.mem.alloc(4);
+        vec![this, c.word(0)]
+    })
+    .run()
+    .assert_same();
 }

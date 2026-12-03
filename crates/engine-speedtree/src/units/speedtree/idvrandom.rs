@@ -47,7 +47,7 @@ const RANDOM_VTABLE: u32 = 0x010a_58c8;
 /// clock the first time any `CIdvRandom` is made. Returns `this`.
 pub fn cidv_random_constructor(e: &mut Engine, this: Ptr) -> Ptr {
     if e.global::<u8>(SEEDED) == 0 {
-        cidv_random_reseed(e, this, -1);
+        e.call(0x00b3_f160, &args![this, -1i32]);
     }
     this
 }
@@ -74,7 +74,7 @@ pub fn cidv_random_reseed(e: &mut Engine, this: Ptr, seed: i32) {
         let mut previous = 0x3039;
         if e.global::<u8>(SEEDED) != 0 {
             let end = x87_quiet(e.global::<f32>(SEED_RANGE_END));
-            let draw = cidv_random_get_uniform(e, this, 0.0, end);
+            let draw = e.call(0x00b3_f130, &args![this, 0.0f32, end]).f32();
             previous = e.call(FTOL, &args![draw as f64]).i32();
         }
         let now = e.call(TIME64, &args![0u32]).i32();

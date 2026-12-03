@@ -32,6 +32,7 @@ pub mod frond_e;
 pub mod frond_f;
 pub mod frond_g;
 pub mod frond_h;
+pub mod idvrandom;
 pub mod idvspline;
 pub mod idvspline_map;
 pub mod idvspline_vector;
@@ -140,6 +141,17 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b3_d910, leafinfo::texture_vector_resize(Ptr, u32, leafinfo::LeafTextureArg)),
         // the Xbox PDB unit `SpeedTree/leaflod`: the `std::vector<bool>` length check.
         entry!(0x00b4_29d0, leaflod::fn_00b429d0(Ptr)),
+        // the Xbox PDB unit `SpeedTree/idvrandom`: IDV's random front end, its seeding and the
+        // base classes' virtuals.
+        entry!(0x00b3_f100, idvrandom::cidv_random_constructor(Ptr) -> Ptr),
+        entry!(0x00b3_f130, idvrandom::cidv_random_get_uniform(Ptr, f32, f32) -> f32),
+        entry!(0x00b3_f160, idvrandom::cidv_random_reseed(Ptr, i32)),
+        entry!(0x00b3_f210, idvrandom::random_mean(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_f240, idvrandom::random_variance(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_f270, idvrandom::fn_00b3f270(Ptr) -> u32),
+        entry!(0x00b3_f280, idvrandom::uniform_next(Ptr) -> f64),
+        entry!(0x00b3_f2a0, idvrandom::uniform_density(Ptr, f32) -> f32),
+        entry!(0x00b3_f2e0, idvrandom::random_scalar_deleting_destructor(Ptr, u32) -> Ptr),
         // the Xbox PDB unit `SpeedTree/robertdavies_random`: the Newran generator, its samplers
         // and their names.
         entry!(0x00b4_3310, random::random_raw() -> f32),
