@@ -26,6 +26,8 @@ pub mod frond_a;
 pub mod frond_b;
 pub mod frond_c;
 pub mod idvspline;
+pub mod idvspline_map;
+pub mod idvspline_vector;
 pub mod indexedgeometry;
 pub mod speedtreert_a;
 pub mod speedtreert_b;
@@ -270,5 +272,40 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b3_c660, idvspline::cvec_add(Ptr, Ptr, Ptr) -> Ptr),
         entry!(0x00b3_c750, idvspline::cvec_subtract(Ptr, Ptr, Ptr) -> Ptr),
         entry!(0x00b3_c840, idvspline::cvec_scale(Ptr, Ptr, f32) -> Ptr),
+        // the spline unit's `std::vector<CVec>`/`std::vector<float>` template code.
+        entry!(0x00b3_9090, idvspline_vector::cvec_vector_destruct(Ptr)),
+        entry!(0x00b3_9100, idvspline_vector::cvec_vector_push_back(Ptr, Ptr)),
+        entry!(0x00b3_9210, idvspline_map::map_index(Ptr, Ptr) -> u32),
+        entry!(0x00b3_93b0, idvspline_map::map_begin(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_9400, idvspline_map::map_clear(Ptr)),
+        entry!(0x00b3_9460, idvspline_vector::vector_proxy_delete(Ptr)),
+        entry!(0x00b3_9490, idvspline_vector::cvec_vector_resize(Ptr, u32, idvspline_vector::CVecArg)),
+        entry!(0x00b3_96c0, idvspline_vector::cvec_vector_insert_one(Ptr, Ptr, u32, u32, Ptr) -> Ptr),
+        entry!(0x00b3_97f0, idvspline_vector::cvec_vector_tidy(Ptr)),
+        entry!(0x00b3_98c0, idvspline_map::map_insert_hint(Ptr, Ptr, u32, u32, Ptr) -> Ptr),
+        entry!(0x00b3_a050, idvspline_map::map_erase_subtree(Ptr, u32)),
+        entry!(0x00b3_a0d0, idvspline_vector::cvec_vector_insert_n(Ptr, u32, u32, u32, Ptr)),
+        entry!(0x00b3_a9b0, idvspline_map::map_insert_unique(Ptr, Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_ac00, idvspline_map::map_insert_node(Ptr, Ptr, u32, u32, Ptr) -> Ptr),
+        entry!(0x00b3_afe0, idvspline_map::map_lower_bound(Ptr, Ptr) -> u32),
+        entry!(0x00b3_b050, idvspline_map::map_iterator_new(Ptr, u32, u32) -> Ptr),
+        entry!(0x00b3_b090, idvspline_map::map_iterator_value(Ptr) -> u32),
+        entry!(0x00b3_b100, idvspline_map::map_iterator_increment(Ptr)),
+        entry!(0x00b3_b1d0, idvspline_map::map_rotate_left(Ptr, u32)),
+        entry!(0x00b3_b280, idvspline_map::map_rotate_right(Ptr, u32)),
+        entry!(0x00b3_b330, idvspline_map::map_buy_node(Ptr, u32, u32, u32, Ptr, u32) -> u32),
+        entry!(0x00b3_b440, idvspline_map::map_iterator_decrement(Ptr)),
+        entry!(0x00b3_b540, idvspline_map::map_allocate_node(u32, u32) -> u32),
+        entry!(0x00b3_b5a0, idvspline_vector::cvec_range_copy(u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_b5f0, idvspline_vector::cvec_uninit_fill_n(u32, u32, Ptr, u32, u32, u32)),
+        entry!(0x00b3_b6f0, idvspline_vector::cvec_range_copy_alias(u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_b770, idvspline_map::map_construct(Ptr, Ptr, u32) -> Ptr),
+        entry!(0x00b3_b810, idvspline_map::map_init(Ptr)),
+        entry!(0x00b3_b880, idvspline_map::map_buy_head(Ptr) -> u32),
+        entry!(0x00b3_b9d0, idvspline_map::map_allocate_head(Ptr, u32) -> u32),
+        entry!(0x00b3_b9f0, idvspline_map::map_proxy_new(Ptr, u32, u32) -> Ptr),
+        entry!(0x00b3_ba90, idvspline_map::map_tidy(Ptr)),
+        entry!(0x00b3_bb90, idvspline_map::map_erase_range(Ptr, Ptr, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00b3_bd80, idvspline_map::map_erase_one(Ptr, Ptr, u32, u32) -> Ptr),
     ]
 }

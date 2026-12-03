@@ -32,9 +32,9 @@ use engine_core::prelude::*;
 use engine_core::typed::diff::{Case, Diff, Input, MAIN_THREAD, OTHER_THREADS};
 use engine_core::typed::leaf;
 use engine_typed::speedtree::{
-    self, branch, frond_a, frond_b, frond_c, idvspline, indexedgeometry, speedtreert_a,
-    speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g,
-    speedtreert_h, speedtreert_i, speedtreert_j, speedtreert_k,
+    self, branch, frond_a, frond_b, frond_c, idvspline, idvspline_map, idvspline_vector,
+    indexedgeometry, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d, speedtreert_e,
+    speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j, speedtreert_k,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -7291,7 +7291,6 @@ const IDV_HALF: u32 = 0x0101_1588;
 const IDV_FORMAT: u32 = 0x0101_9f08;
 const IDV_TAG: u32 = 0x010a_57e8;
 const IDV_CACHE: u32 = 0x011f_8e2c;
-const IDV_CACHE_HEAD: u32 = 0x011f_8e44;
 const IDV_ISSPACE: u32 = 0x00ec_8965;
 const IDV_SSCANF: u32 = 0x00ec_a4a6;
 const IDV_STRLEN: u32 = 0x00ec_6130;
@@ -7299,16 +7298,9 @@ const IDV_STRCMP: u32 = 0x00ec_6da0;
 const IDV_ATOF: u32 = 0x00ec_a573;
 const IDV_ATOL: u32 = 0x00ec_a6d3;
 const IDV_MAP_INDEX: u32 = 0x00b3_9210;
-const IDV_MAP_BEGIN: u32 = 0x00b3_93b0;
-const IDV_MAP_CLEAR: u32 = 0x00b3_9400;
-const IDV_ITERATOR_NE: u32 = 0x00b1_6830;
-const IDV_ITERATOR_VALUE: u32 = 0x00b3_b090;
-const IDV_ITERATOR_NEXT: u32 = 0x00b3_b100;
 const IDV_VEC_CVEC_CTOR: u32 = 0x00b3_1270;
 const IDV_VEC_FLOAT_CTOR: u32 = 0x0044_9fd0;
-const IDV_VEC_CVEC_TIDY: u32 = 0x00b3_97f0;
 const IDV_VEC_FLOAT_TIDY: u32 = 0x0065_f240;
-const IDV_VEC_CVEC_PUSH: u32 = 0x00b3_9100;
 const IDV_VEC_FLOAT_PUSH: u32 = 0x0065_78e0;
 const IDV_CVEC_LENGTH: u32 = 0x00b3_c5a0;
 const IDV_TRIVIAL_DESTRUCT: u32 = 0x00aa_7830;
@@ -7318,7 +7310,6 @@ const IDV_OPERATOR_DELETE: u32 = 0x0040_1030;
 
 /// A choice word for the stand-ins, in the log page.
 const IDV_CHOICE: u32 = LOG + 0xfc0;
-const IDV_COUNTER: u32 = LOG + 0xfc4;
 
 /// The constants the spline reads, and the pages they live on.
 fn idv_world(e: &mut Engine) {
@@ -7779,7 +7770,7 @@ fn idvspline_add_point() {
     .float_sweep(8)
     .setup(|e, c| {
         idv_world(e);
-        e.register(IDV_VEC_CVEC_PUSH, |e, a| logged(e, a, 0x9100));
+        idv_insert_doubles(e);
         e.register(IDV_VEC_FLOAT_PUSH, |e, a| logged(e, a, 0x78e0));
         e.register(IDV_TRIVIAL_DESTRUCT, |e, a| logged(e, a, 0x7830));
         let spline = block(e, 0x84, &[]);
@@ -7806,9 +7797,9 @@ fn idvspline_parse() {
         .setup(|e, c| {
             idv_world(e);
             idv_string_doubles(e);
-            e.register(IDV_VEC_CVEC_PUSH, |e, a| logged(e, a, 0x9100));
             e.register(IDV_VEC_FLOAT_PUSH, |e, a| logged(e, a, 0x78e0));
             e.register(IDV_TRIVIAL_DESTRUCT, |e, a| logged(e, a, 0x7830));
+            idv_insert_doubles(e);
             let spline = block(e, 0x84, &[]);
             vector(e, spline + 0x0c, 0x18, &[&[0, 0, 0, 0, 0, 2]], 3);
             vector(e, spline + 0x24, 0x18, &[&[0x3f80_0000, 0, 0, 0, 0, 2]], 3);
@@ -7849,7 +7840,7 @@ fn idvspline_copy_construct_and_destruct() {
         .tree()
         .setup(|e, _| {
             idv_world(e);
-            for address in [IDV_VEC_CVEC_TIDY, IDV_VEC_FLOAT_TIDY, IDV_OPERATOR_DELETE] {
+            for address in [IDV_VEC_FLOAT_TIDY, IDV_OPERATOR_DELETE] {
                 e.register_double(address, move |e, a| logged(e, a, address));
             }
             let spline = block(e, 0x84, &[]);
@@ -7867,15 +7858,16 @@ fn idvspline_construct_cache_hit() {
     Diff::new(entry!(0x00b3_7660, idvspline::construct(Ptr, Ptr) -> Ptr))
         .tree()
         .setup(|e, _| {
-            idv_world(e);
+            idv_container_world(e);
             for address in [IDV_VEC_CVEC_CTOR, IDV_VEC_FLOAT_CTOR, IDV_ASSIGN] {
                 e.register_double(address, move |e, a| logged(e, a, address));
             }
-            let slot = block(e, 4, &[0]);
+            let comparator = block(e, 4, &[0]);
+            e.call(0x00b3_b770, &args![IDV_CACHE, comparator, 0u32]);
             let cached = block(e, 0x84, &[0x1234_5678]);
+            let slot = idv_map_index(e, IDV_CACHE, b"");
             e.mem.set_u32(slot, cached);
-            e.register_double(IDV_MAP_INDEX, move |_, _| ret(slot));
-            vec![block(e, 0x84, &[]), block(e, 0x20, &[])]
+            vec![block(e, 0x84, &[]), idv_string(e, b"")]
         })
         .run()
         .assert_same();
@@ -7884,7 +7876,7 @@ fn idvspline_construct_cache_hit() {
 #[test]
 fn idvspline_construct_miss_null_allocation() {
     Diff::new(entry!(0x00b3_7660, idvspline::construct(Ptr, Ptr) -> Ptr))
-        .goes_by_address(&[0x00b3_7cc0, 0x00b3_8430, 0x00b3_77c0])
+        .goes_by_address(&[0x00b3_7cc0, 0x00b3_8430, 0x00b3_77c0, 0x00b3_9210])
         .setup(|e, _| {
             idv_world(e);
             for address in [IDV_VEC_CVEC_CTOR, IDV_VEC_FLOAT_CTOR] {
@@ -7907,27 +7899,1112 @@ fn idvspline_clear_cache() {
     Diff::new(entry!(0x00b3_7a00, idvspline::clear_cache()))
         .tree()
         .setup(|e, _| {
-            idv_world(e);
-            let pair = block(e, 0x20, &[]);
+            idv_container_world(e);
+            let comparator = block(e, 4, &[0]);
+            e.call(0x00b3_b770, &args![IDV_CACHE, comparator, 0u32]);
             let spline = block(e, 0x84, &[]);
-            e.mem.set_u32(pair + 0x1c, spline);
-            e.mem.set_u32(IDV_CACHE_HEAD, 0x2000);
-            e.mem.set_u32(IDV_CACHE, 0x1000);
-            e.mem.set_u32(IDV_COUNTER, 0);
-            e.register(IDV_MAP_BEGIN, |e, a| logged(e, a, 0x93b0));
-            e.register(IDV_MAP_CLEAR, |e, a| logged(e, a, 0x9400));
-            e.register(IDV_ITERATOR_NE, |e, _| {
-                let n = e.mem.u32(IDV_COUNTER);
-                e.mem.set_u32(IDV_COUNTER, n + 1);
-                // One node, then the end.
-                ret(u32::from(n == 0))
-            });
-            e.register_double(IDV_ITERATOR_VALUE, move |_, _| ret(pair));
-            e.register(IDV_ITERATOR_NEXT, |e, a| logged(e, a, 0xb100));
-            for address in [IDV_VEC_CVEC_TIDY, IDV_VEC_FLOAT_TIDY, IDV_OPERATOR_DELETE] {
-                e.register_double(address, move |e, a| logged(e, a, address));
+            for offset in [0x0c, 0x24, 0x54, 0x6c] {
+                let buffer = heap(e, 0x18, &[]);
+                e.mem.set_u32(spline + offset + 0x0c, buffer);
+                e.mem.set_u32(spline + offset + 0x10, buffer);
+                e.mem.set_u32(spline + offset + 0x14, buffer);
             }
+            let lengths = heap(e, 4, &[]);
+            e.mem.set_u32(spline + 0x3c + 0x0c, lengths);
+            e.mem.set_u32(spline + 0x3c + 0x10, lengths);
+            e.mem.set_u32(spline + 0x3c + 0x14, lengths);
+            let slot = idv_map_index(e, IDV_CACHE, b"x");
+            e.mem.set_u32(slot, spline);
             vec![]
+        })
+        .run()
+        .assert_same();
+}
+
+// ---- idvspline: the std::vector and std::map template code ----
+
+const IDV_STRING_NPOS: u32 = 0x0101_73f0;
+const IDV_VECTOR_LENGTH_ERROR: u32 = 0x00b0_fb80;
+const IDV_VECTOR_ALLOCATE: u32 = 0x00b2_3aa0;
+const IDV_ITERATOR_ADVANCE: u32 = 0x00b1_6890;
+const IDV_VECTOR_CVEC_ERASE: u32 = 0x00b1_ffd0;
+const IDV_COPY_BACKWARD: u32 = 0x00b1_6a10;
+const IDV_STRING_FROM_C: u32 = 0x0044_a4c0;
+const IDV_STRING_ASSIGN: u32 = 0x0044_a580;
+const IDV_STRING_TIDY: u32 = 0x0044_a730;
+const IDV_STRING_COMPARE: u32 = 0x00ac_9da0;
+const IDV_ITERATOR_EQUAL: u32 = 0x00b2_ac30;
+const IDV_ITERATOR_NOTEQUAL: u32 = 0x00b1_6830;
+const IDV_RUNTIME_ERROR: u32 = 0x0044_a310;
+const IDV_CXX_THROW: u32 = 0x00ec_7894;
+
+/// The data of a `std::string` (`c_str()`).
+fn idv_string_data(e: &Engine, string: u32) -> u32 {
+    if e.mem.u32(string + 0x18) < 0x10 {
+        string + 4
+    } else {
+        e.mem.u32(string + 4)
+    }
+}
+
+/// Writes `text` into the `std::string` at `at` inline.
+fn idv_write_string(e: &mut Engine, at: u32, text: &[u8]) {
+    e.mem.set_cstr(at + 4, text);
+    e.mem.set_u32(at + 0x14, text.len() as u32);
+    e.mem.set_u32(at + 0x18, 0x0f);
+}
+
+/// `std::vector<CVec>::vector()` and `std::vector<float>::vector()`.
+fn idv_construct_vector(e: &mut Engine, a: &[u32]) -> Ret {
+    let this = a[0];
+    for i in 0..6 {
+        e.mem.set_u32(this + 4 * i, 0);
+    }
+    let proxy = e.mem.alloc(8);
+    e.mem.set_u32(proxy, this);
+    e.mem.set_u32(this, proxy);
+    ret(this)
+}
+
+fn idv_tidy_float_vector(e: &mut Engine, a: &[u32]) -> Ret {
+    let first = e.mem.u32(a[0] + 0x0c);
+    e.mem.free(first);
+    for i in 3..6 {
+        e.mem.set_u32(a[0] + 4 * i, 0);
+    }
+    Ret::default()
+}
+
+fn idv_push_back_float(e: &mut Engine, a: &[u32]) -> Ret {
+    let this = a[0];
+    let value = e.mem.u32(a[1]);
+    let first = e.mem.u32(this + 0x0c);
+    let count = (e.mem.u32(this + 0x10) - first) / 4;
+    let buffer = e.mem.alloc((count + 1) * 4);
+    for i in 0..count {
+        let word = e.mem.u32(first + 4 * i);
+        e.mem.set_u32(buffer + 4 * i, word);
+    }
+    e.mem.set_u32(buffer + 4 * count, value);
+    e.mem.free(first);
+    e.mem.set_u32(this + 0x0c, buffer);
+    e.mem.set_u32(this + 0x10, buffer + 4 * (count + 1));
+    e.mem.set_u32(this + 0x14, buffer + 4 * (count + 1));
+    Ret::default()
+}
+
+/// `vector<CVec>::erase(first, last)`: moves the tail down.
+fn idv_erase_cvecs(e: &mut Engine, a: &[u32]) -> Ret {
+    let (this, out, position, last) = (a[0], a[1], a[3], a[5]);
+    let end = e.mem.u32(this + 0x10);
+    let removed = last - position;
+    let mut from = last;
+    let mut to = position;
+    while from != end {
+        for i in 0..6 {
+            let word = e.mem.u32(from + 4 * i);
+            e.mem.set_u32(to + 4 * i, word);
+        }
+        from += 0x18;
+        to += 0x18;
+    }
+    e.mem.set_u32(this + 0x10, end - removed);
+    e.mem.set_u32(out, a[2]);
+    e.mem.set_u32(out + 4, position);
+    ret(out)
+}
+
+fn idv_uninit_copy(e: &mut Engine, a: &[u32]) -> Ret {
+    let bytes = e.mem.bytes(a[0], a[1] - a[0]);
+    e.mem.write(a[2], &bytes);
+    ret(a[2] + (a[1] - a[0]))
+}
+
+fn idv_copy_backward(e: &mut Engine, a: &[u32]) -> Ret {
+    let bytes = e.mem.bytes(a[0], a[1] - a[0]);
+    e.mem.write(a[2] - (a[1] - a[0]), &bytes);
+    ret(a[2] - (a[1] - a[0]))
+}
+
+fn idv_construct_sized_cvec(e: &mut Engine, a: &[u32]) -> Ret {
+    for i in 0..5 {
+        e.mem.set_u32(a[0] + 4 * i, 0);
+    }
+    let size = (a[1] as i32).min(5);
+    e.mem.set_i32(a[0] + 0x14, size);
+    ret(a[0])
+}
+
+fn idv_default_cvec(e: &mut Engine, a: &[u32]) -> Ret {
+    for i in 0..5 {
+        e.mem.set_u32(a[0] + 4 * i, 0);
+    }
+    e.mem.set_i32(a[0] + 0x14, 3);
+    ret(a[0])
+}
+
+fn idv_cvec_length(e: &mut Engine, a: &[u32]) -> Ret {
+    let size = e.mem.i32(a[0] + 0x14);
+    let mut sum = 0.0f64;
+    for i in 0..size.max(0) as u32 {
+        let x = e.mem.f32(a[0] + 4 * i) as f64;
+        sum += x * x;
+    }
+    Ret {
+        st0: (sum.sqrt() as f32) as f64,
+        ..Ret::default()
+    }
+}
+
+fn idv_string_from_c(e: &mut Engine, a: &[u32]) -> Ret {
+    let text = e.mem.cstr(a[1]);
+    idv_write_string(e, a[0], &text);
+    ret(a[0])
+}
+
+fn idv_string_tidy(e: &mut Engine, a: &[u32]) -> Ret {
+    for i in 0..7 {
+        e.mem.set_u32(a[0] + 4 * i, 0);
+    }
+    Ret::default()
+}
+
+fn idv_string_assign(e: &mut Engine, a: &[u32]) -> Ret {
+    for i in 0..7 {
+        let word = e.mem.u32(a[1] + 4 * i);
+        e.mem.set_u32(a[0] + 4 * i, word);
+    }
+    ret(a[0])
+}
+
+fn idv_string_compare(e: &mut Engine, a: &[u32]) -> Ret {
+    let left = e.mem.cstr(idv_string_data(e, a[0]));
+    let right = e.mem.cstr(idv_string_data(e, a[1]));
+    ret(left.cmp(&right) as i32 as u32)
+}
+
+fn idv_iterator_equal(e: &mut Engine, a: &[u32]) -> Ret {
+    ret(u32::from(e.mem.u32(a[0] + 4) == e.mem.u32(a[1] + 4)))
+}
+
+fn idv_iterator_not_equal(e: &mut Engine, a: &[u32]) -> Ret {
+    ret(u32::from(e.mem.u32(a[0] + 4) != e.mem.u32(a[1] + 4)))
+}
+
+/// The constants and the doubles the spline unit's container code reads.
+fn idv_container_world(e: &mut Engine) {
+    idv_world(e);
+    e.mem.set_u32(IDV_STRING_NPOS, u32::MAX);
+    e.register(INVALID_PARAMETER, invalid_parameter);
+    e.register(OPERATOR_NEW, |e, a| ret(e.mem.alloc(a[0].max(4))));
+    e.register(IDV_OPERATOR_DELETE, |e, a| {
+        if a[0] != 0 {
+            e.mem.free(a[0]);
+        }
+        Ret::default()
+    });
+    e.register(PROXY_ALLOCATE, |e, _| ret(e.mem.alloc(8)));
+    e.register(0x00b3_1270, idv_construct_vector);
+    e.register(0x0044_9fd0, idv_construct_vector);
+    e.register(0x0065_f240, idv_tidy_float_vector);
+    e.register(0x0065_78e0, idv_push_back_float);
+    e.register(0x00b1_e750, |e, a| {
+        let first = e.mem.u32(a[0] + 0x0c);
+        e.mem.set_u32(a[0] + 0x10, first);
+        Ret::default()
+    });
+    e.register(IDV_VECTOR_CVEC_ERASE, idv_erase_cvecs);
+    e.register(IDV_ITERATOR_ADVANCE, |e, a| {
+        let node = e.mem.u32(a[0] + 4);
+        e.mem
+            .set_u32(a[0] + 4, node.wrapping_add(a[1].wrapping_mul(0x18)));
+        Ret::default()
+    });
+    e.register(0x00b3_c4b0, idv_construct_sized_cvec);
+    e.register(0x00b3_c470, idv_default_cvec);
+    e.register(0x00b3_c5a0, idv_cvec_length);
+    e.register(0x00aa_7830, |_, _| Ret::default());
+    e.register(IDV_VECTOR_ALLOCATE, |e, a| ret(e.mem.alloc(a[0] * 0x18)));
+    e.register(0x00b2_5a90, idv_uninit_copy);
+    e.register(IDV_COPY_BACKWARD, idv_copy_backward);
+    e.register(IDV_VECTOR_LENGTH_ERROR, |_, _| Ret::default());
+    e.register(0x00ec_62c0, |_, a| {
+        let value = f64::from_bits(u64::from(a[0]) | (u64::from(a[1]) << 32));
+        ret(value as i32 as u32)
+    });
+    e.register(0x00ec_658f, |_, _| Ret::default());
+    e.register(0x00b3_f100, |_, a| ret(a[0]));
+    e.register(0x00b3_f130, |_, _| Ret::default());
+    e.register(0x00ec_8965, |_, a| {
+        ret(u32::from(matches!(a[0], 9..=13 | 32)))
+    });
+    e.register(0x00ec_a4a6, |e, a| {
+        let text = e.mem.cstr(a[0]);
+        let word: Vec<u8> = text
+            .iter()
+            .copied()
+            .take_while(|c| !c.is_ascii_whitespace())
+            .collect();
+        e.mem.set_cstr(a[2], &word);
+        ret(1)
+    });
+    e.register(0x00ec_6130, |e, a| ret(e.mem.cstr(a[0]).len() as u32));
+    e.register(0x00ec_6da0, |e, a| {
+        ret(e.mem.cstr(a[0]).cmp(&e.mem.cstr(a[1])) as i32 as u32)
+    });
+    e.register(0x00ec_a573, |e, a| {
+        let text = String::from_utf8_lossy(&e.mem.cstr(a[0])).into_owned();
+        ret_f(text.trim().parse::<f64>().unwrap_or(0.0))
+    });
+    e.register(0x00ec_a6d3, |e, a| {
+        let text = String::from_utf8_lossy(&e.mem.cstr(a[0])).into_owned();
+        ret(text.trim().parse::<i32>().unwrap_or(0) as u32)
+    });
+    e.register(IDV_STRING_FROM_C, idv_string_from_c);
+    e.register(IDV_STRING_TIDY, idv_string_tidy);
+    e.register(IDV_STRING_ASSIGN, idv_string_assign);
+    e.register(IDV_STRING_COMPARE, idv_string_compare);
+    e.register(IDV_ITERATOR_EQUAL, idv_iterator_equal);
+    e.register(IDV_ITERATOR_NOTEQUAL, idv_iterator_not_equal);
+    e.register(IDV_RUNTIME_ERROR, |_, a| ret(a[0]));
+    e.register(IDV_CXX_THROW, |_, a| panic!("thrown {:#x}", a[1]));
+}
+
+/// The vector insert's callees, for a test that doesn't build the whole container world.
+fn idv_insert_doubles(e: &mut Engine) {
+    e.register(IDV_VECTOR_ALLOCATE, |e, a| ret(e.mem.alloc(a[0] * 0x18)));
+    e.register(0x00b2_5a90, idv_uninit_copy);
+    e.register(IDV_ITERATOR_ADVANCE, |e, a| {
+        let node = e.mem.u32(a[0] + 4);
+        e.mem
+            .set_u32(a[0] + 4, node.wrapping_add(a[1].wrapping_mul(0x18)));
+        Ret::default()
+    });
+    e.register(IDV_COPY_BACKWARD, idv_copy_backward);
+    e.register(IDV_OPERATOR_DELETE, |e, a| {
+        if a[0] != 0 {
+            e.mem.free(a[0]);
+        }
+        Ret::default()
+    });
+    e.register(IDV_VECTOR_CVEC_ERASE, idv_erase_cvecs);
+}
+
+/// A `std::vector` at a fresh block with `count` elements of `size` bytes in a buffer of
+/// `capacity`, then the proxy made by the vector's constructor.
+fn idv_vector(e: &mut Engine, size: u32, count: u32, capacity: u32) -> u32 {
+    let vector = block(e, 0x18, &[]);
+    e.call(0x00b3_1270, &args![vector]);
+    if capacity > 0 {
+        let buffer = heap(e, size * capacity, &[]);
+        for i in 0..count {
+            for w in 0..size / 4 {
+                e.mem
+                    .set_u32(buffer + size * i + 4 * w, 0x1000 + 0x10 * i + w);
+            }
+            e.mem.set_i32(buffer + size * i + 0x14, 2);
+        }
+        e.mem.set_u32(vector + 0x0c, buffer);
+        e.mem.set_u32(vector + 0x10, buffer + size * count);
+        e.mem.set_u32(vector + 0x14, buffer + size * capacity);
+    }
+    vector
+}
+
+#[test]
+fn idvspline_vector_push_back() {
+    Diff::new(entry!(
+        0x00b3_9100,
+        idvspline_vector::cvec_vector_push_back(Ptr, Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let capacity = if c.word(0) != 0 { 3 } else { 1 };
+        let vector = idv_vector(e, 0x18, 1, capacity);
+        let value = idv_cvec(e, &[0x3f80_0000, 0x4000_0000, 0, 0, 0], 2);
+        vec![vector, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_vector_tidy_destruct_and_proxy() {
+    Diff::new(entry!(0x00b3_97f0, idvspline_vector::cvec_vector_tidy(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            idv_container_world(e);
+            let count = if c.word(0) != 0 { 2 } else { 0 };
+            vec![idv_vector(e, 0x18, count, count)]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x00b3_9090,
+        idvspline_vector::cvec_vector_destruct(Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let count = if c.word(0) != 0 { 2 } else { 0 };
+        vec![idv_vector(e, 0x18, count, count)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_9460,
+        idvspline_vector::vector_proxy_delete(Ptr)
+    ))
+    .tree()
+    .setup(|e, _| {
+        idv_container_world(e);
+        vec![idv_vector(e, 0x18, 0, 0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_vector_resize() {
+    Diff::new(entry!(
+        0x00b3_9490,
+        idvspline_vector::cvec_vector_resize(Ptr, u32, idvspline_vector::CVecArg)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2]), Input::Of(&[5, 1, 2])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let count = if c.word(0) == 1 { 3 } else { 2 };
+        let vector = idv_vector(e, 0x18, count, 8);
+        vec![vector, c.word(1), 0x4000_0000, 0x4040_0000, 0, 0, 0, 2]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_vector_insert_one() {
+    Diff::new(entry!(
+        0x00b3_96c0,
+        idvspline_vector::cvec_vector_insert_one(Ptr, Ptr, u32, u32, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let value = idv_cvec(e, &[0x3f80_0000, 0x4000_0000, 0, 0, 0], 2);
+        if c.word(0) != 0 {
+            let vector = idv_vector(e, 0x18, 3, 3);
+            let proxy = e.mem.u32(vector);
+            let first = e.mem.u32(vector + 0x0c);
+            let out = block(e, 8, &[]);
+            vec![vector, out, proxy, first + 0x18, value]
+        } else {
+            let vector = idv_vector(e, 0x18, 0, 0);
+            let proxy = e.mem.u32(vector);
+            let out = block(e, 8, &[]);
+            vec![vector, out, proxy, 0, value]
+        }
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_vector_insert_n() {
+    Diff::new(entry!(
+        0x00b3_a0d0,
+        idvspline_vector::cvec_vector_insert_n(Ptr, u32, u32, u32, Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let value = idv_cvec(e, &[0x4100_0000, 0, 0, 0, 0], 1);
+        match c.word(0) {
+            0 => {
+                let vector = idv_vector(e, 0x18, 3, 6);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, 0, first + 0x18, 2, value]
+            }
+            1 => {
+                let vector = idv_vector(e, 0x18, 2, 8);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, 0, first + 0x18, 3, value]
+            }
+            2 => {
+                let vector = idv_vector(e, 0x18, 2, 2);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, 0, first + 0x18, 2, value]
+            }
+            3 => {
+                let vector = idv_vector(e, 0x18, 1, 1);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, 0, first, 0x0aaa_aaaa, value]
+            }
+            _ => {
+                let vector = idv_vector(e, 0x18, 1, 4);
+                let last = e.mem.u32(vector + 0x10);
+                vec![vector, 0, last, 0, value]
+            }
+        }
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_vector_range_copies_and_fill() {
+    Diff::new(entry!(
+        0x00b3_b5a0,
+        idvspline_vector::cvec_range_copy(u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .setup(|e, _| {
+        idv_container_world(e);
+        let source = block(e, 0x30, &[0x1111_1111; 12]);
+        let destination = block(e, 0x30, &[]);
+        vec![source, source + 0x30, destination, 0x2000]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b6f0,
+        idvspline_vector::cvec_range_copy_alias(u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .setup(|e, _| {
+        idv_container_world(e);
+        let source = block(e, 0x18, &[0x2222_2222; 6]);
+        let destination = block(e, 0x18, &[]);
+        vec![source, source + 0x18, destination, 0x3000]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b5f0,
+        idvspline_vector::cvec_uninit_fill_n(u32, u32, Ptr, u32, u32, u32)
+    ))
+    .inputs(&[Input::Of(&[0, 1, 3])])
+    .tree()
+    .setup(|e, c| {
+        idv_container_world(e);
+        let value = idv_cvec(e, &[0x3f80_0000, 0x4000_0000, 0, 0, 0], 2);
+        let destination = if c.word(0) == 0 {
+            0
+        } else {
+            block(e, 0x48, &[])
+        };
+        vec![destination, c.word(0), value, 0x4000, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+/// A map object built by its translated constructor.
+fn idv_new_map(e: &mut Engine) -> u32 {
+    let map = block(e, 0x20, &[]);
+    let comparator = block(e, 4, &[0]);
+    e.call(0x00b3_b770, &args![map, comparator, 0u32]);
+    map
+}
+
+/// A key and a mapped value as the insert functions take them.
+fn idv_pair(e: &mut Engine, text: &[u8], value: u32) -> u32 {
+    let pair = block(e, 0x20, &[]);
+    idv_write_string(e, pair, text);
+    e.mem.set_u32(pair + 0x1c, value);
+    pair
+}
+
+/// `map[key]` through the translation: the address of the mapped pointer.
+fn idv_map_index(e: &mut Engine, map: u32, text: &[u8]) -> u32 {
+    let key = idv_string(e, text);
+    let slot = e.call(0x00b3_9210, &args![map, key]).u32();
+    e.mem.free(key);
+    slot
+}
+
+/// The node whose key is `text`, or the head.
+fn idv_map_find(e: &mut Engine, map: u32, text: &[u8]) -> u32 {
+    let key = idv_string(e, text);
+    let node = e.call(0x00b3_afe0, &args![map, key]).u32();
+    e.mem.free(key);
+    node
+}
+
+/// A map holding `keys`, built by the translation's `operator[]`.
+fn idv_map_with(e: &mut Engine, keys: &[&[u8]]) -> u32 {
+    let map = idv_new_map(e);
+    for key in keys {
+        idv_map_index(e, map, key);
+    }
+    map
+}
+
+/// The keys `k000`, `k001`, ... as bytes.
+fn idv_key(i: u32) -> Vec<u8> {
+    format!("k{i:03}").into_bytes()
+}
+
+/// The nodes of the tree in order, then the head.
+fn idv_nodes_in_order(e: &Engine, map: u32) -> Vec<u32> {
+    fn walk(e: &Engine, node: u32, head: u32, out: &mut Vec<u32>) {
+        if node != head {
+            walk(e, e.mem.u32(node), head, out);
+            out.push(node);
+            walk(e, e.mem.u32(node + 8), head, out);
+        }
+    }
+    let head = e.mem.u32(map + 0x18);
+    let mut out = Vec::new();
+    walk(e, e.mem.u32(head + 4), head, &mut out);
+    out.push(head);
+    out
+}
+
+#[test]
+fn idvspline_map_begin_and_iterator_new() {
+    Diff::new(entry!(0x00b3_93b0, idvspline_map::map_begin(Ptr, Ptr) -> Ptr))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            idv_container_world(e);
+            let map = if c.word(0) != 0 {
+                idv_map_with(e, &[b"a", b"c", b"e"])
+            } else {
+                idv_new_map(e)
+            };
+            vec![map, block(e, 8, &[])]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x00b3_b050,
+        idvspline_map::map_iterator_new(Ptr, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_map_with(e, &[b"a"]);
+        let container = if c.word(0) != 0 { map } else { 0 };
+        vec![block(e, 8, &[0xdead_beef; 2]), 0x1234, container]
+    })
+    .expect_stops(|c| c.word(0) == 0)
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_map_iterator_value_and_steps() {
+    Diff::new(entry!(
+        0x00b3_b090,
+        idvspline_map::map_iterator_value(Ptr) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_map_with(e, &[b"a", b"b", b"c", b"d", b"e"]);
+        let nodes = idv_nodes_in_order(e, map);
+        let node = if c.word(0) < 4 {
+            nodes[c.word(0) as usize]
+        } else {
+            nodes[nodes.len() - 1]
+        };
+        vec![block(e, 8, &[e.mem.u32(map), node])]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b100,
+        idvspline_map::map_iterator_increment(Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_map_with(e, &[b"a", b"b", b"c", b"d", b"e"]);
+        let nodes = idv_nodes_in_order(e, map);
+        let node = if c.word(0) < 5 {
+            nodes[c.word(0) as usize]
+        } else {
+            nodes[5]
+        };
+        vec![block(e, 8, &[e.mem.u32(map), node])]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b440,
+        idvspline_map::map_iterator_decrement(Ptr)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_map_with(e, &[b"a", b"b", b"c", b"d", b"e"]);
+        let nodes = idv_nodes_in_order(e, map);
+        let node = if c.word(0) < 5 {
+            nodes[c.word(0) as usize]
+        } else if c.word(0) == 5 {
+            nodes[5]
+        } else {
+            nodes[0]
+        };
+        vec![block(e, 8, &[e.mem.u32(map), node])]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_map_lower_bound_and_rotations() {
+    Diff::new(entry!(
+        0x00b3_afe0,
+        idvspline_map::map_lower_bound(Ptr, Ptr) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = if c.word(0) == 4 {
+            idv_new_map(e)
+        } else {
+            let mut keys = Vec::new();
+            for i in (0..20).step_by(2) {
+                keys.push(idv_key(i));
+            }
+            let refs: Vec<&[u8]> = keys.iter().map(Vec::as_slice).collect();
+            idv_map_with(e, &refs)
+        };
+        let key: Vec<u8> = match c.word(0) {
+            0 => idv_key(4),
+            1 => idv_key(5),
+            2 => idv_key(0),
+            3 => b"zzz".to_vec(),
+            _ => idv_key(7),
+        };
+        vec![map, idv_string(e, &key)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b1d0,
+        idvspline_map::map_rotate_left(Ptr, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_map_with(e, &[b"a", b"b", b"c", b"d", b"e"]);
+        let head = e.mem.u32(map + 0x18);
+        let root = e.mem.u32(head + 4);
+        let node = match c.word(0) {
+            0 => root,
+            1 => e.mem.u32(root),
+            _ => e.mem.u32(root + 8),
+        };
+        vec![map, node]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b280,
+        idvspline_map::map_rotate_right(Ptr, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_map_with(e, &[b"a", b"b", b"c", b"d", b"e"]);
+        let head = e.mem.u32(map + 0x18);
+        let root = e.mem.u32(head + 4);
+        let node = match c.word(0) {
+            0 => root,
+            1 => e.mem.u32(root),
+            _ => e.mem.u32(root + 8),
+        };
+        vec![map, node]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_map_nodes_and_construction() {
+    Diff::new(entry!(
+        0x00b3_b330,
+        idvspline_map::map_buy_node(Ptr, u32, u32, u32, Ptr, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_new_map(e);
+        let pair = idv_pair(e, b"hello", 0xcafe);
+        if c.word(0) != 0 {
+            e.register(OPERATOR_NEW, |_, _| Ret::default());
+        }
+        vec![map, 1, 2, 3, pair, 0x1_0001]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b540,
+        idvspline_map::map_allocate_node(u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[1, 3, 0, 0x0555_5555])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        e.register(OPERATOR_NEW, |e, a| ret(e.mem.alloc(a[0].clamp(4, 0x1000))));
+        vec![c.word(0), 0]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b540,
+        idvspline_map::map_allocate_node(u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0x0555_5556])])
+    .expect_stops(|_| true)
+    .setup(|e, c| {
+        idv_container_world(e);
+        e.register(0x00ec_78f1, |_, a| ret(a[0]));
+        vec![c.word(0), 0]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b9d0,
+        idvspline_map::map_allocate_head(Ptr, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[5])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_new_map(e);
+        vec![map, c.word(0)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(0x00b3_b880, idvspline_map::map_buy_head(Ptr) -> u32))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            idv_container_world(e);
+            let map = idv_new_map(e);
+            if c.word(0) != 0 {
+                e.register(OPERATOR_NEW, |_, _| Ret::default());
+            }
+            vec![map]
+        })
+        .expect_stops(|c| c.word(0) != 0)
+        .run()
+        .assert_same();
+    Diff::new(entry!(0x00b3_b810, idvspline_map::map_init(Ptr)))
+        .tree()
+        .setup(|e, _| {
+            idv_container_world(e);
+            vec![block(e, 0x20, &[])]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x00b3_b9f0,
+        idvspline_map::map_proxy_new(Ptr, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_container_world(e);
+        if c.word(0) != 0 {
+            e.register(PROXY_ALLOCATE, |_, _| Ret::default());
+        }
+        let map = block(e, 0x20, &[]);
+        e.mem.set_u32(map, 0x1234);
+        vec![map, 0, 0]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_b770,
+        idvspline_map::map_construct(Ptr, Ptr, u32) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        idv_container_world(e);
+        vec![block(e, 0x20, &[]), block(e, 4, &[7]), 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_map_insert_node() {
+    Diff::new(entry!(
+        0x00b3_ac00,
+        idvspline_map::map_insert_node(Ptr, Ptr, u32, u32, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_new_map(e);
+        let head = e.mem.u32(map + 0x18);
+        let alloc = |e: &mut Engine| e.call(0x00b3_b540, &args![1u32, 0u32]).u32();
+        let out = block(e, 8, &[]);
+        let pair = idv_pair(e, b"new", 5);
+        let (place, left) = match c.word(0) {
+            0 => (head, 1),
+            1 => {
+                let root = alloc(e);
+                e.mem.set_u32(root, head);
+                e.mem.set_u32(root + 4, head);
+                e.mem.set_u32(root + 8, head);
+                e.mem.set_u8(root + 0x2c, 1);
+                e.mem.set_u8(root + 0x2d, 0);
+                e.mem.set_u32(head + 4, root);
+                e.mem.set_u32(head, root);
+                e.mem.set_u32(head + 8, root);
+                (root, 1)
+            }
+            n => {
+                let root = alloc(e);
+                let left = alloc(e);
+                let right = alloc(e);
+                for node in [root, left, right] {
+                    e.mem.set_u32(node, head);
+                    e.mem.set_u32(node + 4, head);
+                    e.mem.set_u32(node + 8, head);
+                    e.mem.set_u8(node + 0x2c, 1);
+                    e.mem.set_u8(node + 0x2d, 0);
+                }
+                e.mem.set_u32(head + 4, root);
+                e.mem.set_u32(head, left);
+                e.mem.set_u32(head + 8, right);
+                e.mem.set_u32(root, left);
+                e.mem.set_u32(root + 8, right);
+                e.mem.set_u32(left + 4, root);
+                e.mem.set_u32(right + 4, root);
+                if n == 2 {
+                    // Both children red: the uncle-red repair.
+                    e.mem.set_u8(left + 0x2c, 0);
+                    e.mem.set_u8(right + 0x2c, 0);
+                    (left, 1)
+                } else if n == 3 {
+                    // The left child red, the right black: the rotations.
+                    e.mem.set_u8(left + 0x2c, 0);
+                    (left, 0)
+                } else {
+                    // The right child red, the left black: the mirror rotations.
+                    e.mem.set_u8(right + 0x2c, 0);
+                    (right, 0)
+                }
+            }
+        };
+        vec![map, out, left, place, pair]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_map_insert_unique_and_hint() {
+    Diff::new(entry!(
+        0x00b3_a9b0,
+        idvspline_map::map_insert_unique(Ptr, Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_map_with(e, &[b"m", b"c", b"t", b"a", b"z"]);
+        let key: &[u8] = match c.word(0) {
+            0 => b"0",
+            1 => b"m",
+            2 => b"c",
+            3 => b"zz",
+            _ => b"e",
+        };
+        vec![map, block(e, 12, &[]), idv_pair(e, key, 3)]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_98c0,
+        idvspline_map::map_insert_hint(Ptr, Ptr, u32, u32, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[
+        Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
+        Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
+    ])
+    .max_cases(64)
+    .setup(|e, c| {
+        idv_container_world(e);
+        let existing: Vec<u32> = (1..=6).map(|i| i * 20).collect();
+        let keys: Vec<Vec<u8>> = existing.iter().map(|&k| idv_key(k)).collect();
+        let refs: Vec<&[u8]> = keys.iter().map(Vec::as_slice).collect();
+        let map = idv_map_with(e, &refs);
+        let nodes = idv_nodes_in_order(e, map);
+        let hint = nodes[c.word(0) as usize];
+        let new_keys = [5u32, 30, 50, 70, 90, 110, 130];
+        let pair = idv_pair(e, &idv_key(new_keys[c.word(1) as usize]), 77);
+        vec![map, block(e, 8, &[]), e.mem.u32(map), hint, pair]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn idvspline_map_index() {
+    Diff::new(entry!(0x00b3_9210, idvspline_map::map_index(Ptr, Ptr) -> u32))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2, 3])])
+        .setup(|e, c| {
+            idv_container_world(e);
+            let map = idv_map_with(e, &[b"a", b"c", b"e"]);
+            let key: &[u8] = match c.word(0) {
+                0 => b"a",
+                1 => b"b",
+                2 => b"e",
+                _ => b"zz",
+            };
+            vec![map, idv_string(e, key)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn idvspline_map_erase() {
+    Diff::new(entry!(
+        0x00b3_a050,
+        idvspline_map::map_erase_subtree(Ptr, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_new_map(e);
+        for i in 0..7 {
+            let key = idv_key(i);
+            idv_map_index(e, map, &key);
+        }
+        let head = e.mem.u32(map + 0x18);
+        let node = if c.word(0) != 0 {
+            e.mem.u32(e.mem.u32(head + 4))
+        } else {
+            head
+        };
+        vec![map, node]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(0x00b3_9400, idvspline_map::map_clear(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            idv_container_world(e);
+            let map = idv_new_map(e);
+            if c.word(0) != 0 {
+                for i in 0..9 {
+                    let key = idv_key(i);
+                    idv_map_index(e, map, &key);
+                }
+            }
+            vec![map]
+        })
+        .run()
+        .assert_same();
+    Diff::new(entry!(
+        0x00b3_bb90,
+        idvspline_map::map_erase_range(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_new_map(e);
+        for i in 0..9 {
+            let key = idv_key(i);
+            idv_map_index(e, map, &key);
+        }
+        let proxy = e.mem.u32(map);
+        let head = e.mem.u32(map + 0x18);
+        let out = block(e, 8, &[]);
+        match c.word(0) {
+            0 => {
+                let first = idv_map_find(e, map, &idv_key(2));
+                let last = idv_map_find(e, map, &idv_key(5));
+                vec![map, out, proxy, first, proxy, last]
+            }
+            1 => {
+                let first = idv_map_find(e, map, &idv_key(4));
+                vec![map, out, proxy, first, proxy, first]
+            }
+            2 => {
+                let begin = e.mem.u32(head);
+                vec![map, out, proxy, begin, proxy, head]
+            }
+            _ => {
+                let begin = e.mem.u32(head);
+                vec![map, out, 0, begin, 0, head]
+            }
+        }
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_bd80,
+        idvspline_map::map_erase_one(Ptr, Ptr, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9])])
+    .setup(|e, c| {
+        idv_container_world(e);
+        let map = idv_new_map(e);
+        for i in (0..10).map(|i| (i * 7 + 3) % 10) {
+            let key = idv_key(i);
+            idv_map_index(e, map, &key);
+        }
+        let victim = idv_map_find(e, map, &idv_key(c.word(0)));
+        vec![map, block(e, 8, &[]), e.mem.u32(map), victim]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(
+        0x00b3_bd80,
+        idvspline_map::map_erase_one(Ptr, Ptr, u32, u32) -> Ptr
+    ))
+    .tree()
+    .expect_stops(|_| true)
+    .setup(|e, _| {
+        idv_container_world(e);
+        let map = idv_new_map(e);
+        let head = e.mem.u32(map + 0x18);
+        vec![map, block(e, 8, &[]), e.mem.u32(map), head]
+    })
+    .run()
+    .assert_same();
+    Diff::new(entry!(0x00b3_ba90, idvspline_map::map_tidy(Ptr)))
+        .tree()
+        .setup(|e, _| {
+            idv_container_world(e);
+            let map = idv_new_map(e);
+            for i in 0..5 {
+                let key = idv_key(i);
+                idv_map_index(e, map, &key);
+            }
+            vec![map]
         })
         .run()
         .assert_same();

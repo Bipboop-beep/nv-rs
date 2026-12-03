@@ -13,7 +13,7 @@
 //! end pointers at `+0xc`, `+0x10`, `+0x14`); the PC spline is therefore 0x84 bytes.
 
 use super::branch::{INVALID_PARAMETER, OPERATOR_DELETE, OPERATOR_NEW};
-use super::FAMILY;
+use super::{idvspline_map, idvspline_vector, FAMILY};
 use engine_core::ptr::Ptr;
 use engine_core::x87::{x87_quiet, x87_quiet_bits, x87_store32};
 use engine_core::{args, typed_call, Engine};
@@ -40,23 +40,14 @@ const SPLINE_ASSIGN: u32 = 0x00b1_c7a0;
 /// The cache of splines by name (`std::map<std::string, CIdvBezierSpline*>`) and its head slot.
 const SPLINE_CACHE: u32 = 0x011f_8e2c;
 const SPLINE_CACHE_HEAD: u32 = 0x011f_8e44;
-/// The map's `operator[]`, `begin()` and `clear()`.
-const MAP_INDEX: u32 = 0x00b3_9210;
-const MAP_BEGIN: u32 = 0x00b3_93b0;
-const MAP_CLEAR: u32 = 0x00b3_9400;
-/// The iterator `operator!=`, the map iterator's dereference and increment.
+/// The iterator `operator!=`.
 const ITERATOR_NOT_EQUAL: u32 = 0x00b1_6830;
-const MAP_ITERATOR_VALUE: u32 = 0x00b3_b090;
-const MAP_ITERATOR_INCREMENT: u32 = 0x00b3_b100;
 /// The vector constructors and teardown helpers.
 const VECTOR_CVEC_CONSTRUCT: u32 = 0x00b3_1270;
 const VECTOR_FLOAT_CONSTRUCT: u32 = 0x0044_9fd0;
-const VECTOR_CVEC_TIDY: u32 = 0x00b3_97f0;
 const VECTOR_FLOAT_TIDY: u32 = 0x0065_f240;
 const VECTOR_FLOAT_PUSH_BACK: u32 = 0x0065_78e0;
-const VECTOR_CVEC_PUSH_BACK: u32 = 0x00b3_9100;
 const VECTOR_CVEC_CLEAR: u32 = 0x00b1_e750;
-const VECTOR_CVEC_RESIZE: u32 = 0x00b3_9490;
 /// `CVec`'s default and sized constructors and `Length`.
 const CVEC_DEFAULT: u32 = 0x00b3_c470;
 const CVEC_SIZED: u32 = 0x00b3_c4b0;
@@ -187,7 +178,11 @@ pub fn construct(e: &mut Engine, this: Ptr, name: Ptr) -> Ptr {
         VECTOR_CVEC_CONSTRUCT,
         &args![base.wrapping_add(SPLINE_POINTS)],
     );
-    let slot = e.call(MAP_INDEX, &args![SPLINE_CACHE, name]).u32();
+    let slot = typed_call!(
+        FAMILY,
+        0x00b3_9210,
+        idvspline_map::map_index(e, Ptr::new(SPLINE_CACHE), name)
+    );
     let cached = e.mem.u32(slot);
     if cached == 0 {
         typed_call!(FAMILY, 0x00b3_7cc0, parse(e, this, name));
@@ -203,7 +198,11 @@ pub fn construct(e: &mut Engine, this: Ptr, name: Ptr) -> Ptr {
             )
             .addr()
         };
-        let slot = e.call(MAP_INDEX, &args![SPLINE_CACHE, name]).u32();
+        let slot = typed_call!(
+            FAMILY,
+            0x00b3_9210,
+            idvspline_map::map_index(e, Ptr::new(SPLINE_CACHE), name)
+        );
         e.mem.set_u32(slot, copy);
     } else {
         e.call(SPLINE_ASSIGN, &args![this, cached]);
@@ -247,7 +246,11 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     for field in [SPLINE_POINTS, EVENLY_SPACED_POINTS] {
         let vector = base.wrapping_add(field);
-        e.call(VECTOR_CVEC_TIDY, &args![vector]);
+        typed_call!(
+            FAMILY,
+            0x00b3_97f0,
+            idvspline_vector::cvec_vector_tidy(e, Ptr::new(vector))
+        );
         let proxy = e.mem.u32(vector);
         e.call(OPERATOR_DELETE, &args![proxy]);
     }
@@ -257,7 +260,11 @@ pub fn destruct(e: &mut Engine, this: Ptr) {
     e.call(OPERATOR_DELETE, &args![proxy]);
     for field in [CONTROL_POINT_TANGENTS, CONTROL_POINTS] {
         let vector = base.wrapping_add(field);
-        e.call(VECTOR_CVEC_TIDY, &args![vector]);
+        typed_call!(
+            FAMILY,
+            0x00b3_97f0,
+            idvspline_vector::cvec_vector_tidy(e, Ptr::new(vector))
+        );
         let proxy = e.mem.u32(vector);
         e.call(OPERATOR_DELETE, &args![proxy]);
     }
@@ -271,7 +278,11 @@ pub fn clear_cache(e: &mut Engine) {
     e.with_stack(0x3c, |e, frame| {
         let frame = frame.addr();
         let iterator = frame + 0x34;
-        e.call(MAP_BEGIN, &args![SPLINE_CACHE, iterator]);
+        typed_call!(
+            FAMILY,
+            0x00b3_93b0,
+            idvspline_map::map_begin(e, Ptr::new(SPLINE_CACHE), Ptr::new(iterator))
+        );
         let end = frame + 0x2c;
         loop {
             let head = e.mem.u32(SPLINE_CACHE_HEAD);
@@ -281,17 +292,33 @@ pub fn clear_cache(e: &mut Engine) {
             if !e.call(ITERATOR_NOT_EQUAL, &args![iterator, end]).bool() {
                 break;
             }
-            let pair = e.call(MAP_ITERATOR_VALUE, &args![iterator]).u32();
+            let pair = typed_call!(
+                FAMILY,
+                0x00b3_b090,
+                idvspline_map::map_iterator_value(e, Ptr::new(iterator))
+            );
             let spline = e.mem.u32(pair.wrapping_add(0x1c));
             if spline != 0 {
                 typed_call!(FAMILY, 0x00b3_7880, destruct(e, Ptr::new(spline)));
                 e.call(OPERATOR_DELETE, &args![spline]);
             }
-            let pair = e.call(MAP_ITERATOR_VALUE, &args![iterator]).u32();
+            let pair = typed_call!(
+                FAMILY,
+                0x00b3_b090,
+                idvspline_map::map_iterator_value(e, Ptr::new(iterator))
+            );
             e.mem.set_u32(pair.wrapping_add(0x1c), 0);
-            e.call(MAP_ITERATOR_INCREMENT, &args![iterator]);
+            typed_call!(
+                FAMILY,
+                0x00b3_b100,
+                idvspline_map::map_iterator_increment(e, Ptr::new(iterator))
+            );
         }
-        e.call(MAP_CLEAR, &args![SPLINE_CACHE]);
+        typed_call!(
+            FAMILY,
+            0x00b3_9400,
+            idvspline_map::map_clear(e, Ptr::new(SPLINE_CACHE))
+        );
     });
 }
 
@@ -512,7 +539,11 @@ fn add_point_in_frame(
             )
         )
         .addr();
-        e.call(VECTOR_CVEC_PUSH_BACK, &args![spline_points, handle]);
+        typed_call!(
+            FAMILY,
+            0x00b3_9100,
+            idvspline_vector::cvec_vector_push_back(e, Ptr::new(spline_points), Ptr::new(handle))
+        );
         e.call(TRIVIAL_DESTRUCTOR, &args![handle]);
         e.call(TRIVIAL_DESTRUCTOR, &args![scaled]);
 
@@ -535,13 +566,29 @@ fn add_point_in_frame(
             cvec_subtract(e, Ptr::new(new_point), Ptr::new(handle), Ptr::new(scaled))
         )
         .addr();
-        e.call(VECTOR_CVEC_PUSH_BACK, &args![spline_points, handle]);
+        typed_call!(
+            FAMILY,
+            0x00b3_9100,
+            idvspline_vector::cvec_vector_push_back(e, Ptr::new(spline_points), Ptr::new(handle))
+        );
         e.call(TRIVIAL_DESTRUCTOR, &args![handle]);
         e.call(TRIVIAL_DESTRUCTOR, &args![scaled]);
     }
-    e.call(VECTOR_CVEC_PUSH_BACK, &args![controls, new_point]);
-    e.call(VECTOR_CVEC_PUSH_BACK, &args![spline_points, new_point]);
-    e.call(VECTOR_CVEC_PUSH_BACK, &args![tangents, new_tangent]);
+    typed_call!(
+        FAMILY,
+        0x00b3_9100,
+        idvspline_vector::cvec_vector_push_back(e, Ptr::new(controls), Ptr::new(new_point))
+    );
+    typed_call!(
+        FAMILY,
+        0x00b3_9100,
+        idvspline_vector::cvec_vector_push_back(e, Ptr::new(spline_points), Ptr::new(new_point))
+    );
+    typed_call!(
+        FAMILY,
+        0x00b3_9100,
+        idvspline_vector::cvec_vector_push_back(e, Ptr::new(tangents), Ptr::new(new_tangent))
+    );
     let length_slot = frame + 0x294;
     e.call(VECTOR_FLOAT_PUSH_BACK, &args![lengths, length_slot]);
     e.call(TRIVIAL_DESTRUCTOR, &args![new_tangent]);
@@ -567,7 +614,11 @@ fn resample_in_frame(e: &mut Engine, this: Ptr, count: u32, frame: u32) {
     let blank = frame + 0x10c;
     e.call(CVEC_DEFAULT, &args![blank]);
     let blank_value = cvec_arg(e, blank);
-    e.call(VECTOR_CVEC_RESIZE, &args![local, count, blank_value]);
+    typed_call!(
+        FAMILY,
+        0x00b3_9490,
+        idvspline_vector::cvec_vector_resize(e, Ptr::new(local), count, blank_value)
+    );
     e.call(TRIVIAL_DESTRUCTOR, &args![blank]);
 
     let mut i = 0u32;
@@ -588,7 +639,11 @@ fn resample_in_frame(e: &mut Engine, this: Ptr, count: u32, frame: u32) {
     let second_blank = frame + 0xc4;
     e.call(CVEC_DEFAULT, &args![second_blank]);
     let blank_value = cvec_arg(e, second_blank);
-    e.call(VECTOR_CVEC_RESIZE, &args![samples, count, blank_value]);
+    typed_call!(
+        FAMILY,
+        0x00b3_9490,
+        idvspline_vector::cvec_vector_resize(e, Ptr::new(samples), count, blank_value)
+    );
     e.call(TRIVIAL_DESTRUCTOR, &args![second_blank]);
 
     let mut start = 0u32;
@@ -668,27 +723,17 @@ fn resample_in_frame(e: &mut Engine, this: Ptr, count: u32, frame: u32) {
     let last_sample = cvec_element(e, samples, end);
     copy_cvec(e, last_control, last_sample);
 
-    e.call(VECTOR_CVEC_TIDY, &args![local]);
+    typed_call!(
+        FAMILY,
+        0x00b3_97f0,
+        idvspline_vector::cvec_vector_tidy(e, Ptr::new(local))
+    );
     let proxy = e.mem.u32(local);
     e.call(OPERATOR_DELETE, &args![proxy]);
 }
 
 /// The six words of the `CVec` at `address`, as the vector's resize takes it by value.
-struct CVecArg([u32; 6]);
-
-impl engine_core::abi::Arg for CVecArg {
-    const WORDS: usize = 6;
-    fn take(words: &[u32], i: &mut usize) -> Self {
-        let mut value = [0u32; 6];
-        for word in value.iter_mut() {
-            *word = u32::take(words, i);
-        }
-        CVecArg(value)
-    }
-    fn put(self, out: &mut Vec<u32>) {
-        out.extend_from_slice(&self.0);
-    }
-}
+use super::idvspline_vector::CVecArg;
 
 #[allow(clippy::cast_possible_truncation)] // at most six words
 fn cvec_arg(e: &Engine, address: u32) -> CVecArg {
