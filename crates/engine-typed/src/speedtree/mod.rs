@@ -55,6 +55,7 @@ pub mod speedtreert_j;
 pub mod speedtreert_k;
 pub mod treeengine;
 pub mod treeengine_parse;
+pub mod wind_engine;
 
 /// This family's bit: what each `typed_call!` of it names.
 pub const FAMILY: FamilyId = FamilyId::new(50);
@@ -156,6 +157,35 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b3_6ef0, run_b32410::fn_00b36ef0(u32, u32, u32, u32) -> u32),
         entry!(0x00b3_6f60, run_b32410::fn_00b36f60(Ptr, Ptr)),
         entry!(0x00b3_7190, run_b32410::fn_00b37190(Ptr, Ptr)),
+        entry!(0x00b3_26e0, run_b32410::fn_00b326e0(Ptr, u32) -> Ptr),
+        entry!(0x00b3_2780, run_b32410::fn_00b32780(Ptr, u32, u32)),
+        entry!(0x00b3_2880, run_b32410::resize_short_vectors(Ptr, u32, u32, u32, u32, u32, u32, u32)),
+        entry!(0x00b3_2ad0, run_b32410::fn_00b32ad0(Ptr, Ptr, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00b3_2bb0, run_b32410::fn_00b32bb0(Ptr, u32, u32)),
+        entry!(0x00b3_2c60, run_b32410::fn_00b32c60(Ptr)),
+        entry!(0x00b3_2ce0, run_b32410::fn_00b32ce0(Ptr, u32, u32)),
+        entry!(0x00b3_2de0, run_b32410::resize_word_vectors(Ptr, u32, u32, u32, u32, u32, u32, u32)),
+        entry!(0x00b3_3030, run_b32410::fn_00b33030(Ptr, Ptr, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00b3_3110, run_b32410::fn_00b33110(Ptr, u32, u32)),
+        entry!(0x00b3_31c0, run_b32410::fn_00b331c0(Ptr)),
+        entry!(0x00b3_3bd0, run_b32410::fn_00b33bd0(Ptr, u32, u32, u32, u32)),
+        entry!(0x00b3_4450, run_b32410::fn_00b34450(Ptr, u32, u32, u32, u32)),
+        entry!(0x00b3_5a90, run_b32410::fn_00b35a90(u32, u32, u32) -> u32),
+        entry!(0x00b3_5b60, run_b32410::fn_00b35b60(u32, u32, u32) -> u32),
+        entry!(0x00b3_5ce0, run_b32410::fn_00b35ce0(u32, u32, u32) -> u32),
+        entry!(0x00b3_5da0, run_b32410::fn_00b35da0(u32, u32, u32) -> u32),
+        entry!(0x00b3_5f60, run_b32410::fn_00b35f60(u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_6000, run_b32410::fn_00b36000(u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_60a0, run_b32410::fn_00b360a0(u32, u32, u32, u32, u32, u32)),
+        entry!(0x00b3_61b0, run_b32410::fn_00b361b0(u32, u32, u32, u32, u32, u32)),
+        entry!(0x00b3_68d0, run_b32410::fn_00b368d0(u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_69f0, run_b32410::fn_00b369f0(u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_6bf0, run_b32410::fn_00b36bf0(u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_6d70, run_b32410::fn_00b36d70(u32, u32, u32, u32, u32, u32) -> u32),
+        // the wind engine's constructor and its two setters.
+        entry!(0x00b3_73c0, wind_engine::fn_00b373c0(Ptr) -> Ptr),
+        entry!(0x00b3_7470, wind_engine::fn_00b37470(Ptr, f32, f32, f32) -> f32),
+        entry!(0x00b3_7510, wind_engine::fn_00b37510(Ptr, Ptr)),
         // the Xbox PDB unit `SpeedTree/billboardleaf`: the leaf's lifetime, lighting, colour, parse
         // and the file-access byte read.
         entry!(0x00b3_f070, billboardleaf::cbillboard_leaf_scalar_deleting_destructor(Ptr<layout::CBillboardLeaf>, u32) -> Ptr<layout::CBillboardLeaf>),

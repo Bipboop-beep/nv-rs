@@ -8,13 +8,12 @@ use super::branch::{
     checked_iterator, copy_float, copy_words, ftol, ld, vector_at, vector_len, CVec3, StlVector,
     INVALID_PARAMETER, MEMCPY, OPERATOR_NEW,
 };
-use super::run_00b32410::{fn_00b32880, fn_00b32de0};
 
 /// The helpers of the `std::vector` instantiations that live in other units, as this unit calls
 /// them: the clear and the (count, fill value) growth of the strip vectors, the pushes of a
 /// float and of a byte, the colour push's slow path and the fill of `00ac3450`. (The growths of
-/// the strip-length and strip vectors, `00b32880` and `00b32de0`, take their row vector in
-/// place: [`fn_00b32880`], [`fn_00b32de0`].)
+/// the strip-length and strip vectors, `00b32880` and `00b32de0`, take their row vector by
+/// value: they are called by address with the row's six words.)
 const CLEAR_STRIP_LENGTHS: u32 = 0x00b3_19e0;
 const CLEAR_STRIPS: u32 = 0x00b3_2120;
 const CONSTRUCT_SHORT_VECTOR: u32 = 0x00b3_36a0;
@@ -157,20 +156,46 @@ pub fn c_indexed_geometry_set_num_lod_levels(
     e.call(0x00b3_2350, &args![base + 0x28]);
     e.set(this, CIndexedGeometry::m_nNumLodLevels, count);
     // 00b2fb77: `SUB ESP,0x18; MOV ECX,ESP`: the row vector is built in the outgoing argument
-    // area, which stays in place as `00b32880`'s own `[EBP+0xC]` (its proxy names that area;
-    // `00b32880` tidies it and deletes the proxy there, and its `RET 0x1C` frees it).
+    // area; it is handed by value (its six words) to `00b32880`, whose entry lays them out in
+    // its own argument area, tidies that copy and deletes the proxy there (`RET 0x1C` frees the
+    // rest).
     e.with_stack(0x18, |e, outgoing| {
         e.call(CONSTRUCT_SHORT_VECTOR, &args![outgoing]); // 00b2fb82
-        let lengths = Ptr::new(base + 0x40);
-        fn_00b32880(e, lengths, u32::from(count), outgoing.cast()); // 00b2fb9b: the area itself
+        let lengths = base + 0x40;
+        let row = [0u32, 4, 8, 12, 16, 20].map(|offset| e.mem.u32(outgoing.addr() + offset));
+        e.call(
+            0x00b3_2880,
+            &args![
+                lengths,
+                u32::from(count),
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                row[5]
+            ],
+        ); // 00b2fb9b
     });
     // 00b2fba0: `SUB ESP,0x18; MOV ECX,ESP`: the pointer row is built in the outgoing argument
-    // area, which stays in place as `00b32de0`'s own `[EBP+0xC]` (its proxy names that area;
-    // `00b32de0` tears it down there and its `RET 0x1C` frees it).
+    // area and handed by value to `00b32de0`, as the strip-length row is.
     e.with_stack(0x18, |e, outgoing| {
         e.call(CONSTRUCT_POINTER_VECTOR, &args![outgoing]); // 00b2fbab
-        let strips = Ptr::new(base + 0x58);
-        fn_00b32de0(e, strips, u32::from(count), outgoing.cast()); // 00b2fbc4: the area itself
+        let strips = base + 0x58;
+        let row = [0u32, 4, 8, 12, 16, 20].map(|offset| e.mem.u32(outgoing.addr() + offset));
+        e.call(
+            0x00b3_2de0,
+            &args![
+                strips,
+                u32::from(count),
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                row[5]
+            ],
+        ); // 00b2fbc4
     });
     e.call(GROW_INT_VECTOR, &args![base + 0x28, count, 0u32]);
     let mut level = 0u32;
@@ -755,12 +780,14 @@ mod tests {
         assert_eq!(e.get(g, CIndexedGeometry::m_nNumLodLevels), 3);
         // The three length rows are inserted from the row built in place (its words
         // 0x100..0x105), which is then tidied.
-        let row = calls_to(&log, CONSTRUCT_SHORT_VECTOR)[0][0];
+        // The resize works on a copy of the row in its own argument area; the copy's proxy
+        // still names the row the caller built, so the delete is of that proxy.
+        let work = calls_to(&log, STRIP_LENGTHS_INSERT)[0][4];
         assert_eq!(
             calls_to(&log, STRIP_LENGTHS_INSERT),
-            vec![vec![base + 0x40, 0, 0, 3, row]]
+            vec![vec![base + 0x40, 0, 0, 3, work]]
         );
-        assert_eq!(calls_to(&log, STRIP_LENGTHS_ROW_TIDY), vec![vec![row]]);
+        assert_eq!(calls_to(&log, STRIP_LENGTHS_ROW_TIDY), vec![vec![work]]);
         // The empty strip vector gets three copies of the row at its end (proxy 0, position 0).
         let strips = calls_to(&log, STRIPS_INSERT);
         assert_eq!(strips.len(), 1);
@@ -832,14 +859,15 @@ mod tests {
         e.call(0x00b2_fb30, &args![g, 3u16]);
         let log = e.call_log.take().unwrap();
         let (row, proxy) = built.borrow()[0];
-        assert_eq!(*seen.borrow(), vec![(row, row)]);
+        let work = calls_to(&log, STRIPS_INSERT)[0][4];
+        assert_eq!(*seen.borrow(), vec![(work, row)]);
         assert_eq!(
             calls_to(&log, STRIPS_INSERT)[0][..4],
             [base + 0x58, 0, 0, 3]
         );
         // 00b32ff3..00b33012: the same row is tidied and its proxy deleted (after the length
         // row's proxy, which 00b32880 deletes first).
-        assert_eq!(calls_to(&log, STRIPS_ROW_TIDY), vec![vec![row]]);
+        assert_eq!(calls_to(&log, STRIPS_ROW_TIDY), vec![vec![work]]);
         let deletes = calls_to(&log, OPERATOR_DELETE);
         assert_eq!(deletes.len(), 2);
         assert_eq!(deletes[1], vec![proxy]);
@@ -884,12 +912,13 @@ mod tests {
         let log = e.call_log.take().unwrap();
         let row = calls_to(&log, CONSTRUCT_SHORT_VECTOR)[0][0];
         let (value, proxy, named) = seen.borrow()[0];
-        assert_eq!((value, named), (row, row));
+        assert_eq!(value, calls_to(&log, STRIP_LENGTHS_INSERT)[0][4]);
+        assert_eq!(named, row);
         assert_eq!(
             calls_to(&log, STRIP_LENGTHS_INSERT)[0][..4],
             [base + 0x40, 0, 0, 2]
         );
-        assert_eq!(calls_to(&log, STRIP_LENGTHS_ROW_TIDY), vec![vec![row]]);
+        assert_eq!(calls_to(&log, STRIP_LENGTHS_ROW_TIDY), vec![vec![value]]);
         assert_eq!(calls_to(&log, OPERATOR_DELETE)[0], vec![proxy]);
     }
 

@@ -328,17 +328,11 @@ pub fn fn_00b326e0(e: &mut Engine, this: Ptr<StlVector>, _unused_1: u32) -> Ptr<
 /// storage (`00b1f590`) and, when it answers true, constructs the copies with `fill`
 /// (`dst`, count, value and three words: the allocator at `this + 8`, a byte the exe leaves
 /// uninitialised and a zero) and sets the end after them.
-fn construct_vectors(
-    e: &mut Engine,
-    this: Ptr<StlVector>,
-    count: u32,
-    value: u32,
-    fill: fn(&mut Engine, u32, u32, u32, u32, u32, u32),
-) {
+fn construct_vectors(e: &mut Engine, this: Ptr<StlVector>, count: u32, value: u32, fill: u32) {
     let v = this.addr();
     if e.call(VECTORS_BUY, &args![this, count]).bool() {
         let first = first_of(e, v);
-        fill(e, first, count, value, v + 8, 0, 0);
+        e.call(fill, &args![first, count, value, v + 8, 0, 0]);
         e.mem
             .set_u32(v + 0x10, count.wrapping_mul(0x18).wrapping_add(first));
     }
@@ -349,7 +343,7 @@ fn construct_vectors(
 /// The constructor of a vector of 16-bit element vectors of `count` copies of the vector at
 /// `value` (the engine map gives it no name); see [`construct_vectors`].
 pub fn fn_00b32780(e: &mut Engine, this: Ptr<StlVector>, count: u32, value: u32) {
-    construct_vectors(e, this, count, value, fn_00b360a0);
+    construct_vectors(e, this, count, value, 0x00b3_60a0);
 }
 
 /// [`resize_vectors_at`] with the value as the uniform ABI hands it, six words: they are laid
@@ -504,7 +498,7 @@ pub fn fn_00b32c60(e: &mut Engine, this: Ptr<StlVector>) {
 /// The constructor of a vector of 32-bit element vectors of `count` copies of the vector at
 /// `value` (the engine map gives it no name); see [`construct_vectors`].
 pub fn fn_00b32ce0(e: &mut Engine, this: Ptr<StlVector>, count: u32, value: u32) {
-    construct_vectors(e, this, count, value, fn_00b361b0);
+    construct_vectors(e, this, count, value, 0x00b3_61b0);
 }
 
 // Translated from 00b32de0 (decompiled, FalloutNV.exe 1.4.0.525)

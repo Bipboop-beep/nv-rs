@@ -36,7 +36,7 @@ use engine_typed::speedtree::{
     frond_h, idvrandom, idvspline, idvspline_map, idvspline_vector, indexedgeometry, layout,
     leafinfo, leaflod, random, run_b32410, speedtreert_a, speedtreert_b, speedtreert_c,
     speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i,
-    speedtreert_j, speedtreert_k, treeengine, treeengine_parse,
+    speedtreert_j, speedtreert_k, treeengine, treeengine_parse, wind_engine,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -2521,7 +2521,6 @@ fn speedtree_set_num_lod_levels() {
         indexedgeometry::set_num_lod_levels(Ptr, u16)
     ))
     .tree()
-    .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
     // The row vector the resizes insert from and tidy: the translation builds it in its own frame
     // and hands that area to the resize in place, the native builds it in a local and passes its
     // six words, which the resize's entry lays out in an area of its own. The two are other locals,
@@ -5520,14 +5519,15 @@ fn speedtreert_set_wind_strength() {
     .inputs(&[Input::F32, Input::Of(&[0, 1, 2, 4, 8, 16, 0x1c, 0x1f])])
     .float_sweep(8)
     .setup(|e, c| {
-        world(e);
+        wind_world(e);
         error_doubles(e);
-        e.register_double(0x00b3_7470, |_, _| ret_f(f64::from(1.5f32)));
         e.register_double(0x00b2_7820, quiet);
         let scenario = c.word(1);
-        let wind = block(e, 0x20, &[]);
+        let wind = block(e, 0x44, &[]);
         e.mem.set_u32(wind, 2.0f32.to_bits());
         e.mem.set_u32(wind + 4, 3.0f32.to_bits());
+        e.mem.set_u32(wind + 0x18, 1.5f32.to_bits());
+        e.mem.set_u32(wind + 0x1c, 0.75f32.to_bits());
         if scenario & 4 != 0 {
             e.mem.set_u32(wind + 8, 1);
             e.mem.set_u32(wind + 0xc, 1);
@@ -7633,7 +7633,6 @@ fn speedtree_compute_minimal() {
     .goes_by_address(&CRT_CALLS)
     .goes_by_address(&[0x00b0_d5f0])
     .max_calls(20_000)
-    .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
     .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
     .local_at(0x00b3_36a0, 0, 0x18)
     .inputs(&[])
@@ -7662,7 +7661,6 @@ fn speedtree_compute_lighting_and_shadow() {
     .goes_by_address(&CRT_CALLS)
     .goes_by_address(&[0x00b0_8cc0, 0x00b0_cdd0, 0x00b0_d5f0])
     .max_calls(20_000)
-    .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
     .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
     .local_at(0x00b3_36a0, 0, 0x18)
     .inputs(&[])
@@ -9513,6 +9511,25 @@ fn vector_world(e: &mut Engine) {
         e.mem.set_u32(a[0], proxy);
         ret(a[0])
     });
+    e.register(0x00b1_f590, |e, a| {
+        for offset in [0x0c, 0x10, 0x14] {
+            e.mem.set_u32(a[0] + offset, 0);
+        }
+        if a[1] == 0 {
+            return ret(0);
+        }
+        let storage = e.mem.alloc(a[1] * 0x18);
+        e.mem.set_u32(a[0] + 0x0c, storage);
+        e.mem.set_u32(a[0] + 0x10, storage);
+        e.mem.set_u32(a[0] + 0x14, storage + a[1] * 0x18);
+        ret(1)
+    });
+    e.register(0x00b2_3aa0, |e, a| ret(e.mem.alloc(a[0].max(1) * 0x18)));
+    e.register(0x00b1_6890, |e, a| {
+        let position = e.mem.u32(a[0] + 4).wrapping_add(a[1].wrapping_mul(0x18));
+        e.mem.set_u32(a[0] + 4, position);
+        ret(a[0])
+    });
     e.register(0x00b0_fb80, |_, _| Ret::default());
     e.register(0x00ec_78f1, |_, a| ret(a[0]));
     e.register(0x00ec_7894, |_, a| -> Ret { panic!("thrown {:#x}", a[1]) });
@@ -10162,6 +10179,649 @@ fn run_b32410_short_swap() {
             } else {
                 vec![a, a]
             }
+        })
+        .run()
+        .assert_same();
+}
+
+/// A vector of vectors at a fresh block: `rows` element vectors (each `values` of `size`-byte
+/// elements) live in the storage, with room for `spare` more; each row's proxy names its slot.
+fn rows_vector(e: &mut Engine, rows: &[&[u32]], size: u32, spare: u32) -> u32 {
+    let vector = block(e, 0x18, &[]);
+    let proxy = e.mem.alloc(4);
+    e.mem.set_u32(proxy, vector);
+    e.mem.set_u32(vector, proxy);
+    let count = rows.len() as u32;
+    if count + spare > 0 {
+        let storage = e.mem.alloc((count + spare) * 0x18);
+        for (i, values) in rows.iter().enumerate() {
+            let slot = storage + 0x18 * i as u32;
+            let row_proxy = e.mem.alloc(4);
+            e.mem.set_u32(row_proxy, slot);
+            e.mem.set_u32(slot, row_proxy);
+            if !values.is_empty() {
+                let data = e.mem.alloc(values.len() as u32 * size);
+                for (j, value) in values.iter().enumerate() {
+                    let at = data + size * j as u32;
+                    if size == 2 {
+                        e.mem.set_u16(at, *value as u16);
+                    } else {
+                        e.mem.set_u32(at, *value);
+                    }
+                }
+                e.mem.set_u32(slot + 0x0c, data);
+                e.mem
+                    .set_u32(slot + 0x10, data + values.len() as u32 * size);
+                e.mem
+                    .set_u32(slot + 0x14, data + values.len() as u32 * size);
+            }
+        }
+        e.mem.set_u32(vector + 0x0c, storage);
+        e.mem.set_u32(vector + 0x10, storage + count * 0x18);
+        e.mem
+            .set_u32(vector + 0x14, storage + (count + spare) * 0x18);
+    }
+    vector
+}
+
+/// The storage of the vector of vectors at `vector`.
+fn rows_storage(e: &Engine, vector: u32) -> u32 {
+    e.mem.u32(vector + 0x0c)
+}
+
+#[test]
+fn run_b32410_proxy_constructor() {
+    Diff::new(entry!(0x00b3_26e0, run_b32410::fn_00b326e0(Ptr, u32) -> Ptr))
+        .tree()
+        .setup(|e, _| {
+            vector_world(e);
+            vec![block(e, 0x18, &[]), 0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_constructor() {
+    Diff::new(entry!(0x00b3_2780, run_b32410::fn_00b32780(Ptr, u32, u32)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
+            vector_world(e);
+            let value = checked_vector(e, &[3, 4], 2, 0);
+            vec![block(e, 0x18, &[]), c.word(0), value]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_resize() {
+    Diff::new(entry!(
+        0x00b3_2880,
+        run_b32410::resize_short_vectors(Ptr, u32, u32, u32, u32, u32, u32, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        vector_world(e);
+        let (values, new_size, spare): (&[u32], u32, u32) = match c.word(0) {
+            0 => (&[1, 2], 3, 0),
+            1 => (&[1, 2, 3], 1, 0),
+            2 => (&[1, 2], 2, 0),
+            _ => (&[1], 2, 1),
+        };
+        let rows = rows_vector(e, &[values], 2, spare);
+        let value = checked_vector(e, &[7], 2, 0);
+        let mut words = vec![rows, new_size];
+        for offset in [0u32, 4, 8, 12, 16, 20] {
+            words.push(e.mem.u32(value + offset));
+        }
+        words
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_erase() {
+    Diff::new(entry!(
+        0x00b3_2ad0,
+        run_b32410::fn_00b32ad0(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let rows = rows_vector(e, &[&[1, 2], &[3], &[4, 5]], 2, 0);
+        let storage = rows_storage(e, rows);
+        let proxy = e.mem.u32(rows);
+        let out = block(e, 8, &[]);
+        let first = if c.word(0) != 0 {
+            storage
+        } else {
+            storage + 0x18
+        };
+        let last = if c.word(0) != 0 {
+            storage + 0x30
+        } else {
+            storage + 0x18
+        };
+        vec![rows, out, proxy, first, proxy, last]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_destroy() {
+    Diff::new(entry!(0x00b3_2bb0, run_b32410::fn_00b32bb0(Ptr, u32, u32)))
+        .tree()
+        .setup(|e, _| {
+            vector_world(e);
+            let rows = rows_vector(e, &[&[1, 2], &[3]], 2, 0);
+            let storage = rows_storage(e, rows);
+            vec![rows, storage, storage + 0x30]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_tidy() {
+    Diff::new(entry!(0x00b3_2c60, run_b32410::fn_00b32c60(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            if c.word(0) != 0 {
+                vec![rows_vector(e, &[&[1, 2], &[3]], 2, 1)]
+            } else {
+                vec![rows_vector(e, &[], 2, 0)]
+            }
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_constructor() {
+    Diff::new(entry!(0x00b3_2ce0, run_b32410::fn_00b32ce0(Ptr, u32, u32)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
+            vector_world(e);
+            let value = checked_vector(e, &[3, 4], 4, 0);
+            vec![block(e, 0x18, &[]), c.word(0), value]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_resize() {
+    Diff::new(entry!(
+        0x00b3_2de0,
+        run_b32410::resize_word_vectors(Ptr, u32, u32, u32, u32, u32, u32, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        vector_world(e);
+        let (values, new_size, spare): (&[u32], u32, u32) = match c.word(0) {
+            0 => (&[1, 2], 3, 0),
+            1 => (&[1, 2, 3], 1, 0),
+            2 => (&[1, 2], 2, 0),
+            _ => (&[1], 2, 1),
+        };
+        let rows = rows_vector(e, &[values], 4, spare);
+        let value = checked_vector(e, &[7], 4, 0);
+        let mut words = vec![rows, new_size];
+        for offset in [0u32, 4, 8, 12, 16, 20] {
+            words.push(e.mem.u32(value + offset));
+        }
+        words
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_erase() {
+    Diff::new(entry!(
+        0x00b3_3030,
+        run_b32410::fn_00b33030(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let rows = rows_vector(e, &[&[1, 2], &[3], &[4, 5]], 4, 0);
+        let storage = rows_storage(e, rows);
+        let proxy = e.mem.u32(rows);
+        let out = block(e, 8, &[]);
+        let first = if c.word(0) != 0 {
+            storage
+        } else {
+            storage + 0x18
+        };
+        let last = if c.word(0) != 0 {
+            storage + 0x30
+        } else {
+            storage + 0x18
+        };
+        vec![rows, out, proxy, first, proxy, last]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_destroy() {
+    Diff::new(entry!(0x00b3_3110, run_b32410::fn_00b33110(Ptr, u32, u32)))
+        .tree()
+        .setup(|e, _| {
+            vector_world(e);
+            let rows = rows_vector(e, &[&[1, 2], &[3]], 4, 0);
+            let storage = rows_storage(e, rows);
+            vec![rows, storage, storage + 0x30]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_tidy() {
+    Diff::new(entry!(0x00b3_31c0, run_b32410::fn_00b331c0(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            if c.word(0) != 0 {
+                vec![rows_vector(e, &[&[1, 2], &[3]], 4, 1)]
+            } else {
+                vec![rows_vector(e, &[], 4, 0)]
+            }
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_insert() {
+    Diff::new(entry!(
+        0x00b3_3bd0,
+        run_b32410::fn_00b33bd0(Ptr, u32, u32, u32, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        vector_world(e);
+        let value = checked_vector(e, &[9, 8], 2, 0);
+        let (rows, spare, count): (Vec<&[u32]>, u32, u32) = match c.word(0) {
+            0 => (vec![&[1], &[2]], 0, 0),
+            1 => (vec![&[1], &[2]], 0, 1),
+            2 => (vec![&[1], &[2]], 2, 2),
+            _ => (vec![&[1], &[2]], 2, 1),
+        };
+        let rows = rows_vector(e, &rows, 2, spare);
+        let storage = rows_storage(e, rows);
+        let proxy = e.mem.u32(rows);
+        let position = if c.word(0) >= 2 {
+            storage + 0x18
+        } else {
+            storage
+        };
+        vec![rows, proxy, position, count, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_insert() {
+    Diff::new(entry!(
+        0x00b3_4450,
+        run_b32410::fn_00b34450(Ptr, u32, u32, u32, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3])])
+    .setup(|e, c| {
+        vector_world(e);
+        let value = checked_vector(e, &[9, 8], 4, 0);
+        let (rows, spare, count): (Vec<&[u32]>, u32, u32) = match c.word(0) {
+            0 => (vec![&[1], &[2]], 0, 0),
+            1 => (vec![&[1], &[2]], 0, 1),
+            2 => (vec![&[1], &[2]], 2, 2),
+            _ => (vec![&[1], &[2]], 2, 1),
+        };
+        let rows = rows_vector(e, &rows, 4, spare);
+        let storage = rows_storage(e, rows);
+        let proxy = e.mem.u32(rows);
+        let position = if c.word(0) >= 2 {
+            storage + 0x18
+        } else {
+            storage
+        };
+        vec![rows, proxy, position, count, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_assign() {
+    Diff::new(entry!(
+        0x00b3_5a90,
+        run_b32410::fn_00b35a90(u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        vector_world(e);
+        let (source, dest): (Vec<&[u32]>, Vec<&[u32]>) = match c.word(0) {
+            0 => (vec![&[1, 2], &[3]], vec![&[4], &[5]]),
+            1 => (vec![], vec![&[4], &[5]]),
+            _ => (vec![&[1], &[2], &[3]], vec![&[4]]),
+        };
+        let source = rows_vector(e, &source, 2, 0);
+        let dest = rows_vector(e, &dest, 2, 3);
+        let first = rows_storage(e, source);
+        let last = first + 0x18 * source_count(source, e);
+        vec![first, last, rows_storage(e, dest)]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The number of rows of a vector of vectors.
+fn source_count(vector: u32, e: &Engine) -> u32 {
+    (e.mem.u32(vector + 0x10) - e.mem.u32(vector + 0x0c)) / 0x18
+}
+
+#[test]
+fn run_b32410_word_vectors_assign() {
+    Diff::new(entry!(
+        0x00b3_5b60,
+        run_b32410::fn_00b35b60(u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        vector_world(e);
+        let (source, dest): (Vec<&[u32]>, Vec<&[u32]>) = match c.word(0) {
+            0 => (vec![&[1, 2], &[3]], vec![&[4], &[5]]),
+            1 => (vec![], vec![&[4], &[5]]),
+            _ => (vec![&[1], &[2], &[3]], vec![&[4]]),
+        };
+        let source = rows_vector(e, &source, 4, 0);
+        let dest = rows_vector(e, &dest, 4, 3);
+        let first = rows_storage(e, source);
+        let last = first + 0x18 * source_count(source, e);
+        vec![first, last, rows_storage(e, dest)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_backward() {
+    Diff::new(entry!(
+        0x00b3_5ce0,
+        run_b32410::fn_00b35ce0(u32, u32, u32) -> u32
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let source = rows_vector(e, &[&[1, 2], &[3]], 2, 0);
+        let dest = rows_vector(e, &[&[4], &[5], &[6]], 2, 0);
+        let first = rows_storage(e, source);
+        let dest_end = rows_storage(e, dest) + 0x30;
+        vec![first, first + 0x30, dest_end]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_backward() {
+    Diff::new(entry!(
+        0x00b3_5da0,
+        run_b32410::fn_00b35da0(u32, u32, u32) -> u32
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let source = rows_vector(e, &[&[1, 2], &[3]], 4, 0);
+        let dest = rows_vector(e, &[&[4], &[5], &[6]], 4, 0);
+        let first = rows_storage(e, source);
+        let dest_end = rows_storage(e, dest) + 0x30;
+        vec![first, first + 0x30, dest_end]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_assign_second() {
+    Diff::new(entry!(
+        0x00b3_5f60,
+        run_b32410::fn_00b35f60(u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let source = rows_vector(e, &[&[1, 2], &[3]], 2, 0);
+        let dest = rows_vector(e, &[&[4], &[5]], 2, 0);
+        let first = rows_storage(e, source);
+        vec![first, first + 0x30, rows_storage(e, dest), 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_assign_second() {
+    Diff::new(entry!(
+        0x00b3_6000,
+        run_b32410::fn_00b36000(u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let source = rows_vector(e, &[&[1, 2], &[3]], 4, 0);
+        let dest = rows_vector(e, &[&[4], &[5]], 4, 0);
+        let first = rows_storage(e, source);
+        vec![first, first + 0x30, rows_storage(e, dest), 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_fill_construct() {
+    Diff::new(entry!(
+        0x00b3_60a0,
+        run_b32410::fn_00b360a0(u32, u32, u32, u32, u32, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        vector_world(e);
+        let value = checked_vector(e, &[3, 4], 2, 0);
+        let count = c.word(0);
+        let dest = block(e, 0x18 * count.max(1), &[]);
+        vec![dest, count, value, 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_fill_construct() {
+    Diff::new(entry!(
+        0x00b3_61b0,
+        run_b32410::fn_00b361b0(u32, u32, u32, u32, u32, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        vector_world(e);
+        let value = checked_vector(e, &[3, 4], 4, 0);
+        let count = c.word(0);
+        let dest = block(e, 0x18 * count.max(1), &[]);
+        vec![dest, count, value, 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_uninit_copy() {
+    Diff::new(entry!(
+        0x00b3_68d0,
+        run_b32410::fn_00b368d0(u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let source = rows_vector(e, &[&[1, 2], &[3]], 2, 0);
+        let first = rows_storage(e, source);
+        let last = if c.word(0) != 0 { first + 0x30 } else { first };
+        let dest = block(e, 0x30, &[]);
+        vec![first, last, dest, 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_uninit_copy() {
+    Diff::new(entry!(
+        0x00b3_69f0,
+        run_b32410::fn_00b369f0(u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let source = rows_vector(e, &[&[1, 2], &[3]], 4, 0);
+        let first = rows_storage(e, source);
+        let last = if c.word(0) != 0 { first + 0x30 } else { first };
+        let dest = block(e, 0x30, &[]);
+        vec![first, last, dest, 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_vectors_move_construct() {
+    Diff::new(entry!(
+        0x00b3_6bf0,
+        run_b32410::fn_00b36bf0(u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let source = rows_vector(e, &[&[1, 2], &[3]], 2, 0);
+        let first = rows_storage(e, source);
+        let last = if c.word(0) != 0 { first + 0x30 } else { first };
+        let dest = block(e, 0x30, &[]);
+        vec![first, last, dest, 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_vectors_move_construct() {
+    Diff::new(entry!(
+        0x00b3_6d70,
+        run_b32410::fn_00b36d70(u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let source = rows_vector(e, &[&[1, 2], &[3]], 4, 0);
+        let first = rows_storage(e, source);
+        let last = if c.word(0) != 0 { first + 0x30 } else { first };
+        let dest = block(e, 0x30, &[]);
+        vec![first, last, dest, 0, 0, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+/// The wind engine's world: the exe's constants (`m_fTime`, the two leaf scales and the default
+/// strength) and the mapped pages.
+fn wind_world(e: &mut Engine) {
+    world(e);
+    e.mem.set_u32(0x0101_622c, 0x3f80_0000); // 1.0
+    e.mem.set_u32(0x010a_5784, 0x3e80_0000); // 0.25
+    e.mem.set_u32(0x010a_5788, 0x3f00_0000); // 0.5
+    e.mem.set_u32(0x011f_8d80, 0x4000_0000); // 2.0
+}
+
+#[test]
+fn wind_engine_constructor() {
+    Diff::new(entry!(0x00b3_73c0, wind_engine::fn_00b373c0(Ptr) -> Ptr))
+        .tree()
+        .setup(|e, _| {
+            wind_world(e);
+            vec![block(e, 0x44, &[])]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn wind_engine_set_strength() {
+    Diff::new(entry!(
+        0x00b3_7470,
+        wind_engine::fn_00b37470(Ptr, f32, f32, f32) -> f32
+    ))
+    .tree()
+    .inputs(&[Input::F32, Input::F32, Input::F32])
+    .max_cases(96)
+    .float_sweep(24)
+    .setup(|e, c| {
+        wind_world(e);
+        let this = block(e, 0x44, &[]);
+        e.mem.set_f32(this + 0x18, 1.5);
+        e.mem.set_f32(this + 0x1c, 0.75);
+        vec![
+            this,
+            c.f32(0).to_bits(),
+            c.f32(1).to_bits(),
+            c.f32(2).to_bits(),
+        ]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn wind_engine_set_from_info() {
+    Diff::new(entry!(0x00b3_7510, wind_engine::fn_00b37510(Ptr, Ptr)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
+            wind_world(e);
+            let this = block(e, 0x44, &[]);
+            let info = block(e, 0x1c, &[]);
+            let (first, second, strength): (u32, u32, u32) = match c.word(0) {
+                0 => (0x3f80_0000, 0x4000_0000, 0x3f00_0000),
+                1 => (0x0000_0000, 0xbf80_0000, 0x4040_0000),
+                _ => (0x7fc0_0000, 0x3e80_0000, 0xc000_0000),
+            };
+            e.mem.set_u32(info, first);
+            e.mem.set_u32(info + 4, second);
+            e.mem.set_u32(info + 0x18, strength);
+            vec![this, info]
         })
         .run()
         .assert_same();
@@ -11374,7 +12034,6 @@ fn frond_d_compute() {
         .tree()
         .family(&scene::SCENE)
         .goes_by_address(&[0x0044_a730])
-        .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
         .ignore_calls(&[0x00b3_3bd0, 0x00b3_4d90, 0x00b3_4450, 0x00b1_7f50])
         .local_at(0x00b3_36a0, 0, 0x18)
         .inputs(&[Input::Of(&[0, 1, 2, 3])])
@@ -11895,7 +12554,6 @@ fn speedtree_treeengine_compute() {
     Diff::new(entry!(0x00b2_af80, treeengine::compute(Ptr, f32)))
         .tree()
         .family(&scene::SCENE)
-        .translation_calls_plainly(&[0x00b3_2880, 0x00b3_2de0])
         // The geometry level resize's row vector: the translation builds it in its own frame and
         // the native in a local, so the row's inserts and tidies are left out of the call
         // comparison (the memory they leave still compares).

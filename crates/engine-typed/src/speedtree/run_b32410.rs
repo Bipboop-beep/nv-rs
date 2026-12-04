@@ -1092,3 +1092,770 @@ pub fn fn_00b36f60(e: &mut Engine, this: Ptr, other: Ptr) {
 pub fn fn_00b37190(e: &mut Engine, this: Ptr, other: Ptr) {
     swap_elements(e, this, other, Elem::Short);
 }
+
+/// `00b23aa0`: `allocate(count, 0)` of the vector-of-vectors storage (`cdecl`, 0x18 bytes each).
+const ALLOCATE_VECTORS: u32 = 0x00b2_3aa0;
+/// `00b16890`: advances an iterator of the vector-of-vectors by a count (`thiscall`).
+const ADVANCE_VECTOR_ITERATOR: u32 = 0x00b1_6890;
+/// `00b1f590`: the buy of a vector of vectors (`thiscall`, a count, answers a `bool`).
+const VECTORS_BUY: u32 = 0x00b1_f590;
+/// `00b39460`: frees the block the object's first word points at (`thiscall`).
+const PROXY_RELEASE: u32 = 0x00b3_9460;
+/// `00b17db0`: the default constructor of a 32-bit element vector.
+const WORD_DEFAULT_CONSTRUCT: u32 = 0x00b1_7db0;
+/// The most vectors a vector of vectors can hold (`0xaaaaaaa`: `0xffffffff / 0x18` rounded as
+/// the allocator's `max_size` does).
+const VECTORS_LIMIT: u32 = 0x0aaa_aaaa;
+
+/// A flag the compiler folded to zero (`XOR ECX,ECX; AND ECX,1`): the code behind it never
+/// runs, but it is translated; `black_box` keeps the optimiser from erasing the branch.
+fn folded_zero() -> u32 {
+    std::hint::black_box(0)
+}
+
+/// The helpers one vector-of-vectors instantiation calls for its element vector.
+struct VectorElement {
+    /// The element's tidy (`this`).
+    tidy: u32,
+    /// The element's copy constructor (`this`, the source).
+    copy_construct: u32,
+    /// The element's assignment (`this`, the source).
+    assign: u32,
+    /// The element's swap (`this`, the other).
+    swap: u32,
+    /// The element's default constructor (`this`).
+    default_construct: u32,
+    /// The destruction of a range of elements (`this`, first, last).
+    destroy_range: u32,
+    /// The fill construction (`dst`, count, value, three words).
+    uninit_fill: u32,
+    /// The construction by moving a range (`first`, `last`, `dest`, three words).
+    uninit_move: u32,
+    /// The backward move of a range (`first`, `last`, `dest_end`).
+    move_backward: u32,
+    /// The erase of a range (`this`, `out`, four iterator words).
+    erase: u32,
+    /// The insertion of `count` copies (`this`, proxy, position, count, value).
+    insert_n: u32,
+}
+
+/// The vector of 16-bit element vectors.
+const SHORT_VECTORS: VectorElement = VectorElement {
+    tidy: 0x00b3_4d90,
+    copy_construct: 0x00b3_57d0,
+    assign: 0x00b3_6600,
+    swap: 0x00b3_7190,
+    default_construct: 0x00b3_36a0,
+    destroy_range: 0x00b3_2bb0,
+    uninit_fill: 0x00b3_60a0,
+    uninit_move: 0x00b3_6bf0,
+    move_backward: 0x00b3_5ce0,
+    erase: 0x00b3_2ad0,
+    insert_n: 0x00b3_3bd0,
+};
+
+/// The vector of 32-bit element vectors.
+const WORD_VECTORS: VectorElement = VectorElement {
+    tidy: WORD_TIDY,
+    copy_construct: 0x00b3_55d0,
+    assign: 0x00b3_6330,
+    swap: 0x00b3_6f60,
+    default_construct: WORD_DEFAULT_CONSTRUCT,
+    destroy_range: 0x00b3_3110,
+    uninit_fill: 0x00b3_61b0,
+    uninit_move: 0x00b3_6d70,
+    move_backward: 0x00b3_5da0,
+    erase: 0x00b3_3030,
+    insert_n: 0x00b3_4450,
+};
+
+// Typed from 00b326e0
+/// The checked-iterator container proxy constructor of a `std::vector` (the one stack word is
+/// the empty allocator, not read): allocates a proxy (`0044d670`), points its first word back at
+/// the vector (no proxy when the allocation fails) and stores it at `+0`. Returns `this`.
+pub fn fn_00b326e0(e: &mut Engine, this: Ptr, _unused_1: u32) -> Ptr {
+    construct_proxy(e, this);
+    this
+}
+
+/// The constructor of a vector of vectors of `count` copies of the vector at `value`: buys the
+/// storage (`00b1f590`) and, when it answers true, constructs the copies with `fill`
+/// (`dst`, count, value and three words: the allocator at `this + 8`, a byte the exe leaves
+/// uninitialised and a zero) and sets the end after them.
+fn construct_vectors(e: &mut Engine, this: Ptr, count: u32, value: u32, fill: u32) {
+    let v = this.addr();
+    if e.call(VECTORS_BUY, &args![this, count]).bool() {
+        let first = first_of(e, v);
+        e.call(
+            fill,
+            &args![first, count, value, v.wrapping_add(8), 0u32, 0u32],
+        );
+        e.mem.set_u32(
+            v.wrapping_add(LAST),
+            count.wrapping_mul(0x18).wrapping_add(first),
+        );
+    }
+}
+
+// Typed from 00b32780
+/// The constructor of a vector of 16-bit element vectors of `count` copies of the vector at
+/// `value`; see [`construct_vectors`].
+pub fn fn_00b32780(e: &mut Engine, this: Ptr, count: u32, value: u32) {
+    construct_vectors(e, this, count, value, 0x00b3_60a0);
+}
+
+/// [`resize_vectors_at`] with the value as the uniform ABI hands it, six words: they are laid
+/// out in an area that stands for the callee's argument area (`[EBP+0xC]`..`[EBP+0x20]`).
+fn resize_vectors(
+    e: &mut Engine,
+    element: &VectorElement,
+    this: Ptr,
+    new_size: u32,
+    value: [u32; 6],
+) {
+    e.with_stack(0x18, |e, slot| {
+        let mut at = slot.addr();
+        for word in value {
+            e.mem.set_u32(at, word);
+            at = at.wrapping_add(4);
+        }
+        resize_vectors_at(e, element, this, new_size, slot.cast());
+    });
+}
+
+/// The `resize(new_size, value)` of a vector of vectors, the value passed by value: a vector
+/// in the callee's argument area (`[EBP+0xC]`), which `value` names. The code works on it in
+/// place (`LEA ECX,[EBP+0xC]`), so its proxy must name that area, and tears it down at its
+/// end: its storage tidied with the element's tidy and its proxy freed. Growing inserts the
+/// missing copies with the element's insert (`this`, the end iterator, the count, the address
+/// of the value); shrinking advances the iterator at the first element by the new size
+/// (`00b16890`) and erases from there to the end.
+fn resize_vectors_at(
+    e: &mut Engine,
+    element: &VectorElement,
+    this: Ptr,
+    new_size: u32,
+    value: Ptr,
+) {
+    let v = this.addr();
+    if vector_len(e, v, 0x18) < new_size {
+        let last = last_of(e, v);
+        let proxy = checked_iterator(e, v, last);
+        let count = new_size.wrapping_sub(vector_len(e, v, 0x18));
+        e.call(element.insert_n, &args![this, proxy, last, count, value]);
+    } else if new_size < vector_len(e, v, 0x18) {
+        let last = last_of(e, v);
+        let last_proxy = checked_iterator(e, v, last);
+        let first = first_of(e, v);
+        let first_proxy = checked_iterator(e, v, first);
+        let advanced = e.with_stack(8, |e, pair| {
+            e.mem.set_u32(pair.addr(), first_proxy);
+            e.mem.set_u32(pair.addr().wrapping_add(4), first);
+            e.call(ADVANCE_VECTOR_ITERATOR, &args![pair, new_size]);
+            (
+                e.mem.u32(pair.addr()),
+                e.mem.u32(pair.addr().wrapping_add(4)),
+            )
+        });
+        e.with_stack(8, |e, out| {
+            e.call(
+                element.erase,
+                &args![this, out, advanced.0, advanced.1, last_proxy, last],
+            );
+        });
+    }
+    e.call(element.tidy, &args![value]);
+    let proxy = e.mem.u32(value.addr());
+    e.call(OPERATOR_DELETE, &args![proxy]);
+}
+
+// Typed from 00b32880
+/// `resize(new_size, value)` of a vector of 16-bit element vectors; the value (a 0x18-byte
+/// vector) is passed by value in the six words after `new_size` (`RET 0x1C`). `value` is the
+/// address of the argument area that holds it (the exe's `[EBP+0xC]`). See
+/// [`resize_vectors_at`].
+#[allow(clippy::too_many_arguments)]
+pub fn resize_short_vectors(
+    e: &mut Engine,
+    this: Ptr,
+    new_size: u32,
+    w0: u32,
+    w1: u32,
+    w2: u32,
+    w3: u32,
+    w4: u32,
+    w5: u32,
+) {
+    resize_vectors(e, &SHORT_VECTORS, this, new_size, [w0, w1, w2, w3, w4, w5]);
+}
+
+/// The checked erase of `[first, last)` in a vector of vectors: the iterators at both positions
+/// are checked; when they differ, the elements after the range are assigned down (`assign`:
+/// last, the end, first; answers the new end), the vectors past the new end are destroyed
+/// (`destroy`: this, the new end, the old end) and the end is set. The iterator at `first` is
+/// written to `out`, which is returned.
+fn erase_vector_range(
+    e: &mut Engine,
+    this: Ptr,
+    out: Ptr,
+    first: u32,
+    last: u32,
+    assign: u32,
+    destroy: u32,
+) -> Ptr {
+    let v = this.addr();
+    let first_iterator = [checked_iterator(e, v, first), first];
+    let last_iterator = [checked_iterator(e, v, last), last];
+    let differ = e.with_stack(0x10, |e, pairs| {
+        let first_pair = pairs.addr();
+        let last_pair = pairs.addr().wrapping_add(8);
+        e.mem.set_u32(first_pair, first_iterator[0]);
+        e.mem.set_u32(first_pair.wrapping_add(4), first_iterator[1]);
+        e.mem.set_u32(last_pair, last_iterator[0]);
+        e.mem.set_u32(last_pair.wrapping_add(4), last_iterator[1]);
+        e.call(ITERATORS_DIFFER, &args![first_pair, last_pair])
+            .bool()
+    });
+    if differ {
+        let end = last_of(e, v);
+        let new_end = e.call(assign, &args![last, end, first]).u32();
+        let end = last_of(e, v);
+        e.call(destroy, &args![this, new_end, end]);
+        e.mem.set_u32(v.wrapping_add(LAST), new_end);
+    }
+    e.mem.set_u32(out.addr(), first_iterator[0]);
+    e.mem.set_u32(out.addr().wrapping_add(4), first_iterator[1]);
+    out
+}
+
+// Typed from 00b32ad0
+/// The checked erase of `[first, last)` from a vector of 16-bit element vectors (the
+/// iterators' proxy words, at words 2 and 4, are not read): the assigning copy `00b35a90` and
+/// the destruction `00b32bb0`.
+pub fn fn_00b32ad0(
+    e: &mut Engine,
+    this: Ptr,
+    out: Ptr,
+    _unused_2: u32,
+    first: u32,
+    _unused_4: u32,
+    last: u32,
+) -> Ptr {
+    erase_vector_range(e, this, out, first, last, 0x00b3_5a90, 0x00b3_2bb0)
+}
+
+/// The destruction of the vectors in `[first, last)`: each one tidied with `tidy` and its proxy
+/// block freed. (The code after the free, that would free the element itself, sits behind a
+/// flag the compiler folded to zero.)
+fn destroy_vectors(e: &mut Engine, tidy: u32, first: u32, last: u32) {
+    let mut element = first;
+    while element != last {
+        e.call(tidy, &args![element]);
+        let proxy = e.mem.u32(element);
+        e.call(OPERATOR_DELETE, &args![proxy]);
+        if folded_zero() & 1 != 0 {
+            e.call(OPERATOR_DELETE, &args![element]);
+        }
+        element = element.wrapping_add(0x18);
+    }
+}
+
+// Typed from 00b32bb0
+/// Destroys the 16-bit element vectors in `[first, last)` of a vector of vectors (`this` is not
+/// read): each one tidied (`00b34d90`) and its proxy freed.
+pub fn fn_00b32bb0(e: &mut Engine, _this: Ptr, first: u32, last: u32) {
+    destroy_vectors(e, 0x00b3_4d90, first, last);
+}
+
+/// The tidy of a vector of vectors: with storage, destroys the elements (`destroy`: this, the
+/// first and last pointers) and frees the block; then zeroes the three pointers.
+fn tidy_vectors(e: &mut Engine, this: Ptr, destroy: u32) {
+    let v = this.addr();
+    if first_of(e, v) != 0 {
+        let first = first_of(e, v);
+        let last = last_of(e, v);
+        e.call(destroy, &args![this, first, last]);
+        e.call(OPERATOR_DELETE, &args![first]);
+    }
+    clear_pointers(e, v);
+}
+
+// Typed from 00b32c60
+/// Tidies a vector of 16-bit element vectors: destroys the elements (`00b32bb0`), frees the
+/// block and zeroes the pointers.
+pub fn fn_00b32c60(e: &mut Engine, this: Ptr) {
+    tidy_vectors(e, this, 0x00b3_2bb0);
+}
+
+// Typed from 00b32ce0
+/// The constructor of a vector of 32-bit element vectors of `count` copies of the vector at
+/// `value`; see [`construct_vectors`].
+pub fn fn_00b32ce0(e: &mut Engine, this: Ptr, count: u32, value: u32) {
+    construct_vectors(e, this, count, value, 0x00b3_61b0);
+}
+
+// Typed from 00b32de0
+/// `resize(new_size, value)` of a vector of 32-bit element vectors; the value (a 0x18-byte
+/// vector) is passed by value in the six words after `new_size` (`RET 0x1C`). See
+/// [`resize_vectors_at`].
+#[allow(clippy::too_many_arguments)]
+pub fn resize_word_vectors(
+    e: &mut Engine,
+    this: Ptr,
+    new_size: u32,
+    w0: u32,
+    w1: u32,
+    w2: u32,
+    w3: u32,
+    w4: u32,
+    w5: u32,
+) {
+    resize_vectors(e, &WORD_VECTORS, this, new_size, [w0, w1, w2, w3, w4, w5]);
+}
+
+// Typed from 00b33030
+/// The checked erase of `[first, last)` from a vector of 32-bit element vectors: as
+/// `00b32ad0`, with the assigning copy `00b35b60` and the destruction `00b33110`.
+pub fn fn_00b33030(
+    e: &mut Engine,
+    this: Ptr,
+    out: Ptr,
+    _unused_2: u32,
+    first: u32,
+    _unused_4: u32,
+    last: u32,
+) -> Ptr {
+    erase_vector_range(e, this, out, first, last, 0x00b3_5b60, 0x00b3_3110)
+}
+
+// Typed from 00b33110
+/// Destroys the 32-bit element vectors in `[first, last)` of a vector of vectors (`this` is not
+/// read): each one tidied (`00b17f50`) and its proxy freed.
+pub fn fn_00b33110(e: &mut Engine, _this: Ptr, first: u32, last: u32) {
+    destroy_vectors(e, WORD_TIDY, first, last);
+}
+
+// Typed from 00b331c0
+/// Tidies a vector of 32-bit element vectors: destroys the elements (`00b33110`), frees the
+/// block and zeroes the pointers.
+pub fn fn_00b331c0(e: &mut Engine, this: Ptr) {
+    tidy_vectors(e, this, 0x00b3_3110);
+}
+
+/// The insertion of `count` copies of the vector at `value` before `position` in a vector of
+/// vectors (`_Insert_n`; the first word, the iterator's proxy, is not read). A count of zero
+/// does nothing; a result above the maximum size (`0xaaaaaaa` vectors) raises the length error
+/// (`00b0fb80`). Without room the vector grows to one and a half times its capacity (at least
+/// the new size, `00b23aa0`): the vectors before the position are moved to the new storage, the
+/// copies constructed and the later vectors moved after them, the old ones destroyed and the old
+/// storage freed. With room, a temporary copy of the value is made: when fewer vectors follow
+/// the position than are inserted the tail moves up, copies are constructed past the old end
+/// and the rest of the range assigned; otherwise the last `count` vectors are moved past the
+/// end, the others moved up and the range assigned.
+fn insert_vectors(
+    e: &mut Engine,
+    element: &VectorElement,
+    this: Ptr,
+    position: u32,
+    count: u32,
+    value: u32,
+) {
+    let v = this.addr();
+    let mut capacity = capacity_of(e, v, 0x18);
+    if count == 0 {
+        return;
+    }
+    let limit = VECTORS_LIMIT.max(1);
+    if limit.wrapping_sub(vector_len(e, v, 0x18)) < count {
+        e.call(LENGTH_ERROR, &args![]);
+        return;
+    }
+    if capacity < vector_len(e, v, 0x18).wrapping_add(count) {
+        capacity = if limit.wrapping_sub(capacity >> 1) < capacity {
+            0
+        } else {
+            (capacity >> 1).wrapping_add(capacity)
+        };
+        if capacity < vector_len(e, v, 0x18).wrapping_add(count) {
+            capacity = vector_len(e, v, 0x18).wrapping_add(count);
+        }
+        let storage = e.call(ALLOCATE_VECTORS, &args![capacity, 0u32]).u32();
+        let first = first_of(e, v);
+        let moved = e
+            .call(
+                element.uninit_move,
+                &args![first, position, storage, v.wrapping_add(8), 0u32, 0u32],
+            )
+            .u32();
+        e.call(
+            element.uninit_fill,
+            &args![moved, count, value, v.wrapping_add(8), 0u32, 0u32],
+        );
+        let filled = count.wrapping_mul(0x18).wrapping_add(moved);
+        let last = last_of(e, v);
+        e.call(
+            element.uninit_move,
+            &args![position, last, filled, v.wrapping_add(8), 0u32, 0u32],
+        );
+        let new_size = vector_len(e, v, 0x18).wrapping_add(count);
+        if first_of(e, v) != 0 {
+            let first = first_of(e, v);
+            let last = last_of(e, v);
+            e.call(element.destroy_range, &args![this, first, last]);
+            let block = first_of(e, v);
+            e.call(OPERATOR_DELETE, &args![block]);
+        }
+        e.mem.set_u32(
+            v.wrapping_add(END),
+            capacity.wrapping_mul(0x18).wrapping_add(storage),
+        );
+        e.mem.set_u32(
+            v.wrapping_add(LAST),
+            new_size.wrapping_mul(0x18).wrapping_add(storage),
+        );
+        e.mem.set_u32(v.wrapping_add(FIRST), storage);
+    } else if ((last_of(e, v).wrapping_sub(position) as i32 / 0x18) as u32) < count {
+        e.with_stack(0x18, |e, temp| {
+            e.call(element.copy_construct, &args![temp, value]);
+            let last = last_of(e, v);
+            let target = count.wrapping_mul(0x18).wrapping_add(position);
+            e.call(
+                element.uninit_move,
+                &args![position, last, target, v.wrapping_add(8), 0u32, 0u32],
+            );
+            let following = (last_of(e, v).wrapping_sub(position) as i32 / 0x18) as u32;
+            let surplus = count.wrapping_sub(following);
+            let end = last_of(e, v);
+            e.call(
+                element.uninit_fill,
+                &args![end, surplus, temp, v.wrapping_add(8), 0u32, 0u32],
+            );
+            let new_end = count.wrapping_mul(0x18).wrapping_add(last_of(e, v));
+            e.mem.set_u32(v.wrapping_add(LAST), new_end);
+            let stop = last_of(e, v).wrapping_sub(count.wrapping_mul(0x18));
+            let mut cursor = position;
+            while cursor != stop {
+                e.call(element.assign, &args![cursor, temp]);
+                cursor = cursor.wrapping_add(0x18);
+            }
+            e.call(element.tidy, &args![temp]);
+            e.call(PROXY_RELEASE, &args![temp]);
+        });
+    } else {
+        e.with_stack(0x18, |e, temp| {
+            e.call(element.copy_construct, &args![temp, value]);
+            let last = last_of(e, v);
+            let tail = last.wrapping_sub(count.wrapping_mul(0x18));
+            let end = e
+                .call(
+                    element.uninit_move,
+                    &args![tail, last, last_of(e, v), v.wrapping_add(8), 0u32, 0u32],
+                )
+                .u32();
+            e.mem.set_u32(v.wrapping_add(LAST), end);
+            e.call(element.move_backward, &args![position, tail, last]);
+            let stop = count.wrapping_mul(0x18).wrapping_add(position);
+            let mut cursor = position;
+            while cursor != stop {
+                e.call(element.assign, &args![cursor, temp]);
+                cursor = cursor.wrapping_add(0x18);
+            }
+            e.call(element.tidy, &args![temp]);
+            let proxy = e.mem.u32(temp.addr());
+            e.call(OPERATOR_DELETE, &args![proxy]);
+        });
+    }
+}
+
+// Typed from 00b33bd0
+/// `_Insert_n` of a vector of 16-bit element vectors (the first word, the iterator's proxy, is
+/// not read): see [`insert_vectors`].
+pub fn fn_00b33bd0(
+    e: &mut Engine,
+    this: Ptr,
+    _unused_1: u32,
+    position: u32,
+    count: u32,
+    value: u32,
+) {
+    insert_vectors(e, &SHORT_VECTORS, this, position, count, value);
+}
+
+// Typed from 00b34450
+/// `_Insert_n` of a vector of 32-bit element vectors (the first word, the iterator's proxy, is
+/// not read): see [`insert_vectors`].
+pub fn fn_00b34450(
+    e: &mut Engine,
+    this: Ptr,
+    _unused_1: u32,
+    position: u32,
+    count: u32,
+    value: u32,
+) {
+    insert_vectors(e, &WORD_VECTORS, this, position, count, value);
+}
+
+/// The assigning copy of `[first, last)` of vectors to `dest` (the vectors' assignment
+/// `assign`: `this` = the destination, the source): answers the end of the destination,
+/// computed from the range's element count (a signed `IDIV`) before the copying.
+fn assign_vectors(e: &mut Engine, assign: u32, first: u32, last: u32, dest: u32) -> u32 {
+    let end = ((last.wrapping_sub(first) as i32 / 0x18) as u32)
+        .wrapping_mul(0x18)
+        .wrapping_add(dest);
+    let mut source = first;
+    let mut target = dest;
+    while source != last {
+        e.call(assign, &args![target, source]);
+        source = source.wrapping_add(0x18);
+        target = target.wrapping_add(0x18);
+    }
+    end
+}
+
+// Typed from 00b35a90
+/// The assigning copy of the 16-bit element vectors in `[first, last)` to `dest`: see
+/// [`assign_vectors`] (assignment `00b36600`). Answers the end.
+pub fn fn_00b35a90(e: &mut Engine, first: u32, last: u32, dest: u32) -> u32 {
+    assign_vectors(e, 0x00b3_6600, first, last, dest)
+}
+
+// Typed from 00b35b60
+/// The assigning copy of the 32-bit element vectors in `[first, last)` to `dest`: see
+/// [`assign_vectors`] (assignment `00b36330`). Answers the end.
+pub fn fn_00b35b60(e: &mut Engine, first: u32, last: u32, dest: u32) -> u32 {
+    assign_vectors(e, 0x00b3_6330, first, last, dest)
+}
+
+/// The backward move of vectors by swapping: walking `last` down to `first` and
+/// `destination_end` down with it, the destination vector is swapped with the source one
+/// (`swap`: `this` = the destination, the other). Answers the start of the destination range.
+fn swap_vectors_backward(
+    e: &mut Engine,
+    swap: u32,
+    first: u32,
+    last: u32,
+    destination_end: u32,
+) -> u32 {
+    let start = destination_end
+        .wrapping_sub(((last.wrapping_sub(first) as i32 / 0x18) as u32).wrapping_mul(0x18));
+    let mut source = last;
+    let mut target = destination_end;
+    while first != source {
+        source = source.wrapping_sub(0x18);
+        target = target.wrapping_sub(0x18);
+        e.call(swap, &args![target, source]);
+    }
+    start
+}
+
+// Typed from 00b35ce0
+/// The backward move of the 16-bit element vectors in `[first, last)` to end at
+/// `destination_end`: see [`swap_vectors_backward`] (swap `00b37190`). Answers the start of the
+/// destination.
+pub fn fn_00b35ce0(e: &mut Engine, first: u32, last: u32, destination_end: u32) -> u32 {
+    swap_vectors_backward(e, 0x00b3_7190, first, last, destination_end)
+}
+
+// Typed from 00b35da0
+/// The backward move of the 32-bit element vectors in `[first, last)` to end at
+/// `destination_end`: see [`swap_vectors_backward`] (swap `00b36f60`). Answers the start of the
+/// destination.
+pub fn fn_00b35da0(e: &mut Engine, first: u32, last: u32, destination_end: u32) -> u32 {
+    swap_vectors_backward(e, 0x00b3_6f60, first, last, destination_end)
+}
+
+// Typed from 00b35f60
+/// The assigning copy of the 16-bit element vectors in `[first, last)` to `dest` (a second
+/// instantiation of `00b35a90`; the three words after `dest` are not read): see
+/// [`assign_vectors`]. Answers the end.
+pub fn fn_00b35f60(
+    e: &mut Engine,
+    first: u32,
+    last: u32,
+    dest: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) -> u32 {
+    assign_vectors(e, 0x00b3_6600, first, last, dest)
+}
+
+// Typed from 00b36000
+/// The assigning copy of the 32-bit element vectors in `[first, last)` to `dest` (a second
+/// instantiation of `00b35b60`; the three words after `dest` are not read): see
+/// [`assign_vectors`]. Answers the end.
+pub fn fn_00b36000(
+    e: &mut Engine,
+    first: u32,
+    last: u32,
+    dest: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) -> u32 {
+    assign_vectors(e, 0x00b3_6330, first, last, dest)
+}
+
+/// The fill construction of `count` vectors at `dest` from the vector at `value`: each
+/// destination that is not null is copy-constructed (`copy_construct`: `this`, the source).
+fn construct_copies(e: &mut Engine, copy_construct: u32, dest: u32, count: u32, value: u32) {
+    let mut remaining = count;
+    let mut target = dest;
+    while remaining != 0 {
+        if target != 0 {
+            e.call(copy_construct, &args![target, value]);
+        }
+        target = target.wrapping_add(0x18);
+        remaining -= 1;
+    }
+}
+
+// Typed from 00b360a0
+/// The fill construction of `count` 16-bit element vectors at `dest` from the vector at `value`
+/// (`std::_Uninit_fill_n`; the three words after `value`, the allocator and two bytes, are not
+/// read): each non-null destination is copy-constructed (`00b357d0`).
+pub fn fn_00b360a0(
+    e: &mut Engine,
+    dest: u32,
+    count: u32,
+    value: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) {
+    construct_copies(e, 0x00b3_57d0, dest, count, value);
+}
+
+// Typed from 00b361b0
+/// The fill construction of `count` 32-bit element vectors at `dest` from the vector at `value`
+/// (a second instantiation of `00b360a0`; the three words after `value` are not read): each
+/// non-null destination is copy-constructed (`00b355d0`).
+pub fn fn_00b361b0(
+    e: &mut Engine,
+    dest: u32,
+    count: u32,
+    value: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) {
+    construct_copies(e, 0x00b3_55d0, dest, count, value);
+}
+
+/// The copy construction of the vectors in `[first, last)` at `dest` (`copy_construct`: `this`,
+/// the source): each non-null destination is constructed, the destination advanced with the
+/// source. Answers the final destination.
+fn construct_vectors_from(
+    e: &mut Engine,
+    copy_construct: u32,
+    first: u32,
+    last: u32,
+    dest: u32,
+) -> u32 {
+    let mut source = first;
+    let mut target = dest;
+    while source != last {
+        if target != 0 {
+            e.call(copy_construct, &args![target, source]);
+        }
+        target = target.wrapping_add(0x18);
+        source = source.wrapping_add(0x18);
+    }
+    target
+}
+
+// Typed from 00b368d0
+/// The uninitialised copy of the 16-bit element vectors in `[first, last)` to `dest`
+/// (`std::_Uninit_copy`; the three words after `dest`, the allocator and two bytes, are not
+/// read): each non-null destination is copy-constructed (`00b357d0`). Answers the end of the
+/// destination.
+pub fn fn_00b368d0(
+    e: &mut Engine,
+    first: u32,
+    last: u32,
+    dest: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) -> u32 {
+    construct_vectors_from(e, 0x00b3_57d0, first, last, dest)
+}
+
+// Typed from 00b369f0
+/// The uninitialised copy of the 32-bit element vectors in `[first, last)` to `dest` (a second
+/// instantiation of `00b368d0`; the three words after `dest` are not read): each non-null
+/// destination is copy-constructed (`00b355d0`). Answers the end of the destination.
+pub fn fn_00b369f0(
+    e: &mut Engine,
+    first: u32,
+    last: u32,
+    dest: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) -> u32 {
+    construct_vectors_from(e, 0x00b3_55d0, first, last, dest)
+}
+
+/// The construction of the vectors of `[first, last)` at `dest` by moving: a temporary empty
+/// vector is made (`default_construct`); for each element a non-null destination is
+/// copy-constructed from the temporary (`copy_construct`) and then swapped with the source
+/// vector (`swap`); the temporary is tidied (`tidy`) and its proxy freed. Answers the final
+/// destination.
+fn move_construct_vectors(
+    e: &mut Engine,
+    element: &VectorElement,
+    first: u32,
+    last: u32,
+    dest: u32,
+) -> u32 {
+    e.with_stack(0x18, |e, temp| {
+        e.call(element.default_construct, &args![temp]);
+        let mut source = first;
+        let mut target = dest;
+        while source != last {
+            if target != 0 {
+                e.call(element.copy_construct, &args![target, temp]);
+            }
+            e.call(element.swap, &args![target, source]);
+            target = target.wrapping_add(0x18);
+            source = source.wrapping_add(0x18);
+        }
+        e.call(element.tidy, &args![temp]);
+        let proxy = e.mem.u32(temp.addr());
+        e.call(OPERATOR_DELETE, &args![proxy]);
+        target
+    })
+}
+
+// Typed from 00b36bf0
+/// The construction of the 16-bit element vectors of `[first, last)` at `dest` by moving them
+/// (`std::_Uninit_move`; the three words after `dest` are not read): see
+/// [`move_construct_vectors`]. Answers the end of the destination.
+pub fn fn_00b36bf0(
+    e: &mut Engine,
+    first: u32,
+    last: u32,
+    dest: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) -> u32 {
+    move_construct_vectors(e, &SHORT_VECTORS, first, last, dest)
+}
+
+// Typed from 00b36d70
+/// The construction of the 32-bit element vectors of `[first, last)` at `dest` by moving them
+/// (a second instantiation of `00b36bf0`; the three words after `dest` are not read): see
+/// [`move_construct_vectors`]. Answers the end of the destination.
+pub fn fn_00b36d70(
+    e: &mut Engine,
+    first: u32,
+    last: u32,
+    dest: u32,
+    _unused_3: u32,
+    _unused_4: u32,
+    _unused_5: u32,
+) -> u32 {
+    move_construct_vectors(e, &WORD_VECTORS, first, last, dest)
+}
