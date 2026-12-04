@@ -34,9 +34,9 @@ use engine_core::typed::leaf;
 use engine_typed::speedtree::{
     self, billboardleaf, branch, frond_a, frond_b, frond_c, frond_d, frond_e, frond_f, frond_g,
     frond_h, idvrandom, idvspline, idvspline_map, idvspline_vector, indexedgeometry, layout,
-    leafinfo, leaflod, random, speedtreert_a, speedtreert_b, speedtreert_c, speedtreert_d,
-    speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i, speedtreert_j,
-    speedtreert_k, treeengine, treeengine_parse,
+    leafinfo, leaflod, random, run_b32410, speedtreert_a, speedtreert_b, speedtreert_c,
+    speedtreert_d, speedtreert_e, speedtreert_f, speedtreert_g, speedtreert_h, speedtreert_i,
+    speedtreert_j, speedtreert_k, treeengine, treeengine_parse,
 };
 use engine_typed::{crt, forms, scene};
 
@@ -9432,6 +9432,741 @@ fn idvspline_vector_range_copies_and_fill() {
     .assert_same();
 }
 
+// ---- run_00b32410: the checked-iterator std::vector code ----
+
+/// The callees of the vector code outside the family, doubled as the translation's own unit
+/// tests double them: the allocators, `memmove_s`, the iterator helpers, the proxy helpers, the
+/// 32-bit element vector's buy/tidy/copy and the throws.
+fn vector_world(e: &mut Engine) {
+    world(e);
+    e.register(0x0040_1000, |e, a| ret(e.mem.alloc(a[0].max(4))));
+    e.register(0x0040_1030, |e, a| {
+        if a[0] != 0 {
+            e.mem.free(a[0]);
+        }
+        Ret::default()
+    });
+    e.register(0x00ec_7ce3, |e, a| {
+        let bytes = e.mem.bytes(a[2], a[3]);
+        e.mem.write(a[0], &bytes);
+        Ret::default()
+    });
+    e.register(0x0044_d670, |e, a| ret(e.mem.alloc(4 * a[0])));
+    e.register(0x00b1_6830, |e, a| {
+        let differ =
+            e.mem.u32(a[0]) != e.mem.u32(a[1]) || e.mem.u32(a[0] + 4) != e.mem.u32(a[1] + 4);
+        ret(u32::from(differ))
+    });
+    e.register(0x00b2_e330, |e, a| {
+        let position = e.mem.u32(a[0] + 4).wrapping_add(a[1].wrapping_mul(4));
+        e.mem.set_u32(a[0] + 4, position);
+        ret(a[0])
+    });
+    e.register(0x00ac_1000, |e, a| {
+        let position = e.mem.u32(a[0] + 4).wrapping_add(a[1].wrapping_mul(4));
+        e.mem.set_u32(a[0] + 4, position);
+        ret(a[0])
+    });
+    e.register(0x00b1_6070, |_, _| Ret::default());
+    e.register(0x00ab_c320, |_, _| Ret::default());
+    e.register(0x00b4_2e50, |e, a| {
+        let bytes = e.mem.bytes(a[0], a[1].wrapping_sub(a[0]));
+        e.mem.write(a[2], &bytes);
+        ret(a[2].wrapping_add(bytes.len() as u32))
+    });
+    e.register(0x00b2_4960, |e, a| {
+        let bytes = e.mem.bytes(a[1], a[3].wrapping_sub(a[1]));
+        e.mem.write(a[4], &bytes);
+        ret(a[4].wrapping_add(bytes.len() as u32))
+    });
+    e.register(0x00b1_7e90, |e, a| {
+        for offset in [0x0c, 0x10, 0x14] {
+            e.mem.set_u32(a[0] + offset, 0);
+        }
+        if a[1] == 0 {
+            return ret(0);
+        }
+        let storage = e.mem.alloc(a[1] * 4);
+        e.mem.set_u32(a[0] + 0x0c, storage);
+        e.mem.set_u32(a[0] + 0x10, storage);
+        e.mem.set_u32(a[0] + 0x14, storage + a[1] * 4);
+        ret(1)
+    });
+    e.register(0x00b1_7f50, |e, a| {
+        let first = e.mem.u32(a[0] + 0x0c);
+        if first != 0 {
+            e.mem.free(first);
+        }
+        for offset in [0x0c, 0x10, 0x14] {
+            e.mem.set_u32(a[0] + offset, 0);
+        }
+        Ret::default()
+    });
+    e.register(0x00b1_77e0, |e, a| {
+        let bytes = e.mem.bytes(a[0], a[1].wrapping_sub(a[0]));
+        e.mem.write(a[2], &bytes);
+        ret(a[2].wrapping_add(bytes.len() as u32))
+    });
+    e.register(0x00b2_0ba0, |e, a| {
+        let proxy = e.mem.alloc(4);
+        e.mem.set_u32(proxy, a[0]);
+        e.mem.set_u32(a[0], proxy);
+        ret(a[0])
+    });
+    e.register(0x00b0_fb80, |_, _| Ret::default());
+    e.register(0x00ec_78f1, |_, a| ret(a[0]));
+    e.register(0x00ec_7894, |_, a| -> Ret { panic!("thrown {:#x}", a[1]) });
+}
+
+/// A `std::vector` object with a proxy and `values` (elements of `size` bytes), room for
+/// `spare` more elements; no storage at all for an empty, spare-less one.
+fn checked_vector(e: &mut Engine, values: &[u32], size: u32, spare: u32) -> u32 {
+    let vector = block(e, 0x18, &[]);
+    let proxy = e.mem.alloc(4);
+    e.mem.set_u32(proxy, vector);
+    e.mem.set_u32(vector, proxy);
+    let count = values.len() as u32;
+    if count + spare > 0 {
+        let storage = e.mem.alloc((count + spare) * size);
+        for (i, value) in values.iter().enumerate() {
+            let at = storage + size * i as u32;
+            if size == 2 {
+                e.mem.set_u16(at, *value as u16);
+            } else {
+                e.mem.set_u32(at, *value);
+            }
+        }
+        e.mem.set_u32(vector + 0x0c, storage);
+        e.mem.set_u32(vector + 0x10, storage + count * size);
+        e.mem
+            .set_u32(vector + 0x14, storage + (count + spare) * size);
+    }
+    vector
+}
+
+/// A block holding one 16-bit value.
+fn checked_value16(e: &mut Engine, value: u16) -> u32 {
+    let at = e.mem.alloc(4);
+    e.mem.set_u16(at, value);
+    at
+}
+
+/// A block holding one 32-bit value.
+fn checked_value32(e: &mut Engine, value: u32) -> u32 {
+    let at = e.mem.alloc(4);
+    e.mem.set_u32(at, value);
+    at
+}
+
+/// One assignment case (`which`), for a vector of `size`-byte elements.
+fn assignment_case(e: &mut Engine, which: u32, size: u32) -> Vec<u32> {
+    match which {
+        0 => {
+            let a = checked_vector(e, &[1, 2], size, 0);
+            vec![a, a]
+        }
+        1 => {
+            let a = checked_vector(e, &[1, 2], size, 0);
+            let empty = checked_vector(e, &[], size, 0);
+            vec![a, empty]
+        }
+        2 => {
+            let a = checked_vector(e, &[1], size, 0);
+            let long = checked_vector(e, &[7, 8, 9], size, 0);
+            vec![a, long]
+        }
+        3 => {
+            // Exactly the room the source needs: the elements are copied over and the rest
+            // constructed after them, without a new buffer.
+            let a = checked_vector(e, &[1], size, 2);
+            let long = checked_vector(e, &[7, 8, 9], size, 0);
+            vec![a, long]
+        }
+        _ => {
+            let a = checked_vector(e, &[1, 2, 3], size, 0);
+            let short = checked_vector(e, &[5], size, 0);
+            vec![a, short]
+        }
+    }
+}
+
+#[test]
+fn run_b32410_short_push_back() {
+    Diff::new(entry!(0x00b3_2410, run_b32410::fn_00b32410(Ptr, u32)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            let spare = if c.word(0) != 0 { 1 } else { 0 };
+            let vector = checked_vector(e, &[1, 2], 2, spare);
+            let value = checked_value16(e, 7);
+            vec![vector, value]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_clear() {
+    Diff::new(entry!(0x00b3_2540, run_b32410::fn_00b32540(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            let values: &[u32] = if c.word(0) != 0 { &[1, 2, 3] } else { &[] };
+            vec![checked_vector(e, values, 2, 0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_word_constructor() {
+    Diff::new(entry!(0x00b3_2600, run_b32410::fn_00b32600(Ptr, u32, u32)))
+        .tree()
+        .inputs(&[Input::Of(&[0, 3])])
+        .setup(|e, c| {
+            vector_world(e);
+            let vector = checked_vector(e, &[], 4, 0);
+            let value = checked_value32(e, 0x55);
+            vec![vector, c.word(0), value]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_word_insert_one() {
+    Diff::new(entry!(
+        0x00b3_3240,
+        run_b32410::fn_00b33240(Ptr, Ptr, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let out = block(e, 8, &[]);
+        if c.word(0) != 0 {
+            let vector = checked_vector(e, &[1, 2, 3], 4, 1);
+            let proxy = e.mem.u32(vector);
+            let first = e.mem.u32(vector + 0x0c);
+            vec![vector, out, proxy, first + 4, 0xabcd]
+        } else {
+            let vector = checked_vector(e, &[], 4, 0);
+            let proxy = e.mem.u32(vector);
+            vec![vector, out, proxy, 0, 1]
+        }
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_destructor() {
+    Diff::new(entry!(0x00b3_3370, run_b32410::fn_00b33370(Ptr)))
+        .tree()
+        .setup(|e, _| {
+            vector_world(e);
+            vec![checked_vector(e, &[1, 2], 4, 0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_word_resize() {
+    Diff::new(entry!(0x00b3_33e0, run_b32410::fn_00b333e0(Ptr, u32, u32)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            if c.word(0) != 0 {
+                vec![checked_vector(e, &[1, 2], 4, 0), 5, 0x77]
+            } else {
+                vec![checked_vector(e, &[1, 2, 3, 4], 4, 0), 2, 0x77]
+            }
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_word_erase() {
+    Diff::new(entry!(
+        0x00b3_35c0,
+        run_b32410::fn_00b335c0(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let vector = checked_vector(e, &[1, 2, 3, 4], 4, 0);
+        let proxy = e.mem.u32(vector);
+        let first = e.mem.u32(vector + 0x0c);
+        let out = block(e, 8, &[]);
+        vec![vector, out, proxy, first + 4, proxy, first + 12]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_default_constructor() {
+    Diff::new(entry!(0x00b3_36a0, run_b32410::fn_00b336a0(Ptr) -> Ptr))
+        .tree()
+        .setup(|e, _| {
+            vector_world(e);
+            vec![block(e, 0x18, &[])]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_destructor() {
+    Diff::new(entry!(0x00b3_3780, run_b32410::fn_00b33780(Ptr)))
+        .tree()
+        .setup(|e, _| {
+            vector_world(e);
+            vec![checked_vector(e, &[1, 2], 2, 0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_resize() {
+    Diff::new(entry!(0x00b3_37f0, run_b32410::fn_00b337f0(Ptr, u32, u32)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            if c.word(0) != 0 {
+                vec![checked_vector(e, &[1, 2], 2, 0), 4, 7]
+            } else {
+                vec![checked_vector(e, &[1, 2, 3, 4], 2, 0), 2, 7]
+            }
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_insert_one() {
+    Diff::new(entry!(
+        0x00b3_39d0,
+        run_b32410::fn_00b339d0(Ptr, Ptr, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let out = block(e, 8, &[]);
+        if c.word(0) != 0 {
+            let vector = checked_vector(e, &[1, 3], 2, 1);
+            let proxy = e.mem.u32(vector);
+            let first = e.mem.u32(vector + 0x0c);
+            let value = checked_value16(e, 2);
+            vec![vector, out, proxy, first + 2, value]
+        } else {
+            let vector = checked_vector(e, &[], 2, 0);
+            let proxy = e.mem.u32(vector);
+            let value = checked_value16(e, 2);
+            vec![vector, out, proxy, 0, value]
+        }
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_erase() {
+    Diff::new(entry!(
+        0x00b3_3af0,
+        run_b32410::fn_00b33af0(Ptr, Ptr, u32, u32, u32, u32) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let vector = checked_vector(e, &[1, 2, 3, 4], 2, 0);
+        let proxy = e.mem.u32(vector);
+        let first = e.mem.u32(vector + 0x0c);
+        let out = block(e, 8, &[]);
+        vec![vector, out, proxy, first + 2, proxy, first + 6]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_buy() {
+    Diff::new(entry!(0x00b3_4cd0, run_b32410::fn_00b34cd0(Ptr, u32) -> bool))
+        .tree()
+        .inputs(&[Input::Of(&[0, 3, 0x8000_0000])])
+        .setup(|e, c| {
+            vector_world(e);
+            vec![block(e, 0x18, &[]), c.word(0)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_tidy() {
+    Diff::new(entry!(0x00b3_4d90, run_b32410::fn_00b34d90(Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            let values: &[u32] = if c.word(0) != 0 { &[1, 2] } else { &[] };
+            vec![checked_vector(e, values, 2, 1)]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_insert_n() {
+    Diff::new(entry!(
+        0x00b3_4e10,
+        run_b32410::fn_00b34e10(Ptr, u32, u32, u32, u32)
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        vector_world(e);
+        let value = checked_value16(e, 5);
+        match c.word(0) {
+            0 => {
+                let vector = checked_vector(e, &[1, 2], 2, 0);
+                let proxy = e.mem.u32(vector);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, proxy, first + 2, 2, value]
+            }
+            1 => {
+                let vector = checked_vector(e, &[1, 2], 2, 3);
+                let proxy = e.mem.u32(vector);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, proxy, first + 2, 3, value]
+            }
+            2 => {
+                let vector = checked_vector(e, &[1, 2, 3], 2, 2);
+                let proxy = e.mem.u32(vector);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, proxy, first + 2, 1, value]
+            }
+            3 => {
+                let vector = checked_vector(e, &[1, 2], 2, 0);
+                let proxy = e.mem.u32(vector);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, proxy, first + 2, 0, value]
+            }
+            _ => {
+                let vector = checked_vector(e, &[1, 2], 2, 0);
+                let proxy = e.mem.u32(vector);
+                let first = e.mem.u32(vector + 0x0c);
+                vec![vector, proxy, first, 0x7fff_ffff, value]
+            }
+        }
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_fill_construction() {
+    Diff::new(entry!(
+        0x00b3_5580,
+        run_b32410::fn_00b35580(Ptr, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let vector = checked_vector(e, &[], 2, 0);
+        let destination = e.mem.alloc(8);
+        let value = checked_value16(e, 5);
+        vec![vector, destination, 3, value]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_copy_constructor() {
+    Diff::new(entry!(
+        0x00b3_55d0,
+        run_b32410::fn_00b355d0(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let source = checked_vector(e, &[4, 5, 6], 4, 0);
+        let this = block(e, 0x18, &[]);
+        vec![this, source]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_copy_constructor() {
+    Diff::new(entry!(
+        0x00b3_57d0,
+        run_b32410::fn_00b357d0(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let source = checked_vector(e, &[4, 5, 6], 2, 0);
+        let this = block(e, 0x18, &[]);
+        vec![this, source]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_iterator_advance() {
+    Diff::new(entry!(0x00b3_59d0, run_b32410::fn_00b359d0(Ptr, u32) -> Ptr))
+        .tree()
+        .inputs(&[Input::Of(&[0, 1, 2])])
+        .setup(|e, c| {
+            vector_world(e);
+            let vector = checked_vector(e, &[1, 2, 3, 4], 2, 0);
+            let proxy = e.mem.u32(vector);
+            let first = e.mem.u32(vector + 0x0c);
+            let iterator = block(e, 8, &[]);
+            match c.word(0) {
+                0 => {
+                    // Exactly to the last pointer: the upper check allows equality.
+                    e.mem.set_u32(iterator, proxy);
+                    e.mem.set_u32(iterator + 4, first);
+                    vec![iterator, 4]
+                }
+                1 => {
+                    e.mem.set_u32(iterator, proxy);
+                    e.mem.set_u32(iterator + 4, first);
+                    vec![iterator, 5]
+                }
+                _ => {
+                    // A null proxy: the code reads the container's fields through address 0.
+                    e.map(0, 0x1000);
+                    e.mem.set_u32(iterator, 0);
+                    e.mem.set_u32(iterator + 4, first);
+                    vec![iterator, 1]
+                }
+            }
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_copy() {
+    Diff::new(entry!(
+        0x00b3_5c30,
+        run_b32410::fn_00b35c30(u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2])])
+    .setup(|e, c| {
+        vector_world(e);
+        let source = block(e, 8, &[0x0002_0001, 0x0004_0003]);
+        let destination = e.mem.alloc(8);
+        match c.word(0) {
+            0 => vec![source, source + 6, destination],
+            1 => vec![source, source, destination],
+            _ => vec![source + 6, source, destination],
+        }
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_fill_wrapper() {
+    Diff::new(entry!(
+        0x00b3_5ca0,
+        run_b32410::fn_00b35ca0(u32, u32, u32, u32)
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let destination = e.mem.alloc(16);
+        let value = checked_value32(e, 0xfeed);
+        vec![destination, 3, value, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_backward_copy() {
+    Diff::new(entry!(
+        0x00b3_5e60,
+        run_b32410::fn_00b35e60(u32, u32, u32) -> u32
+    ))
+    .tree()
+    .setup(|e, _| {
+        vector_world(e);
+        let block = e.mem.alloc(16);
+        for i in 0..4 {
+            e.mem.set_u16(block + 2 * i, i as u16 + 1);
+        }
+        vec![block, block + 6, block + 8]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_allocator() {
+    Diff::new(entry!(0x00b3_5f00, run_b32410::fn_00b35f00(u32, u32) -> u32))
+        .tree()
+        .inputs(&[Input::Of(&[0, 4])])
+        .setup(|e, c| {
+            vector_world(e);
+            vec![c.word(0), 0]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_checked_short_copy() {
+    Diff::new(entry!(
+        0x00b3_62c0,
+        run_b32410::fn_00b362c0(u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let source = block(e, 8, &[0x0002_0009, 0x0004_0008]);
+        let destination = e.mem.alloc(8);
+        let last = if c.word(0) != 0 { source + 4 } else { source };
+        vec![0, source, 0, last, destination, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_assignment() {
+    Diff::new(entry!(
+        0x00b3_6330,
+        run_b32410::fn_00b36330(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        vector_world(e);
+        assignment_case(e, c.word(0), 4)
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_short_assignment() {
+    Diff::new(entry!(
+        0x00b3_6600,
+        run_b32410::fn_00b36600(Ptr, Ptr) -> Ptr
+    ))
+    .tree()
+    .inputs(&[Input::Of(&[0, 1, 2, 3, 4])])
+    .setup(|e, c| {
+        vector_world(e);
+        assignment_case(e, c.word(0), 2)
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_fill() {
+    Diff::new(entry!(0x00b3_6b10, run_b32410::fn_00b36b10(u32, u32, u32)))
+        .tree()
+        .setup(|e, _| {
+            vector_world(e);
+            let destination = e.mem.alloc(16);
+            let value = checked_value32(e, 0x1234_5678);
+            vec![destination, 3, value]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_fill() {
+    Diff::new(entry!(0x00b3_6b80, run_b32410::fn_00b36b80(u32, u32, u32)))
+        .tree()
+        .setup(|e, _| {
+            vector_world(e);
+            let destination = e.mem.alloc(8);
+            let value = checked_value16(e, 0x1234);
+            vec![destination, 3, value]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_unchecked_copy() {
+    Diff::new(entry!(
+        0x00b3_6ef0,
+        run_b32410::fn_00b36ef0(u32, u32, u32, u32) -> u32
+    ))
+    .tree()
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        vector_world(e);
+        let source = block(e, 8, &[0x0002_0003, 0x0004_0005]);
+        let destination = e.mem.alloc(8);
+        let last = if c.word(0) != 0 { source + 2 } else { source };
+        vec![source, last, destination, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn run_b32410_word_swap() {
+    Diff::new(entry!(0x00b3_6f60, run_b32410::fn_00b36f60(Ptr, Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            let a = checked_vector(e, &[1, 2], 4, 0);
+            if c.word(0) != 0 {
+                let b = checked_vector(e, &[3, 4, 5], 4, 1);
+                vec![a, b]
+            } else {
+                vec![a, a]
+            }
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn run_b32410_short_swap() {
+    Diff::new(entry!(0x00b3_7190, run_b32410::fn_00b37190(Ptr, Ptr)))
+        .tree()
+        .inputs(&[Input::Flag])
+        .setup(|e, c| {
+            vector_world(e);
+            let a = checked_vector(e, &[1, 2], 2, 0);
+            if c.word(0) != 0 {
+                let b = checked_vector(e, &[3, 4, 5], 2, 1);
+                vec![a, b]
+            } else {
+                vec![a, a]
+            }
+        })
+        .run()
+        .assert_same();
+}
+
 /// A map object built by its translated constructor.
 fn idv_new_map(e: &mut Engine) -> u32 {
     let map = block(e, 0x20, &[]);
@@ -11120,11 +11855,9 @@ fn speedtree_treeengine_build_leaf_lods() {
             Input::Of(&[0, 1]),
             Input::Of(&[0x3f80_0000]),
         ])
-        .translation_calls_plainly(&[0x00b355d0])
         .max_calls(100_000)
         .setup(|e, c| {
             tree_engine_world(e);
-            e.register(0x00b3_6330, |e, a| logged(e, a, 0x6330));
             e.register(0x00b4_0ad0, |e, a| logged(e, a, 0x0ad0));
             e.register(0x00b1_7f50, |e, a| logged(e, a, 0x7f50));
             e.register(0x0040_1030, |e, a| logged(e, a, 0x1030));

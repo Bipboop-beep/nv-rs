@@ -41,6 +41,7 @@ pub mod layout;
 pub mod leafinfo;
 pub mod leaflod;
 pub mod random;
+pub mod run_b32410;
 pub mod speedtreert_a;
 pub mod speedtreert_b;
 pub mod speedtreert_c;
@@ -122,6 +123,39 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b1_5600, branch::clear_flares(Ptr)),
         entry!(0x00b1_6950, branch::int_range(u32, u32, u32, u32, u8) -> u32),
         entry!(0x00b3_2350, branch::clear_ints(Ptr)),
+        // the Xbox PDB unit `SpeedTree/run_00b32410`: the checked-iterator `std::vector` code for
+        // 16-bit and 32-bit elements.
+        entry!(0x00b3_2410, run_b32410::fn_00b32410(Ptr, u32)),
+        entry!(0x00b3_2540, run_b32410::fn_00b32540(Ptr)),
+        entry!(0x00b3_2600, run_b32410::fn_00b32600(Ptr, u32, u32)),
+        entry!(0x00b3_3240, run_b32410::fn_00b33240(Ptr, Ptr, u32, u32, u32) -> Ptr),
+        entry!(0x00b3_3370, run_b32410::fn_00b33370(Ptr)),
+        entry!(0x00b3_33e0, run_b32410::fn_00b333e0(Ptr, u32, u32)),
+        entry!(0x00b3_35c0, run_b32410::fn_00b335c0(Ptr, Ptr, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00b3_36a0, run_b32410::fn_00b336a0(Ptr) -> Ptr),
+        entry!(0x00b3_3780, run_b32410::fn_00b33780(Ptr)),
+        entry!(0x00b3_37f0, run_b32410::fn_00b337f0(Ptr, u32, u32)),
+        entry!(0x00b3_39d0, run_b32410::fn_00b339d0(Ptr, Ptr, u32, u32, u32) -> Ptr),
+        entry!(0x00b3_3af0, run_b32410::fn_00b33af0(Ptr, Ptr, u32, u32, u32, u32) -> Ptr),
+        entry!(0x00b3_4cd0, run_b32410::fn_00b34cd0(Ptr, u32) -> bool),
+        entry!(0x00b3_4d90, run_b32410::fn_00b34d90(Ptr)),
+        entry!(0x00b3_4e10, run_b32410::fn_00b34e10(Ptr, u32, u32, u32, u32)),
+        entry!(0x00b3_5580, run_b32410::fn_00b35580(Ptr, u32, u32, u32) -> u32),
+        entry!(0x00b3_55d0, run_b32410::fn_00b355d0(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_57d0, run_b32410::fn_00b357d0(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_59d0, run_b32410::fn_00b359d0(Ptr, u32) -> Ptr),
+        entry!(0x00b3_5c30, run_b32410::fn_00b35c30(u32, u32, u32) -> u32),
+        entry!(0x00b3_5ca0, run_b32410::fn_00b35ca0(u32, u32, u32, u32)),
+        entry!(0x00b3_5e60, run_b32410::fn_00b35e60(u32, u32, u32) -> u32),
+        entry!(0x00b3_5f00, run_b32410::fn_00b35f00(u32, u32) -> u32),
+        entry!(0x00b3_62c0, run_b32410::fn_00b362c0(u32, u32, u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_6330, run_b32410::fn_00b36330(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_6600, run_b32410::fn_00b36600(Ptr, Ptr) -> Ptr),
+        entry!(0x00b3_6b10, run_b32410::fn_00b36b10(u32, u32, u32)),
+        entry!(0x00b3_6b80, run_b32410::fn_00b36b80(u32, u32, u32)),
+        entry!(0x00b3_6ef0, run_b32410::fn_00b36ef0(u32, u32, u32, u32) -> u32),
+        entry!(0x00b3_6f60, run_b32410::fn_00b36f60(Ptr, Ptr)),
+        entry!(0x00b3_7190, run_b32410::fn_00b37190(Ptr, Ptr)),
         // the Xbox PDB unit `SpeedTree/billboardleaf`: the leaf's lifetime, lighting, colour, parse
         // and the file-access byte read.
         entry!(0x00b3_f070, billboardleaf::cbillboard_leaf_scalar_deleting_destructor(Ptr<layout::CBillboardLeaf>, u32) -> Ptr<layout::CBillboardLeaf>),
