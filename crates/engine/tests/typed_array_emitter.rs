@@ -7,7 +7,7 @@ use engine_typed::particles::{array_emitter, PARTICLES};
 
 // These other families have their own direct-call tests. Keep their calls by
 // address here so the fixtures can supply deterministic random draws and allocations.
-const EXTERNAL: &[u32] = [
+const EXTERNAL: &[u32] = &[
     0x00ec_adb8,
     0x00aa_13e0,
     0x00aa_1460,
@@ -146,6 +146,8 @@ fn setup(e: &mut Engine, c: &Case) -> World {
             e.mem.set_f32(obj + 0x68 + 16 * i, 1.0);
         }
         e.mem.set_f32(vel, 3.0);
+        // The input velocity is (3, 0, 0). Keep the CRT square root outside this fixture.
+        e.register(0x0045_7990, |e, a| e.mem.f32(a[0]).into_ret());
         e.mem.set_u32(table + 24, 0x00ff_3000);
         e.mem.set_u32(table + 0x90, 0x00ff_3020);
         e.register(0x00ff_3020, |_, _| 3u32.into_ret());
@@ -190,6 +192,7 @@ fn setup(e: &mut Engine, c: &Case) -> World {
 fn construct() {
     Diff::new(entry!(0x00c6_1b10, array_emitter::construct(Ptr) -> Ptr))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -207,6 +210,7 @@ fn compute_volume_initial_position_and_velocity() {
         array_emitter::compute_volume_initial_position_and_velocity(Ptr, u32, u32, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -221,6 +225,7 @@ fn compute_volume_initial_position_and_velocity() {
 fn create_clone() {
     Diff::new(entry!(0x00c6_1bc0, array_emitter::create_clone(Ptr, u32) -> Ptr))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -238,6 +243,7 @@ fn copy_members() {
         array_emitter::copy_members(Ptr, Ptr, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -252,6 +258,7 @@ fn copy_members() {
 fn process_clone() {
     Diff::new(entry!(0x00c6_1cc0, array_emitter::process_clone(Ptr, u32)))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -270,6 +277,7 @@ fn process_clone() {
 fn create() {
     Diff::new(entry!(0x00c6_1e70, array_emitter::create() -> Ptr))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -284,6 +292,7 @@ fn create() {
 fn load_binary() {
     Diff::new(entry!(0x00c6_1ef0, array_emitter::load_binary(Ptr, Ptr)))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -301,6 +310,7 @@ fn post_link_object() {
         array_emitter::post_link_object(Ptr, Ptr)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -318,6 +328,7 @@ fn get_viewer_strings() {
         array_emitter::get_viewer_strings(Ptr, Ptr)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -332,6 +343,7 @@ fn get_viewer_strings() {
 fn get_viewer_string() {
     Diff::new(entry!(0x00c6_2090, array_emitter::get_viewer_string(Ptr, u32, u32) -> u32))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -346,6 +358,7 @@ fn get_viewer_string() {
 fn setup_array() {
     Diff::new(entry!(0x00c6_2140, array_emitter::setup_array(Ptr)))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -363,6 +376,7 @@ fn set_object_pointers() {
         array_emitter::set_object_pointers(Ptr, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -380,6 +394,7 @@ fn get_a_point() {
         array_emitter::get_a_point(Ptr, u32, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -397,6 +412,7 @@ fn object_point() {
         array_emitter::object_point(Ptr, u32, u32, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -416,6 +432,7 @@ fn vertex_point() {
         array_emitter::vertex_point(Ptr, u32, u32, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -435,6 +452,7 @@ fn set_emitter_obj() {
         array_emitter::set_emitter_obj(Ptr, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -449,6 +467,7 @@ fn set_emitter_obj() {
 fn scalar_deleting_destructor() {
     Diff::new(entry!(0x00c6_2800, array_emitter::scalar_deleting_destructor(Ptr, u32) -> Ptr))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -466,6 +485,7 @@ fn destroy_array() {
         array_emitter::destroy_array(Ptr<NiTArray>)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -483,6 +503,7 @@ fn resize_objects() {
         array_emitter::resize_objects(Ptr<NiTArray>, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -500,6 +521,7 @@ fn set_at() {
         array_emitter::set_at(Ptr<NiTArray>, u32, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -519,6 +541,7 @@ fn append() {
         array_emitter::append(Ptr<NiTArray>, u32) -> u32
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -539,6 +562,7 @@ fn remove_at() {
         array_emitter::remove_at(Ptr<NiTArray>, u32, u32) -> u32
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -556,6 +580,7 @@ fn ni_t_array_remove_all() {
         array_emitter::ni_t_array_remove_all(Ptr<NiTArray>)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -570,6 +595,7 @@ fn ni_t_array_remove_all() {
 fn compact() {
     Diff::new(entry!(0x00c6_3030, array_emitter::compact(Ptr<NiTArray>)))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -590,6 +616,7 @@ fn ni_t_primitive_array_scalar_deleting_destructor() {
         ) -> Ptr<NiTArray>
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -607,6 +634,7 @@ fn init_array() {
         array_emitter::init_array(Ptr<NiTArray>, u16, u16) -> Ptr<NiTArray>
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
@@ -621,6 +649,7 @@ fn init_array() {
 fn delete_extra() {
     Diff::new(entry!(0x00c6_32f0, array_emitter::delete_extra(Ptr, u32) -> Ptr))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -635,6 +664,7 @@ fn delete_extra() {
 fn extra_rtti() {
     Diff::new(entry!(0x00c6_32e0, array_emitter::extra_rtti(Ptr) -> u32))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -649,6 +679,7 @@ fn extra_rtti() {
 fn emitter_rtti() {
     Diff::new(entry!(0x00c6_3320, array_emitter::emitter_rtti(Ptr) -> u32))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -663,6 +694,7 @@ fn emitter_rtti() {
 fn link_object() {
     Diff::new(entry!(0x00c6_1f10, array_emitter::link_object(Ptr, Ptr)))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -677,6 +709,7 @@ fn link_object() {
 fn register_streamables() {
     Diff::new(entry!(0x00c6_1f60, array_emitter::register_streamables(Ptr, Ptr) -> u8))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -691,6 +724,7 @@ fn register_streamables() {
 fn save_binary() {
     Diff::new(entry!(0x00c6_1f80, array_emitter::save_binary(Ptr, Ptr)))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -705,6 +739,7 @@ fn save_binary() {
 fn is_equal() {
     Diff::new(entry!(0x00c6_1fa0, array_emitter::is_equal(Ptr, Ptr) -> u8))
         .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
         .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
@@ -724,6 +759,7 @@ fn selection_crosses_an_index_boundary_only_on_main() {
         array_emitter::get_a_point(Ptr, u32, u32)
     ))
     .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
     .goes_by_address(EXTERNAL)
     .control_words(&[
         engine_core::typed::MAIN_THREAD,
