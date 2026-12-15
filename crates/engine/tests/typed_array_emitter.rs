@@ -5,6 +5,30 @@ use engine_core::typed::diff::{Case, Diff, Input};
 use engine_core::types::NiTArray;
 use engine_typed::particles::{array_emitter, PARTICLES};
 
+// These other families have their own direct-call tests. Keep their calls by
+// address here so the fixtures can supply deterministic random draws and allocations.
+const EXTERNAL: &[u32] = [
+    0x00ec_adb8,
+    0x00aa_13e0,
+    0x00aa_1460,
+    0x00ec_6130,
+    0x00ec_658f,
+    0x00aa_1070,
+    0x00aa_10f0,
+    0x0045_bb20,
+    0x004b_4500,
+    0x0043_9ef0,
+    0x0043_9e90,
+    0x0045_7990,
+    0x0043_9180,
+    0x006e_5cc0,
+    0x0096_a610,
+    0x00a5_bdd0,
+    0x00a5_9c60,
+    0x00a8_9af0,
+    0x0096_ae90,
+];
+
 struct World {
     em: u32,
     ctx: u32,
@@ -25,7 +49,7 @@ fn setup(e: &mut Engine, c: &Case) -> World {
     let ctx = e.mem.alloc(0x100);
     let dst = e.mem.alloc(0x100);
     let arr = em + 0x5c;
-    let base = e.mem.alloc(16);
+    let base = e.mem.alloc(31 * 4);
     let obj = e.mem.alloc(0x100);
     let table = e.mem.alloc(0x100);
     let slot = e.mem.alloc(4);
@@ -60,18 +84,20 @@ fn setup(e: &mut Engine, c: &Case) -> World {
     e.mem.set_u32(0x0120_43c4, kind & 1);
     // Base class operations, stream and viewer calls, and allocator releases.
     for addr in [
-        0x00c3_1b40,
         0x00c2_f4f0,
-        0x00c3_1b60,
-        0x00c3_1b80,
         0x00c3_1af0,
         0x00c3_1b10,
-        0x00c3_1c90,
-        0x00c3_1b20,
-        0x00c3_1db0,
         0x00c3_1750,
         0x00a8_9af0,
-        0x00a5_3c30,
+        0x00c2_23b0,
+        0x00a6_45b0,
+        0x00c2_d6d0,
+        0x00a6_3430,
+        0x00c3_17e0,
+        0x00c2_2530,
+        0x00c2_2780,
+        0x0096_ad30,
+        0x0096_ae90,
         0x00aa_10f0,
         0x00aa_1460,
         0x00aa_4060,
@@ -86,9 +112,52 @@ fn setup(e: &mut Engine, c: &Case) -> World {
     ] {
         e.register(addr, |_, _| Ret::default());
     }
+    e.map(0x0120_2000, 4096);
+    e.mem.set_u32(ctx, table);
+    e.mem.set_u32(table + 0x30, 0x00ff_3010);
+    e.register(0x00c2_26a0, |_, _| true.into_ret());
+    e.register_double(0x00a5_3c30, move |e, a| {
+        let found = a[1] == em || (a[1] == obj && kind != 0);
+        if found {
+            e.mem.set_u32(a[2], if a[1] == em { dst } else { obj });
+        }
+        found.into_ret()
+    });
     e.register_double(0x00a5_bdd0, move |_, _| kind.into_ret());
-    e.register_double(0x00ec_adb8, move |_, _| (kind * 10922).into_ret());
-    e.register(0x004b_4500, |_, a| a[2].into_ret());
+    e.register_double(0x00ec_adb8, move |_, _| {
+        (if kind == 3 { 32767u32 } else { kind * 10922 }).into_ret()
+    });
+    // Give the geometry a real vertex buffer. A null geometry, vertices alone,
+    // and vertices with normals take different paths.
+    if populated {
+        let data = e.mem.alloc(0x40);
+        let vertices = e.mem.alloc(36);
+        let normals = e.mem.alloc(36);
+        e.mem.set_u32(obj + 0xb8, data);
+        e.mem.set_u32(data, table);
+        e.mem.set_u32(data + 0x20, vertices);
+        if kind != 2 {
+            e.mem.set_u32(data + 0x24, normals);
+        }
+        for i in 0..3 {
+            e.mem
+                .set_f32(vertices + 12 * i, [1.0, 2.0, 3.0][i as usize]);
+            e.mem.set_f32(normals + 12 * i + 4, 1.0);
+            e.mem.set_f32(obj + 0x68 + 16 * i, 1.0);
+        }
+        e.mem.set_f32(vel, 3.0);
+        e.mem.set_u32(table + 24, 0x00ff_3000);
+        e.mem.set_u32(table + 0x90, 0x00ff_3020);
+        e.register(0x00ff_3020, |_, _| 3u32.into_ret());
+    }
+    if kind >= 2 {
+        let parent = e.mem.alloc(0x100);
+        e.mem.set_f32(parent + 0x8c, -1.0);
+        e.mem.set_u32(obj + 0x18, parent);
+        if populated {
+            e.mem.set_u32(em + 0x10, obj);
+        }
+    }
     e.register(0x00aa_1070, |e, a| e.mem.alloc(a[0].max(4)).into_ret());
     e.register(0x00aa_13e0, |e, a| e.mem.alloc(a[0]).into_ret());
     e.register(0x00aa_3e40, |e, a| e.mem.alloc(a[1]).into_ret());
@@ -121,10 +190,10 @@ fn setup(e: &mut Engine, c: &Case) -> World {
 fn construct() {
     Diff::new(entry!(0x00c6_1b10, array_emitter::construct(Ptr) -> Ptr))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, .. } = world;
+            let World { em, .. } = setup(e, c);
             vec![em]
         })
         .run()
@@ -138,10 +207,10 @@ fn compute_volume_initial_position_and_velocity() {
         array_emitter::compute_volume_initial_position_and_velocity(Ptr, u32, u32, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { em, pos, vel, .. } = world;
+        let World { em, pos, vel, .. } = setup(e, c);
         vec![em, 0, pos, vel]
     })
     .run()
@@ -152,10 +221,10 @@ fn compute_volume_initial_position_and_velocity() {
 fn create_clone() {
     Diff::new(entry!(0x00c6_1bc0, array_emitter::create_clone(Ptr, u32) -> Ptr))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, ctx, .. } = world;
+            let World { em, ctx, .. } = setup(e, c);
             vec![em, ctx]
         })
         .run()
@@ -169,10 +238,10 @@ fn copy_members() {
         array_emitter::copy_members(Ptr, Ptr, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { em, dst, ctx, .. } = world;
+        let World { em, dst, ctx, .. } = setup(e, c);
         vec![em, dst, ctx]
     })
     .run()
@@ -183,10 +252,14 @@ fn copy_members() {
 fn process_clone() {
     Diff::new(entry!(0x00c6_1cc0, array_emitter::process_clone(Ptr, u32)))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, ctx, .. } = world;
+            let World { em, ctx, dst, .. } = setup(e, c);
+            for offset in (0..16).step_by(4) {
+                e.mem
+                    .set_u32(dst + 0x5c + offset, e.mem.u32(em + 0x5c + offset));
+            }
             vec![em, ctx]
         })
         .run()
@@ -197,10 +270,10 @@ fn process_clone() {
 fn create() {
     Diff::new(entry!(0x00c6_1e70, array_emitter::create() -> Ptr))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { .. } = world;
+            setup(e, c);
             vec![]
         })
         .run()
@@ -211,10 +284,10 @@ fn create() {
 fn load_binary() {
     Diff::new(entry!(0x00c6_1ef0, array_emitter::load_binary(Ptr, Ptr)))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, ctx, .. } = world;
+            let World { em, ctx, .. } = setup(e, c);
             vec![em, ctx]
         })
         .run()
@@ -228,10 +301,10 @@ fn post_link_object() {
         array_emitter::post_link_object(Ptr, Ptr)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { em, ctx, .. } = world;
+        let World { em, ctx, .. } = setup(e, c);
         vec![em, ctx]
     })
     .run()
@@ -245,10 +318,10 @@ fn get_viewer_strings() {
         array_emitter::get_viewer_strings(Ptr, Ptr)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { em, ctx, .. } = world;
+        let World { em, ctx, .. } = setup(e, c);
         vec![em, ctx]
     })
     .run()
@@ -259,10 +332,10 @@ fn get_viewer_strings() {
 fn get_viewer_string() {
     Diff::new(entry!(0x00c6_2090, array_emitter::get_viewer_string(Ptr, u32, u32) -> u32))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, ctx, kind, .. } = world;
+            let World { em, ctx, kind, .. } = setup(e, c);
             vec![em, ctx, kind]
         })
         .run()
@@ -273,10 +346,10 @@ fn get_viewer_string() {
 fn setup_array() {
     Diff::new(entry!(0x00c6_2140, array_emitter::setup_array(Ptr)))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, .. } = world;
+            let World { em, .. } = setup(e, c);
             vec![em]
         })
         .run()
@@ -290,10 +363,10 @@ fn set_object_pointers() {
         array_emitter::set_object_pointers(Ptr, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { em, obj, .. } = world;
+        let World { em, obj, .. } = setup(e, c);
         vec![em, obj]
     })
     .run()
@@ -307,10 +380,10 @@ fn get_a_point() {
         array_emitter::get_a_point(Ptr, u32, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { em, pos, vel, .. } = world;
+        let World { em, pos, vel, .. } = setup(e, c);
         vec![em, pos, vel]
     })
     .run()
@@ -324,12 +397,12 @@ fn object_point() {
         array_emitter::object_point(Ptr, u32, u32, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
         let World {
             em, obj, pos, vel, ..
-        } = world;
+        } = setup(e, c);
         vec![em, obj, pos, vel]
     })
     .run()
@@ -343,12 +416,12 @@ fn vertex_point() {
         array_emitter::vertex_point(Ptr, u32, u32, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
         let World {
             em, obj, pos, vel, ..
-        } = world;
+        } = setup(e, c);
         vec![em, obj, pos, vel]
     })
     .run()
@@ -362,10 +435,10 @@ fn set_emitter_obj() {
         array_emitter::set_emitter_obj(Ptr, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { em, obj, .. } = world;
+        let World { em, obj, .. } = setup(e, c);
         vec![em, obj]
     })
     .run()
@@ -376,10 +449,10 @@ fn set_emitter_obj() {
 fn scalar_deleting_destructor() {
     Diff::new(entry!(0x00c6_2800, array_emitter::scalar_deleting_destructor(Ptr, u32) -> Ptr))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, kind, .. } = world;
+            let World { em, kind, .. } = setup(e, c);
             vec![em, kind]
         })
         .run()
@@ -393,10 +466,10 @@ fn destroy_array() {
         array_emitter::destroy_array(Ptr<NiTArray>)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { arr, .. } = world;
+        let World { arr, .. } = setup(e, c);
         vec![arr]
     })
     .run()
@@ -410,10 +483,10 @@ fn resize_objects() {
         array_emitter::resize_objects(Ptr<NiTArray>, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { arr, kind, .. } = world;
+        let World { arr, kind, .. } = setup(e, c);
         vec![arr, kind]
     })
     .run()
@@ -427,12 +500,12 @@ fn set_at() {
         array_emitter::set_at(Ptr<NiTArray>, u32, u32)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
         let World {
             arr, kind, slot, ..
-        } = world;
+        } = setup(e, c);
         vec![arr, kind, slot]
     })
     .run()
@@ -446,10 +519,13 @@ fn append() {
         array_emitter::append(Ptr<NiTArray>, u32) -> u32
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { arr, slot, .. } = world;
+        let World { arr, slot, .. } = setup(e, c);
+        if c.word(1) != 0 {
+            e.mem.set_u16(arr + 8, 3);
+        }
         vec![arr, slot]
     })
     .run()
@@ -463,10 +539,10 @@ fn remove_at() {
         array_emitter::remove_at(Ptr<NiTArray>, u32, u32) -> u32
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { arr, out, kind, .. } = world;
+        let World { arr, out, kind, .. } = setup(e, c);
         vec![arr, out, kind]
     })
     .run()
@@ -480,10 +556,10 @@ fn ni_t_array_remove_all() {
         array_emitter::ni_t_array_remove_all(Ptr<NiTArray>)
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { arr, .. } = world;
+        let World { arr, .. } = setup(e, c);
         vec![arr]
     })
     .run()
@@ -494,10 +570,10 @@ fn ni_t_array_remove_all() {
 fn compact() {
     Diff::new(entry!(0x00c6_3030, array_emitter::compact(Ptr<NiTArray>)))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { arr, .. } = world;
+            let World { arr, .. } = setup(e, c);
             vec![arr]
         })
         .run()
@@ -514,10 +590,10 @@ fn ni_t_primitive_array_scalar_deleting_destructor() {
         ) -> Ptr<NiTArray>
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { arr, kind, .. } = world;
+        let World { arr, kind, .. } = setup(e, c);
         vec![arr, kind]
     })
     .run()
@@ -531,10 +607,10 @@ fn init_array() {
         array_emitter::init_array(Ptr<NiTArray>, u16, u16) -> Ptr<NiTArray>
     ))
     .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
     .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
     .setup(|e, c| {
-        let world = setup(e, c);
-        let World { arr, kind, .. } = world;
+        let World { arr, kind, .. } = setup(e, c);
         vec![arr, kind, 2]
     })
     .run()
@@ -545,10 +621,10 @@ fn init_array() {
 fn delete_extra() {
     Diff::new(entry!(0x00c6_32f0, array_emitter::delete_extra(Ptr, u32) -> Ptr))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, kind, .. } = world;
+            let World { em, kind, .. } = setup(e, c);
             vec![em, kind]
         })
         .run()
@@ -559,10 +635,10 @@ fn delete_extra() {
 fn extra_rtti() {
     Diff::new(entry!(0x00c6_32e0, array_emitter::extra_rtti(Ptr) -> u32))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, .. } = world;
+            let World { em, .. } = setup(e, c);
             vec![em]
         })
         .run()
@@ -573,10 +649,10 @@ fn extra_rtti() {
 fn emitter_rtti() {
     Diff::new(entry!(0x00c6_3320, array_emitter::emitter_rtti(Ptr) -> u32))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, .. } = world;
+            let World { em, .. } = setup(e, c);
             vec![em]
         })
         .run()
@@ -587,10 +663,10 @@ fn emitter_rtti() {
 fn link_object() {
     Diff::new(entry!(0x00c6_1f10, array_emitter::link_object(Ptr, Ptr)))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, ctx, .. } = world;
+            let World { em, ctx, .. } = setup(e, c);
             vec![em, ctx]
         })
         .run()
@@ -601,10 +677,10 @@ fn link_object() {
 fn register_streamables() {
     Diff::new(entry!(0x00c6_1f60, array_emitter::register_streamables(Ptr, Ptr) -> u8))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, ctx, .. } = world;
+            let World { em, ctx, .. } = setup(e, c);
             vec![em, ctx]
         })
         .run()
@@ -615,10 +691,10 @@ fn register_streamables() {
 fn save_binary() {
     Diff::new(entry!(0x00c6_1f80, array_emitter::save_binary(Ptr, Ptr)))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, ctx, .. } = world;
+            let World { em, ctx, .. } = setup(e, c);
             vec![em, ctx]
         })
         .run()
@@ -629,12 +705,40 @@ fn save_binary() {
 fn is_equal() {
     Diff::new(entry!(0x00c6_1fa0, array_emitter::is_equal(Ptr, Ptr) -> u8))
         .family(&PARTICLES)
+        .goes_by_address(EXTERNAL)
         .inputs(&[Input::Of(&[0, 1, 2, 3]), Input::Flag])
         .setup(|e, c| {
-            let world = setup(e, c);
-            let World { em, ctx, .. } = world;
+            let World { em, ctx, .. } = setup(e, c);
             vec![em, ctx]
         })
         .run()
         .assert_same();
+}
+
+// 1057 / 32767 stored as a float, times 31, is just below one at
+// 53 bits. At 24 bits the multiplication rounds to one.
+#[test]
+fn selection_crosses_an_index_boundary_only_on_main() {
+    Diff::new(entry!(
+        0x00c6_2390,
+        array_emitter::get_a_point(Ptr, u32, u32)
+    ))
+    .family(&PARTICLES)
+    .goes_by_address(EXTERNAL)
+    .control_words(&[
+        engine_core::typed::MAIN_THREAD,
+        engine_core::typed::OTHER_THREADS,
+    ])
+    .inputs(&[Input::Of(&[2]), Input::Of(&[1])])
+    .setup(|e, c| {
+        let World {
+            em, arr, pos, vel, ..
+        } = setup(e, c);
+        e.mem.set_u16(arr + 8, 31);
+        e.mem.set_u16(arr + 10, 31);
+        e.register(0x00ec_adb8, |_, _| 1057u32.into_ret());
+        vec![em, pos, vel]
+    })
+    .run()
+    .assert_same();
 }
