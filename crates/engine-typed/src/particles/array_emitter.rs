@@ -735,9 +735,8 @@ pub fn scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr 
     this
 }
 
-// Typed from 00c62890
-/// Restore the base vtable before releasing the slot storage.
-pub fn destroy_array(e: &mut Engine, this: Objects) {
+/// Restore the base vtable before releasing the slot storage without dispatching `00c62890`.
+fn destroy_array_body(e: &mut Engine, this: Objects) {
     e.mem.set_u32(this.addr(), PRIMITIVE_ARRAY_VTABLE);
     let base = e.get(this, NiTArray::m_pBase);
     typed_call!(
@@ -745,6 +744,12 @@ pub fn destroy_array(e: &mut Engine, this: Objects) {
         0x00aa_10f0,
         crate::dispatch::object_callbacks::release(e, crate::word_as(base))
     );
+}
+
+// Typed from 00c62890
+/// Restore the base vtable before releasing the slot storage.
+pub fn destroy_array(e: &mut Engine, this: Objects) {
+    destroy_array_body(e, this);
 }
 
 /// The slot holds a pointer other than null (the code compares it with a null local
@@ -1004,7 +1009,7 @@ pub fn ni_t_primitive_array_scalar_deleting_destructor(
     this: Objects,
     flags: u32,
 ) -> Objects {
-    typed_call!(FAMILY, 0x00c6_2890, destroy_array(e, this));
+    destroy_array_body(e, this);
     if flags & 1 != 0 {
         e.call(MEMORY_MANAGER_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }

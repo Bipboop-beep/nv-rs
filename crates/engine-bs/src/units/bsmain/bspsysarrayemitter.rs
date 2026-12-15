@@ -720,13 +720,18 @@ pub fn bs_psys_array_emitter_scalar_deleting_destructor(
     this
 }
 
+/// Shared body for `00c62890` and `00c63210`: restore the base vtable and free the storage.
+fn destroy_primitive_array(e: &mut Engine, this: Objects) {
+    e.mem.set_u32(this.addr(), PRIMITIVE_ARRAY_VTABLE);
+    let base = e.get(this, NiTArray::m_pBase);
+    e.call(NI_FREE, &args![base]);
+}
+
 // Translated from 00c62890 (decompiled, FalloutNV.exe 1.4.0.525)
 /// Unnamed in the engine map: the `NiTPrimitiveArray<NiPointer<NiAVObject>>` destructor
 /// body. Its vtable, then its storage freed (`00aa10f0`).
 pub fn fn_00c62890(e: &mut Engine, this: Objects) {
-    e.mem.set_u32(this.addr(), PRIMITIVE_ARRAY_VTABLE);
-    let base = e.get(this, NiTArray::m_pBase);
-    e.call(NI_FREE, &args![base]);
+    destroy_primitive_array(e, this);
 }
 
 /// The slot holds a pointer other than null (the code compares it with a null local
@@ -955,7 +960,7 @@ pub fn ni_t_primitive_array_scalar_deleting_destructor(
     this: Objects,
     flags: u32,
 ) -> Objects {
-    e.call(0x00c6_2890, &args![this]);
+    destroy_primitive_array(e, this);
     if flags & 1 != 0 {
         e.call(MEMORY_MANAGER_DEALLOCATE, &args![MEMORY_MANAGER, this]);
     }

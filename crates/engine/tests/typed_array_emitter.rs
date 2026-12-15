@@ -815,3 +815,152 @@ fn selection_crosses_an_index_boundary_only_on_main() {
     .run()
     .assert_same();
 }
+
+// Leave the rest of the particles family off so the override stays installed
+// on every run. Only the deleting destructor is under test here.
+#[test]
+fn deleting_destructor_bypasses_array_destructor_override() {
+    Diff::new(entry!(
+        0x00c6_3210,
+        array_emitter::ni_t_primitive_array_scalar_deleting_destructor(
+            Ptr<NiTArray>,
+            u32,
+        ) -> Ptr<NiTArray>
+    ))
+    .goes_by_address(&[0x00aa_10f0, 0x00c6_2890])
+    .inputs(&[Input::Flag])
+    .setup(|e, c| {
+        let arr = e.mem.alloc(16);
+        let storage = e.mem.alloc(8);
+        e.mem.set_u32(arr + 4, storage);
+        e.register(0x00c6_2890, |_, _| panic!("00c63210 dispatched 00c62890"));
+        e.register_double(0x00aa_10f0, move |e, a| {
+            assert_eq!(e.mem.u32(arr), 0x010c_377c);
+            assert_eq!(a[0], storage);
+            Ret::default()
+        });
+        e.register_double(0x00aa_4060, move |_, a| {
+            assert_eq!(a[1], arr);
+            Ret::default()
+        });
+        vec![arr, c.word(0)]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn object_point_skips_target_scale_zero_and_one() {
+    Diff::new(entry!(
+        0x00c6_2470,
+        array_emitter::object_point(Ptr, u32, u32, u32)
+    ))
+    .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
+    .goes_by_address(EXTERNAL)
+    .inputs(&[Input::Of(&[2]), Input::Of(&[1]), Input::Of(&[0, 1])])
+    .setup(|e, c| {
+        let World {
+            em, obj, pos, vel, ..
+        } = setup(e, c);
+        let scale = if c.word(2) == 0 { 0.0 } else { 1.0 };
+        e.mem.set_f32(obj + 0x98, scale);
+        e.register(0x0043_9180, |_, _| {
+            panic!("object_point scaled position for target scale 0 or 1")
+        });
+        vec![em, obj, pos, vel]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn set_at_clears_occupied_slot() {
+    Diff::new(entry!(
+        0x00c6_2b90,
+        array_emitter::set_at(Ptr<NiTArray>, u32, u32)
+    ))
+    .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
+    .goes_by_address(EXTERNAL)
+    .inputs(&[Input::Of(&[0, 1]), Input::Of(&[1])])
+    .setup(|e, c| {
+        let World {
+            arr, kind, slot, ..
+        } = setup(e, c);
+        e.mem.set_u32(slot, 0);
+        vec![arr, kind, slot]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn process_clone_returns_on_emitter_lookup_miss() {
+    Diff::new(entry!(0x00c6_1cc0, array_emitter::process_clone(Ptr, u32)))
+        .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
+        .goes_by_address(EXTERNAL)
+        .inputs(&[Input::Of(&[0]), Input::Of(&[0])])
+        .setup(|e, c| {
+            let World { em, ctx, .. } = setup(e, c);
+            e.register(0x00a5_3c30, |_, _| false.into_ret());
+            vec![em, ctx]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn create_returns_null_on_allocation_failure() {
+    Diff::new(entry!(0x00c6_1e70, array_emitter::create() -> Ptr))
+        .family(&PARTICLES)
+        .family(&engine_core::typed::leaf::LEAVES)
+        .goes_by_address(EXTERNAL)
+        .inputs(&[Input::Of(&[0]), Input::Of(&[0])])
+        .setup(|e, c| {
+            setup(e, c);
+            e.register(0x00aa_13e0, |_, _| 0u32.into_ret());
+            vec![]
+        })
+        .run()
+        .assert_same();
+}
+
+#[test]
+fn create_clone_with_empty_source_on_allocation_failure() {
+    Diff::new(entry!(
+        0x00c6_1bc0,
+        array_emitter::create_clone(Ptr, u32) -> Ptr
+    ))
+    .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
+    .goes_by_address(EXTERNAL)
+    .inputs(&[Input::Of(&[0]), Input::Of(&[0])])
+    .setup(|e, c| {
+        let World { em, ctx, .. } = setup(e, c);
+        e.register(0x00aa_13e0, |_, _| 0u32.into_ret());
+        vec![em, ctx]
+    })
+    .run()
+    .assert_same();
+}
+
+#[test]
+fn resize_objects_keeps_unchanged_capacity() {
+    Diff::new(entry!(
+        0x00c6_28c0,
+        array_emitter::resize_objects(Ptr<NiTArray>, u32)
+    ))
+    .family(&PARTICLES)
+    .family(&engine_core::typed::leaf::LEAVES)
+    .goes_by_address(EXTERNAL)
+    .inputs(&[Input::Of(&[0]), Input::Flag])
+    .setup(|e, c| {
+        let World { arr, .. } = setup(e, c);
+        let cap = u32::from(e.mem.u16(arr + 8));
+        vec![arr, cap]
+    })
+    .run()
+    .assert_same();
+}
