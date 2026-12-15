@@ -42,6 +42,13 @@ struct World {
     kind: u32,
 }
 
+fn store_string(e: &mut Engine, array: u32, index: u16, slot: u32) {
+    assert!(index < e.mem.u16(array + 8));
+    let base = e.mem.u32(array + 4);
+    e.mem.set_u32(base + 4 * u32::from(index), e.mem.u32(slot));
+    e.mem.set_u16(array + 10, index + 1);
+}
+
 fn setup(e: &mut Engine, c: &Case) -> World {
     let kind = c.word(0);
     let populated = c.word(1) != 0;
@@ -57,6 +64,17 @@ fn setup(e: &mut Engine, c: &Case) -> World {
     let pos = e.mem.alloc(12);
     let vel = e.mem.alloc(12);
     e.mem.set_u32(em + 0x58, kind);
+    // A node with one missing child and one leaf exercises reverse traversal.
+    let children = e.mem.alloc(8);
+    let child = e.mem.alloc(0x100);
+    let leaf_table = e.mem.alloc(0x20);
+    e.mem.set_u32(child, leaf_table);
+    e.mem.set_u32(child + 4, 1);
+    e.mem.set_u32(leaf_table + 12, 0x00ff_3010);
+    e.mem.set_u32(leaf_table + 24, 0x00ff_3000);
+    e.mem.set_u32(children + 4, child);
+    e.mem.set_u32(obj + 0xa0, children);
+    e.mem.set_u16(obj + 0xa6, 2);
     e.mem.set_u32(arr + 4, base);
     e.mem.set_u16(arr + 8, 4);
     e.mem.set_u16(arr + 14, 2);
@@ -96,8 +114,6 @@ fn setup(e: &mut Engine, c: &Case) -> World {
         0x00c3_17e0,
         0x00c2_2530,
         0x00c2_2780,
-        0x0096_ad30,
-        0x0096_ae90,
         0x00aa_10f0,
         0x00aa_1460,
         0x00aa_4060,
@@ -105,7 +121,6 @@ fn setup(e: &mut Engine, c: &Case) -> World {
         0x00a5_9c60,
         0x00a7_d330,
         0x00a7_d5e0,
-        0x0096_a610,
         0x00ec_6130,
         0x0040_6d00,
         0x00a7_b300,
@@ -114,6 +129,20 @@ fn setup(e: &mut Engine, c: &Case) -> World {
     }
     e.map(0x0120_2000, 4096);
     e.mem.set_u32(ctx, table);
+    // Viewer strings use ctx as a NiTArray. Reserve space for the base
+    // strings, the class and type, and one name per populated slot.
+    e.mem.set_u32(ctx + 4, ctx + 0x20);
+    e.mem.set_u16(ctx + 8, 8);
+    e.register(0x0096_ae90, |e, a| {
+        let index = u16::try_from(a[1]).unwrap();
+        store_string(e, a[0], index, a[2]);
+        Ret::default()
+    });
+    e.register(0x0096_a610, |e, a| {
+        let index = e.mem.u16(a[0] + 10);
+        store_string(e, a[0], index, a[1]);
+        Ret::default()
+    });
     e.mem.set_u32(table + 0x30, 0x00ff_3010);
     e.register(0x00c2_26a0, |_, _| true.into_ret());
     e.register_double(0x00a5_3c30, move |e, a| {
@@ -123,7 +152,9 @@ fn setup(e: &mut Engine, c: &Case) -> World {
         }
         found.into_ret()
     });
-    e.register_double(0x00a5_bdd0, move |_, _| kind.into_ret());
+    e.register_double(0x00a5_bdd0, move |_, _| {
+        (if kind == 1 { obj } else { 0 }).into_ret()
+    });
     e.register_double(0x00ec_adb8, move |_, _| {
         (if kind == 3 { 32767u32 } else { kind * 10922 }).into_ret()
     });
@@ -267,6 +298,12 @@ fn process_clone() {
                 e.mem
                     .set_u32(dst + 0x5c + offset, e.mem.u32(em + 0x5c + offset));
             }
+            let slots = e.mem.alloc(16);
+            let source = e.mem.u32(em + 0x60);
+            for offset in (0..16).step_by(4) {
+                e.mem.set_u32(slots + offset, e.mem.u32(source + offset));
+            }
+            e.mem.set_u32(dst + 0x60, slots);
             vec![em, ctx]
         })
         .run()
