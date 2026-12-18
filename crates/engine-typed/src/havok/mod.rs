@@ -111,6 +111,7 @@ pub mod dictionary_operations;
 pub mod native_data_objects;
 pub mod data_object_utilities;
 pub mod debug_display_ops;
+pub mod command_and_memory_ops;
 pub mod hinge_constraints;
 pub mod constraints_and_entities;
 pub mod streams_and_strings;
@@ -1711,6 +1712,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(native_data_objects::funcs());
     all.extend(data_object_utilities::funcs());
     all.extend(debug_display_ops::funcs());
+    all.extend(command_and_memory_ops::funcs());
     all.extend(hinge_constraints::funcs());
     all.extend(constraints_and_entities::funcs());
     all.extend(streams_and_strings::funcs());
