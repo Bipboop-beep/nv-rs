@@ -110,7 +110,7 @@ fn step_write(e: &mut Engine, this: u32, frame: u32) {
     e.mem.set_u32(map + 4, 0);
     e.mem.set_u32(map + 8, 0xffff_ffff);
     let allocator = router_allocator(e);
-    e.call(MAP_RESERVE, &args![map, allocator, 0u32]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00cb_1fe0, crate::havok::matrix_and_memory_ops::hkmap_group::hk_map_base_u32_reserve(e,crate::word_as(map),crate::word_as(allocator),crate::word_as(0u32)));
     typed_call!(
         FAMILY,
         0x00e0_f6e0,
@@ -259,7 +259,6 @@ const LAYOUT_RULES: u32 = 0x010d_6ae8;
 
 
 
-const MAP_RESERVE: u32 = 0x00cb_1fe0;
 
 const STRING_MAP_CLASS: u32 = 0x0126_c830;
 
