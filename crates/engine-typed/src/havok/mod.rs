@@ -113,6 +113,7 @@ pub mod data_object_utilities;
 pub mod debug_display_ops;
 pub mod command_and_memory_ops;
 pub mod convex_hull_setup;
+pub mod convex_hull_geometry;
 pub mod hinge_constraints;
 pub mod constraints_and_entities;
 pub mod streams_and_strings;
@@ -1715,6 +1716,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(debug_display_ops::funcs());
     all.extend(command_and_memory_ops::funcs());
     all.extend(convex_hull_setup::funcs());
+    all.extend(convex_hull_geometry::funcs());
     all.extend(hinge_constraints::funcs());
     all.extend(constraints_and_entities::funcs());
     all.extend(streams_and_strings::funcs());
