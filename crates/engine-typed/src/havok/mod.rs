@@ -124,6 +124,7 @@ pub mod memory_and_packfiles;
 pub mod extended_mesh_and_constraints;
 pub mod mopp_compilation;
 pub mod path_and_plane_constraints;
+pub mod handle_and_word_helpers;
 pub mod hinge_constraints;
 pub mod constraints_and_entities;
 pub mod streams_and_strings;
@@ -1737,6 +1738,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(extended_mesh_and_constraints::funcs());
     all.extend(mopp_compilation::funcs());
     all.extend(path_and_plane_constraints::funcs());
+    all.extend(handle_and_word_helpers::funcs());
     all.extend(hinge_constraints::funcs());
     all.extend(constraints_and_entities::funcs());
     all.extend(streams_and_strings::funcs());
