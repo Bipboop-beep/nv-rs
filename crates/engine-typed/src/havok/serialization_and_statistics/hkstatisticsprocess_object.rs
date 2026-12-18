@@ -210,10 +210,7 @@ fn step_write(e: &mut Engine, this: u32, frame: u32) {
     let data = e.mem.u32(array_at);
     e.mem.set_u8(end.wrapping_add(data), 0);
     e.call(LAYOUT_RULES_COPY, &args![layout, LAYOUT_RULES]);
-    e.call(
-        WRITE_OBJECT,
-        &args![writer, layout, 1u32, 0u32, strings, STRING_MAP_CLASS, c],
-    );
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00e0_bd40, crate::havok::memory_and_packfiles::hkobjectserialize_link::write_object(e,crate::word_as(writer),crate::word_as(layout),crate::word_as(1u32),crate::word_as(0u32),crate::word_as(strings),crate::word_as(STRING_MAP_CLASS),crate::word_as(c)));
     e.mem.set_u32(writer, ARRAY_STREAM_WRITER_VTABLE);
 
     if e.mem.u32(writer + 0x10) == 0 && e.mem.u32(writer + 8) != 0 {
@@ -264,7 +261,6 @@ const STRING_MAP_CLASS: u32 = 0x0126_c830;
 
 
 
-const WRITE_OBJECT: u32 = 0x00e0_bd40;
 
 fn drop_ranges(e: &mut Engine, a: u32, b: u32) -> u32 {
     for array in [b, a] {
@@ -315,7 +311,7 @@ fn write_ranges(e: &mut Engine, this: u32, a: u32, b: u32, total: i32) {
         .wrapping_add(0xd);
     e.call(OARCHIVE_WRITE_32U, &args![archive, packet]);
     let archive = e.mem.u32(this + 0xc);
-    e.call(OARCHIVE_WRITE_BYTE, &args![archive, 0xau32]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d6_05d0, crate::havok::memory_and_packfiles::hkoarchive_callback::writes_the_low_byte(e,crate::word_as(archive),crate::word_as(0xau32)));
     let archive = e.mem.u32(this + 0xc);
     e.call(OARCHIVE_WRITE_32, &args![archive, layout_size]);
     if layout_size > 0 {
@@ -355,7 +351,6 @@ fn write_ranges(e: &mut Engine, this: u32, a: u32, b: u32, total: i32) {
 
 
 
-const OARCHIVE_WRITE_BYTE: u32 = 0x00d6_05d0;
 
 
 // Typed from 00ddc1c0

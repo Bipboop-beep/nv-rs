@@ -13,7 +13,6 @@ fn router_allocator(e: &mut Engine) -> u32 {
 
 
 
-const OARCHIVE_WRITE_BYTE: u32 = 0x00d6_05d0;
 
 
 const STRING_LEN: u32 = 0x00cb_10d0;
@@ -55,7 +54,7 @@ pub fn hk_server_process_handler_register_process(
     let archive = e.mem.u32(this + 0x10);
     e.call(OARCHIVE_WRITE_32, &args![archive, length.wrapping_add(7)]);
     let archive = e.mem.u32(this + 0x10);
-    e.call(OARCHIVE_WRITE_BYTE, &args![archive, 0xc0u32]);
+    engine_core::typed_call!(crate::havok::FAMILY, 0x00d6_05d0, crate::havok::memory_and_packfiles::hkoarchive_callback::writes_the_low_byte(e,crate::word_as(archive),crate::word_as(0xc0u32)));
     let archive = e.mem.u32(this + 0x10);
     e.call(OARCHIVE_WRITE_32, &args![archive, id]);
     let archive = e.mem.u32(this + 0x10);
