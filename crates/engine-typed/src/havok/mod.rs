@@ -106,6 +106,7 @@ pub mod spline_and_track_analysis;
 pub mod binary_serialization;
 pub mod class_metadata;
 pub mod class_and_stream_ops;
+pub mod dictionary_core;
 pub mod hinge_constraints;
 pub mod constraints_and_entities;
 pub mod streams_and_strings;
@@ -1701,6 +1702,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(binary_serialization::funcs());
     all.extend(class_metadata::funcs());
     all.extend(class_and_stream_ops::funcs());
+    all.extend(dictionary_core::funcs());
     all.extend(hinge_constraints::funcs());
     all.extend(constraints_and_entities::funcs());
     all.extend(streams_and_strings::funcs());
