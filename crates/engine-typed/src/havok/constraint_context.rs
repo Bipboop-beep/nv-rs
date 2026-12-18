@@ -2353,10 +2353,7 @@ pub fn hkpbvtreestreamagent_install_table_and_call(
     match kind {
         1 => {
             let agent = component_allocate_agent(e, ARGUMENT_2);
-            e.call(
-                0x00d4_40f0,
-                &args![agent, body_a, body_b, input, contact_mgr],
-            )
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(agent),crate::word_as(body_a),crate::word_as(body_b),crate::word_as(input),crate::word_as(contact_mgr)); registers agent, body_a, body_b, input, contact_mgr)
             .u32()
         }
         0 | CASE => {
@@ -2419,10 +2416,7 @@ pub fn hkpbvtreestreamagent_install_table_and_call_2(
     match kind {
         1 => {
             let agent = component_allocate_agent(e, ARGUMENT_2);
-            e.call(
-                0x00d4_40f0,
-                &args![agent, body_b, body_a, input, contact_mgr],
-            );
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(agent),crate::word_as(body_b),crate::word_as(body_a),crate::word_as(input),crate::word_as(contact_mgr)));
             e.mem.set_u32(agent, RECORD);
             agent
         }
@@ -2677,8 +2671,7 @@ pub fn hkpconvexlistagent_construct(
     let (a1, a2, a3) = (first.addr(), second.addr(), third.addr());
     if fourth == 0 {
         let block = component_allocate_block(e, ARGUMENT);
-        return e
-            .call(0x00d4_40f0, &args![block, a1, a2, a3, 0u32])
+        return engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a1),crate::word_as(a2),crate::word_as(a3),crate::word_as(0u32)); registers block, a1, a2, a3, 0u32)
             .ptr::<()>();
     }
     let owner = e.mem.u32(a3 + FIELD_10);
@@ -2696,7 +2689,7 @@ pub fn hkpconvexlistagent_construct(
         }
         1 => {
             let block = component_allocate_block(e, ARGUMENT);
-            e.call(0x00d4_40f0, &args![block, a1, a2, a3, fourth])
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a1),crate::word_as(a2),crate::word_as(a3),crate::word_as(fourth)); registers block, a1, a2, a3, fourth)
                 .ptr::<()>()
         }
         CASE => {
@@ -2738,7 +2731,7 @@ pub fn hkpconvexlistagent_construct_2(
     let (a1, a2, a3) = (first.addr(), second.addr(), third.addr());
     if fourth == 0 {
         let block = component_allocate_block(e, ARGUMENT);
-        e.call(0x00d4_40f0, &args![block, a2, a1, a3, 0u32]);
+        engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a2),crate::word_as(a1),crate::word_as(a3),crate::word_as(0u32)));
         e.mem.set_u32(block, SIMPLE_AGENT_VTABLE);
         return Ptr::<()>::new(block);
     }
@@ -2758,7 +2751,7 @@ pub fn hkpconvexlistagent_construct_2(
         }
         1 => {
             let block = component_allocate_block(e, ARGUMENT);
-            e.call(0x00d4_40f0, &args![block, a2, a1, a3, fourth]);
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a2),crate::word_as(a1),crate::word_as(a3),crate::word_as(fourth)));
             e.mem.set_u32(block, SIMPLE_AGENT_VTABLE);
             Ptr::<()>::new(block)
         }
@@ -2802,8 +2795,7 @@ pub fn hkpconvexlistagent_construct_3(
     let (a1, a2, a3) = (first.addr(), second.addr(), third.addr());
     if fourth == 0 {
         let block = component_allocate_block(e, ARGUMENT);
-        return e
-            .call(0x00d4_40f0, &args![block, a1, a2, a3, 0u32])
+        return engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a1),crate::word_as(a2),crate::word_as(a3),crate::word_as(0u32)); registers block, a1, a2, a3, 0u32)
             .ptr::<()>();
     }
     let owner = e.mem.u32(a3 + FIELD_10);
@@ -2821,7 +2813,7 @@ pub fn hkpconvexlistagent_construct_3(
         }
         1 => {
             let block = component_allocate_block(e, ARGUMENT);
-            e.call(0x00d4_40f0, &args![block, a1, a2, a3, fourth])
+            engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a1),crate::word_as(a2),crate::word_as(a3),crate::word_as(fourth)); registers block, a1, a2, a3, fourth)
                 .ptr::<()>()
         }
         CASE => {
@@ -2847,7 +2839,7 @@ pub fn hkpconvexlistagent_construct_3(
                 }
                 1 => {
                     let block = component_allocate_block(e, ARGUMENT);
-                    e.call(0x00d4_40f0, &args![block, a2, a1, a3, fourth]);
+                    engine_core::typed_call!(crate::havok::FAMILY, 0x00d4_40f0, crate::havok::group_index_helpers::support_93_with_no_keys_returns_this_without_checking_dispatch::with_no_keys_returns_this_without_checking(e,crate::word_as(block),crate::word_as(a2),crate::word_as(a1),crate::word_as(a3),crate::word_as(fourth)));
                     e.mem.set_u32(block, SIMPLE_AGENT_VTABLE);
                     Ptr::<()>::new(block)
                 }
