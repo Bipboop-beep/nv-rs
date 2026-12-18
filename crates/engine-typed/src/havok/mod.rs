@@ -128,6 +128,7 @@ pub mod handle_and_word_helpers;
 pub mod pair_sorting_helpers;
 pub mod group_index_helpers;
 pub mod array_growth_helpers;
+pub mod world_slot_helpers;
 pub mod hinge_constraints;
 pub mod constraints_and_entities;
 pub mod streams_and_strings;
@@ -1745,6 +1746,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(pair_sorting_helpers::funcs());
     all.extend(group_index_helpers::funcs());
     all.extend(array_growth_helpers::funcs());
+    all.extend(world_slot_helpers::funcs());
     all.extend(hinge_constraints::funcs());
     all.extend(constraints_and_entities::funcs());
     all.extend(streams_and_strings::funcs());
