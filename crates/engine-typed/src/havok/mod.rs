@@ -102,6 +102,7 @@ pub mod triangle_and_weapon_shapes;
 pub mod aabb_tree_ops;
 pub mod animation_and_bounds;
 pub mod animation_and_ragdoll;
+pub mod spline_and_track_analysis;
 pub mod hinge_constraints;
 pub mod constraints_and_entities;
 pub mod streams_and_strings;
@@ -1693,6 +1694,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(aabb_tree_ops::funcs());
     all.extend(animation_and_bounds::funcs());
     all.extend(animation_and_ragdoll::funcs());
+    all.extend(spline_and_track_analysis::funcs());
     all.extend(hinge_constraints::funcs());
     all.extend(constraints_and_entities::funcs());
     all.extend(streams_and_strings::funcs());
