@@ -6599,6 +6599,7 @@ fn world_bhk_world_init_system() {
             1 => prepare_init_system_builds_the_havok_system_once(e, 1),
             _ => unreachable!(),
         })
+        .goes_by_address(&[0x00cd_0a60])
         .run()
         .assert_same();
 }
@@ -6684,6 +6685,7 @@ fn world_bhk_world_scale_solver_info() {
 _=>unreachable!(),
 }
     })
+    .goes_by_address(&[0x00cb_fef0])
     .run()
     .assert_same();
 }

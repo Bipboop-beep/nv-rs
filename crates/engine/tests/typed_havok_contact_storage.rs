@@ -2098,6 +2098,7 @@ mod hkpsavecontactpointsutil_scene {
             let _frame = e.next_stack_local(0x2c);
             args![converter, bodies, 1 + case.word(0) as i32, container].to_vec()
         })
+        .goes_by_address(&[0x00cb_1fe0, 0x00cb_1870, 0x00cb_18f0])
         .run()
         .assert_same();
     }
@@ -2784,11 +2785,8 @@ mod hkpshapedisplayviewer_scene {
 
     const DIAGNOSTIC_SINK: u32 = 0x0126_8360;
 
-    const DISPLAY_CONVEX_CONSTRUCTOR: u32 = 0x00de_1d20;
 
-    const MAP_GET_WITH_DEFAULT: u32 = 0x00cb_1930;
 
-    const MAP_INSERT: u32 = 0x00cb_1870;
 
     const REMOVE_PROPERTY: u32 = 0x00cd_2a50;
 
@@ -2804,7 +2802,6 @@ mod hkpshapedisplayviewer_scene {
     fn rig(e: &mut Engine, log: &Log, options: [u8; 6]) -> Rig {
         memory(e, log);
         properties(e, log);
-        maps(e, log);
         let handler = object_with_slots(e, log, HANDLER, &[4, 8, 0xc, 0x10, 0x14, 0x48, 0x4c]);
         let viewer = e.mem.alloc(0x100);
         e.mem.set_u32(viewer + 0x18, handler);
@@ -2824,21 +2821,15 @@ mod hkpshapedisplayviewer_scene {
         e.set_global(PROCESS_ID, PROCESS);
         let sink = object_with_slots(e, log, SINK, &[0xc]);
         e.set_global(DIAGNOSTIC_SINK, sink);
-        let vtable = e.mem.alloc(0x10);
-        e.mem.set_u32(vtable, GEOMETRY_DESTRUCTOR);
+        e.map(0x010d_8000, 0x1000);
+        e.mem.set_u32(0x010d_80e8, GEOMETRY_DESTRUCTOR);
         log_double(e, log, GEOMETRY_DESTRUCTOR, 0);
-        let constructions = Rc::clone(log);
-        e.register_double(DISPLAY_CONVEX_CONSTRUCTOR, move |e, a| {
-            constructions
-                .borrow_mut()
-                .push((DISPLAY_CONVEX_CONSTRUCTOR, a.to_vec()));
-            e.mem.set_u32(a[0], vtable);
-            e.mem.set_u32(a[0] + 8, 0x99);
-            Ret {
-                eax: a[0],
-                ..Ret::default()
-            }
-        });
+        for map in [listener + 0x14, listener + 0x20, listener + 0x2c] {
+            let slots = e.mem.alloc(64);
+            e.mem.write(slots, &[0xff; 64]);
+            e.mem.set_u32(map, slots);
+            e.mem.set_u32(map + 8, 7);
+        }
         for address in [
             BUILDER_ENVIRONMENT,
             BUILDER_CONSTRUCTOR,
@@ -2860,35 +2851,7 @@ mod hkpshapedisplayviewer_scene {
 
     const WORLD: u32 = 0x4444;
 
-    fn maps(e: &mut Engine, log: &Log) -> MapState {
-        let state: MapState = Rc::new(RefCell::new(HashMap::new()));
-        let get_state = Rc::clone(&state);
-        let get_log = Rc::clone(log);
-        e.register_double(MAP_GET_WITH_DEFAULT, move |_, a| {
-            get_log
-                .borrow_mut()
-                .push((MAP_GET_WITH_DEFAULT, a.to_vec()));
-            Ret {
-                eax: get_state
-                    .borrow()
-                    .get(&(a[0], a[1]))
-                    .copied()
-                    .unwrap_or(a[2]),
-                ..Ret::default()
-            }
-        });
-        let insert_state = Rc::clone(&state);
-        let insert_log = Rc::clone(log);
-        e.register_double(MAP_INSERT, move |_, a| {
-            insert_log.borrow_mut().push((MAP_INSERT, a.to_vec()));
-            insert_state.borrow_mut().insert((a[0], a[2]), a[3]);
-            Ret::default()
-        });
-        state
-    }
 
-    use std::collections::HashMap;
-    type MapState = Rc<RefCell<HashMap<(u32, u32), u32>>>;
 
     #[test]
     fn hkp_shape_display_viewer_synchronize_transforms() {
@@ -2964,6 +2927,7 @@ mod hkpshapedisplayviewer_scene {
             let at = e.mem.alloc(0x100);
             args![at, processes].to_vec()
         })
+        .goes_by_address(&[0x00cb_1fe0])
         .run()
         .assert_same();
     }
@@ -3004,6 +2968,7 @@ mod hkpshapedisplayviewer_scene {
             0x00de_0f90,
             0x00d6_6180,
         ])
+        .goes_by_address(&[0x00cb_1930, 0x00cb_1870])
         .run()
         .assert_same();
     }
@@ -3439,11 +3404,8 @@ mod hkpshapedisplayviewer_utility {
 
     const DIAGNOSTIC_SINK: u32 = 0x0126_8360;
 
-    const DISPLAY_CONVEX_CONSTRUCTOR: u32 = 0x00de_1d20;
 
-    const MAP_GET_WITH_DEFAULT: u32 = 0x00cb_1930;
 
-    const MAP_INSERT: u32 = 0x00cb_1870;
 
     const REMOVE_PROPERTY: u32 = 0x00cd_2a50;
 
@@ -3461,7 +3423,6 @@ mod hkpshapedisplayviewer_utility {
     fn rig(e: &mut Engine, log: &Log, options: [u8; 6]) -> Rig {
         memory(e, log);
         properties(e, log);
-        maps(e, log);
         let handler = object_with_slots(e, log, HANDLER, &[4, 8, 0xc, 0x10, 0x14, 0x48, 0x4c]);
         let viewer = e.mem.alloc(0x100);
         e.mem.set_u32(viewer + 0x18, handler);
@@ -3481,21 +3442,15 @@ mod hkpshapedisplayviewer_utility {
         e.set_global(PROCESS_ID, PROCESS);
         let sink = object_with_slots(e, log, SINK, &[0xc]);
         e.set_global(DIAGNOSTIC_SINK, sink);
-        let vtable = e.mem.alloc(0x10);
-        e.mem.set_u32(vtable, GEOMETRY_DESTRUCTOR);
+        e.map(0x010d_8000, 0x1000);
+        e.mem.set_u32(0x010d_80e8, GEOMETRY_DESTRUCTOR);
         log_double(e, log, GEOMETRY_DESTRUCTOR, 0);
-        let constructions = Rc::clone(log);
-        e.register_double(DISPLAY_CONVEX_CONSTRUCTOR, move |e, a| {
-            constructions
-                .borrow_mut()
-                .push((DISPLAY_CONVEX_CONSTRUCTOR, a.to_vec()));
-            e.mem.set_u32(a[0], vtable);
-            e.mem.set_u32(a[0] + 8, 0x99);
-            Ret {
-                eax: a[0],
-                ..Ret::default()
-            }
-        });
+        for map in [listener + 0x14, listener + 0x20, listener + 0x2c] {
+            let slots = e.mem.alloc(64);
+            e.mem.write(slots, &[0xff; 64]);
+            e.mem.set_u32(map, slots);
+            e.mem.set_u32(map + 8, 7);
+        }
         for address in [
             BUILDER_ENVIRONMENT,
             BUILDER_CONSTRUCTOR,
@@ -3523,32 +3478,6 @@ mod hkpshapedisplayviewer_utility {
 
     const WORLD: u32 = 0x4444;
 
-    fn maps(e: &mut Engine, log: &Log) -> MapState {
-        let state: MapState = Rc::new(RefCell::new(HashMap::new()));
-        let get_state = Rc::clone(&state);
-        let get_log = Rc::clone(log);
-        e.register_double(MAP_GET_WITH_DEFAULT, move |_, a| {
-            get_log
-                .borrow_mut()
-                .push((MAP_GET_WITH_DEFAULT, a.to_vec()));
-            Ret {
-                eax: get_state
-                    .borrow()
-                    .get(&(a[0], a[1]))
-                    .copied()
-                    .unwrap_or(a[2]),
-                ..Ret::default()
-            }
-        });
-        let insert_state = Rc::clone(&state);
-        let insert_log = Rc::clone(log);
-        e.register_double(MAP_INSERT, move |_, a| {
-            insert_log.borrow_mut().push((MAP_INSERT, a.to_vec()));
-            insert_state.borrow_mut().insert((a[0], a[2]), a[3]);
-            Ret::default()
-        });
-        state
-    }
 
     fn memory(e: &mut Engine, log: &Log) -> u32 {
         let vtable = e.mem.alloc(0x20);
@@ -3575,8 +3504,6 @@ mod hkpshapedisplayviewer_utility {
 
     const DEALLOCATE: u32 = 0x0a20_0010;
 
-    use std::collections::HashMap;
-    type MapState = Rc<RefCell<HashMap<(u32, u32), u32>>>;
 
     const ADD_ENTITY_LISTENER: u32 = 0x00c9_3820;
 
