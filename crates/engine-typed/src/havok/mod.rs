@@ -119,6 +119,7 @@ pub mod geometry_and_allocators;
 pub mod job_queue_ops;
 pub mod kdtree_and_streams;
 pub mod matrix_and_memory_ops;
+pub mod monitor_analysis;
 pub mod hinge_constraints;
 pub mod constraints_and_entities;
 pub mod streams_and_strings;
@@ -1727,6 +1728,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(job_queue_ops::funcs());
     all.extend(kdtree_and_streams::funcs());
     all.extend(matrix_and_memory_ops::funcs());
+    all.extend(monitor_analysis::funcs());
     all.extend(hinge_constraints::funcs());
     all.extend(constraints_and_entities::funcs());
     all.extend(streams_and_strings::funcs());
