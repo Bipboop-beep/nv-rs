@@ -105,9 +105,7 @@ fn init_static_section(e: &mut Engine, guard: u32, section: u32, exit: u32) {
 }
 
 // Typed from 00aa7030
-/// Under a function-local static critical section (initialized on the
-/// first call), runs `MemoryPool::FreeUnusedPages` on every pool of the
-/// table.
+/// Serialize unused page reclamation across all pools.
 pub fn fn_00aa7030(e: &mut Engine) {
     init_static_section(
         e,
@@ -126,10 +124,7 @@ pub fn fn_00aa7030(e: &mut Engine) {
 }
 
 // Typed from 00aa70c0
-/// Sorts a doubly linked free list (node +0x00 previous, +0x04 next) by
-/// node address, ascending, with a bottom-up merge sort; returns the new
-/// head. Equal runs keep their order (the left node is taken unless the
-/// right one is lower). `this` is never read.
+/// Order the doubly linked free blocks by address.
 pub fn fn_00aa70c0(e: &mut Engine, _this: Ptr, list: u32) -> u32 {
     let mut head = list;
     let mut merges: i32 = 0;
@@ -201,9 +196,7 @@ pub fn fn_00aa7260(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aa7290
-/// For the pool at `index` of the table, if any: takes its spin lock
-/// (`"SortFreeBlocks"`), sorts its free list (`00aa7260`) and releases the
-/// lock.
+/// Lock the selected pool before sorting its free blocks.
 pub fn fn_00aa7290(e: &mut Engine, index: u32) {
     if pool(e, index) == 0 {
         return;
@@ -225,9 +218,7 @@ pub fn fn_00aa7290(e: &mut Engine, index: u32) {
 }
 
 // Typed from 00aa7300
-/// Under the pool's spin lock (`"CheckFreeBlocks"`), walks the free list to
-/// its end when the size at +0x40 is above 8; the walk checks nothing (the
-/// check was compiled out) but still reads every node's next pointer.
+/// Traverse the pool's free chain under its spin lock.
 pub fn fn_00aa7300(e: &mut Engine, this: Ptr) {
     let lock = this.addr().wrapping_add(POOL_LOCK);
     engine_core::typed_call!(
@@ -249,8 +240,7 @@ pub fn fn_00aa7300(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aa7370
-/// Under a function-local static critical section (initialized on the
-/// first call), runs `00aa7300` on every pool of the table.
+/// Serialize the free list checks across the pool table.
 pub fn fn_00aa7370(e: &mut Engine) {
     init_static_section(e, CHECK_GUARD, CHECK_SECTION, CHECK_SECTION_EXIT);
     e.call(ENTER_CRITICAL_SECTION, &args![CHECK_SECTION]);
@@ -265,10 +255,7 @@ pub fn fn_00aa7370(e: &mut Engine) {
 
 // Typed from 00aa7400
 // Translation incomplete: 00aa7400 - the FS:[0] exception-unwinding frame is not translated
-/// The `ZeroOverheadHeap` constructor (the vtables it stores; no name in
-/// the engine map): stores size and name, clears the allocation count and
-/// the spin lock, takes `size` bytes from the `MemoryManager` (`00aa4290`,
-/// `_malloc`) as the heap and makes it the current free pointer.
+/// Install the zero-overhead heap's dispatch table.
 pub fn fn_00aa7400(
     e: &mut Engine,
     this: Ptr<ZeroOverheadHeap>,

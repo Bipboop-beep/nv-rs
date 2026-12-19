@@ -137,9 +137,7 @@ fn address_entries(e: &Engine, this: Ptr<MemoryPool>) -> u32 {
 }
 
 // Typed from 00aa6610
-/// Commits page `index` of the pool: stores its address in `*page_out` and
-/// commits it (`VirtualAlloc(page, 0x1000, MEM_COMMIT, PAGE_READWRITE)`).
-/// Returns whether the commit succeeded.
+/// Publish the indexed page address and commit its storage.
 pub fn fn_00aa6610(e: &mut Engine, this: Ptr<MemoryPool>, index: u32, page_out: Ptr) -> bool {
     let page = (index << 12).wrapping_add(e.get(this, MemoryPool::pHeap));
     e.mem.set_u32(page_out.addr(), page);
@@ -154,9 +152,7 @@ pub fn fn_00aa6610(e: &mut Engine, this: Ptr<MemoryPool>, index: u32, page_out: 
 }
 
 // Typed from 00aa6650
-/// Decommits one page (`VirtualFree(page, 0x1000, MEM_DECOMMIT)`); the pool
-/// and the page index the caller passes are not read. Returns whether it
-/// succeeded.
+/// Decommit a single 4 KiB pool page.
 pub fn fn_00aa6650(e: &mut Engine, _this: Ptr<MemoryPool>, _unused_1: u32, page: u32) -> bool {
     e.call(VIRTUAL_FREE, &args![page, PAGE_BYTES, MEM_DECOMMIT])
         .u32()
@@ -175,8 +171,7 @@ pub fn memory_pool_init_pools(e: &mut Engine) {
 }
 
 // Typed from 00aa68a0
-/// Destroys every pool of the by-size table: runs the pool's destructor
-/// (`00aa6800`), frees it through the memory manager and clears the entry.
+/// Destroy and free pools indexed by block size.
 pub fn fn_00aa68a0(e: &mut Engine) {
     for i in 0..TABLE_ENTRIES {
         let entry = table_entry(POOLS_BY_SIZE, i);
@@ -208,9 +203,7 @@ pub fn fn_00aa6950(e: &mut Engine, _this: Ptr, size: u32) {
 }
 
 // Typed from 00aa6980
-/// Registers the pool: in the by-size table at its block size / 4, and in
-/// the by-address table for every 16 MiB its range covers (from the entry
-/// of `pHeap`, the size rounded up).
+/// Index the pool by size and address range.
 pub fn fn_00aa6980(e: &mut Engine, this: Ptr<MemoryPool>) {
     let size_index = e.get(this, MemoryPool::iAlignedBlockSize) >> 2;
     e.mem
@@ -239,12 +232,7 @@ pub fn fn_00aa6a10(e: &mut Engine, this: Ptr<MemoryPool>) {
 }
 
 // Typed from 00aa6aa0
-/// `MemoryPool::Allocate` (Xbox PDB): under the pool's lock, takes the
-/// first free block. With no free block it commits the first uncommitted
-/// page (returning 0 when there is none or the commit fails), sets its count
-/// to 0, adds all its blocks to the free list and counts the page (raising
-/// the high-water mark). The taken block's page count goes up by one. The
-/// one stack word (the size the memory manager passes) is not read.
+/// Take a free block under lock, growing the pool if necessary.
 pub fn memory_pool_allocate(e: &mut Engine, this: Ptr<MemoryPool>, _unused_1: u32) -> u32 {
     lock(e, this, NAME_ALLOCATE);
     if e.get(this, MemoryPool::pFreeHead) == 0 {
@@ -296,9 +284,7 @@ pub fn memory_pool_allocate(e: &mut Engine, this: Ptr<MemoryPool>, _unused_1: u3
 }
 
 // Typed from 00aa6c70
-/// `MemoryPool::Free` (Xbox PDB): null does nothing; otherwise, under the
-/// pool's lock, puts the block at the head of the free list and lowers its
-/// page's count.
+/// Push a returned block onto the locked free list.
 pub fn memory_pool_free(e: &mut Engine, this: Ptr<MemoryPool>, block: u32) {
     if block == 0 {
         return;
@@ -316,11 +302,7 @@ pub fn memory_pool_free(e: &mut Engine, this: Ptr<MemoryPool>, block: u32) {
 }
 
 // Typed from 00aa6d00
-/// Fills the `MemoryPoolStats` at `result` (built in a cleared local, then
-/// copied): description, overhead (`2 * pages + 0x80`), block size,
-/// reserved bytes and pages, committed bytes and pages, the high-water
-/// mark, free blocks, and used blocks (committed bytes / block size - free
-/// blocks). Returns `result`.
+/// Build a clean statistics snapshot for the caller.
 pub fn fn_00aa6d00(e: &mut Engine, this: Ptr<MemoryPool>, result: Ptr) -> Ptr {
     e.with_stack(0x28, |e, local| {
         engine_core::typed_call!(
@@ -371,8 +353,7 @@ pub fn fn_00aa6d00(e: &mut Engine, this: Ptr<MemoryPool>, result: Ptr) -> Ptr {
 }
 
 // Typed from 00aa6db0
-/// The first uncommitted page (count `0xffff`), or `0xffffffff` when every
-/// page is committed.
+/// Find a page with the uncommitted count sentinel.
 pub fn fn_00aa6db0(e: &mut Engine, this: Ptr<MemoryPool>) -> u32 {
     let mut index = 0u32;
     while index < e.get(this, MemoryPool::iNumPages) {
@@ -386,8 +367,7 @@ pub fn fn_00aa6db0(e: &mut Engine, this: Ptr<MemoryPool>) -> u32 {
 }
 
 // Typed from 00aa6e00
-/// `MemoryPool::AddFreeBlock` (Xbox PDB): puts the block at the head of the
-/// free list and counts it.
+/// Prepend the block and increment the free count.
 pub fn memory_pool_add_free_block(e: &mut Engine, this: Ptr<MemoryPool>, block: u32) {
     let node: Ptr<FreePoolBlock> = Ptr::new(block);
     e.set(node, FreePoolBlock::pPrevious, 0);
@@ -406,8 +386,7 @@ pub fn memory_pool_add_free_block(e: &mut Engine, this: Ptr<MemoryPool>, block: 
 }
 
 // Typed from 00aa6e60
-/// Unlinks a free block from its neighbours (not from `pFreeHead`) and
-/// lowers the free-block count.
+/// Splice out a free entry without moving the head pointer.
 pub fn fn_00aa6e60(e: &mut Engine, this: Ptr<MemoryPool>, block: u32) {
     let node: Ptr<FreePoolBlock> = Ptr::new(block);
     let previous = e.get(node, FreePoolBlock::pPrevious);
@@ -433,11 +412,7 @@ pub fn fn_00aa6e60(e: &mut Engine, this: Ptr<MemoryPool>, block: u32) {
 }
 
 // Typed from 00aa6eb0
-/// Releases an unused page: optionally sorts the free list first
-/// (`00aa7260`), then cuts the page's blocks out of the free list as one run
-/// (from the page's first block to its last, which sorting makes adjacent),
-/// uncounts them, decommits the page, marks it uncommitted and lowers the
-/// committed-page count.
+/// Remove an idle page's blocks before releasing the page.
 pub fn fn_00aa6eb0(e: &mut Engine, this: Ptr<MemoryPool>, index: u32, sort: bool) {
     let page = (index << 12).wrapping_add(e.get(this, MemoryPool::pHeap));
     if sort {
@@ -485,9 +460,7 @@ pub fn fn_00aa6eb0(e: &mut Engine, this: Ptr<MemoryPool>, index: u32, sort: bool
 }
 
 // Typed from 00aa6f90
-/// `MemoryPool::FreeUnusedPages` (Xbox PDB): under the pool's lock,
-/// releases every committed page with no block in use, sorting the free
-/// list once before the first release.
+/// Reclaim empty committed pages while holding the pool lock.
 pub fn memory_pool_free_unused_pages(e: &mut Engine, this: Ptr<MemoryPool>) {
     lock(e, this, NAME_FREE_UNUSED_PAGES);
     let mut sorted = false;

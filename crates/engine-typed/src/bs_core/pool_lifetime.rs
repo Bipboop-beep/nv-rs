@@ -24,23 +24,14 @@ const SIXTH_OF_PAGE_BLOCKS: u32 = 0x5c;
 const REST_OF_PAGE_BLOCKS: u32 = 0x60;
 
 // Typed from 00aa6680
-/// Releases the pool's reserved range (`VirtualFree(pHeap, 0,
-/// MEM_RELEASE)`), answering its result.
+/// Give back the pool's entire reserved address range.
 pub fn fn_00aa6680(e: &mut Engine, this: Ptr<MemoryPool>) -> u32 {
     let heap = e.get(this, MemoryPool::pHeap);
     e.call(VIRTUAL_FREE, &args![heap, 0u32, MEM_RELEASE]).u32()
 }
 
 // Typed from 00aa66a0
-/// `MemoryPool::MemoryPool(block_size, pool_size, description)` (the
-/// class by its fields): clears the heap, free list, lock and counters,
-/// keeps `iPoolSize`, `iNumPages` (`pool_size >> 12`) and
-/// `iAlignedBlockSize` (rounded up to 4 when not 0), reserves the range
-/// (`00aa65b0`); with a range, allocates the `u16` page counts (all ones
-/// on overflow) from the `MemoryManager`, splits a page's block count
-/// (`0x1000 / iAlignedBlockSize`) into a sixth (+0x5c) and the rest
-/// (+0x60), marks every page uncommitted (`0xffff`) and runs `00aa6980`.
-/// Returns `this`.
+/// Configure pool geometry and description for a fixed block size.
 pub fn memory_pool_construct(
     e: &mut Engine,
     this: Ptr<MemoryPool>,
@@ -103,9 +94,7 @@ pub fn memory_pool_construct(
 }
 
 // Typed from 00aa6800
-/// The `MemoryPool` destructor body (`memorypool.rs` calls it by address):
-/// with a range, releases it (`00aa6680`) and runs `00aa6a10`; then gives
-/// the page counts back to the `MemoryManager`.
+/// Release any backing range held by the pool.
 pub fn fn_00aa6800(e: &mut Engine, this: Ptr<MemoryPool>) {
     if e.get(this, MemoryPool::pHeap) != 0 {
         typed_call!(FAMILY, 0x00aa_6680, fn_00aa6680(e, this));

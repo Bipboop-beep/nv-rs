@@ -150,8 +150,7 @@ fn unlock_buffers(e: &mut Engine, manager: Ptr<ScrapHeapManager>) {
 }
 
 // Typed from 00aa53f0
-/// `ScrapHeap::ScrapHeap` (Xbox PDB): initializes the heap with 0x10000
-/// bytes and returns it.
+/// Create a scrap heap with a 64 KiB starting buffer.
 pub fn scrap_heap_scrap_heap(e: &mut Engine, this: Ptr<ScrapHeap>) -> Ptr<ScrapHeap> {
     typed_call!(
         FAMILY,
@@ -162,9 +161,7 @@ pub fn scrap_heap_scrap_heap(e: &mut Engine, this: Ptr<ScrapHeap>) -> Ptr<ScrapH
 }
 
 // Typed from 00aa5410
-/// The constructor taking a size: rounds it up to a multiple of 0x10000
-/// (a value already a multiple is kept; otherwise 0x10000 is added and the
-/// low 16 bits cleared), initializes the heap with it and returns it.
+/// Round the requested scrap heap capacity up to 64 KiB units.
 pub fn fn_00aa5410(e: &mut Engine, this: Ptr<ScrapHeap>, size: u32) -> Ptr<ScrapHeap> {
     let size = if size & 0xffff != 0 {
         size.wrapping_add(0x1_0000) & 0xffff_0000
@@ -176,9 +173,7 @@ pub fn fn_00aa5410(e: &mut Engine, this: Ptr<ScrapHeap>, size: u32) -> Ptr<Scrap
 }
 
 // Typed from 00aa5460
-/// Gives the heap's whole range back to the buffer manager
-/// (`ReleaseBuffer`, size = end - start) and clears the start and current
-/// location (the end and last block stay).
+/// Return the entire scrap buffer to its manager.
 pub fn fn_00aa5460(e: &mut Engine, this: Ptr<ScrapHeap>) {
     let start = e.get(this, ScrapHeap::pMemHeap);
     let end = e.get(this, ScrapHeap::pEndHeap);
@@ -193,13 +188,7 @@ pub fn fn_00aa5460(e: &mut Engine, this: Ptr<ScrapHeap>) {
 }
 
 // Typed from 00aa54a0
-/// `ScrapHeap::Allocate` (Xbox PDB): takes `size` bytes from the top of the
-/// heap, the returned address aligned to `alignment` (0 = unaligned), after
-/// its 8-byte header, which records the size and links the previous block.
-/// When the block would reach the end of the committed range and the range
-/// is still below 0x800000 bytes, the heap first grows by a doubling of its
-/// size that covers the need (`ExpandBuffer`). Returns 0 when it does not
-/// fit.
+/// Advance the heap top for an aligned allocation.
 pub fn scrap_heap_allocate(e: &mut Engine, this: Ptr<ScrapHeap>, size: u32, alignment: u32) -> u32 {
     let start = e.get(this, ScrapHeap::pMemHeap);
     let top = e.get(this, ScrapHeap::pCurrentStackLoc);
@@ -252,9 +241,7 @@ pub fn scrap_heap_allocate(e: &mut Engine, this: Ptr<ScrapHeap>, size: u32, alig
 }
 
 // Typed from 00aa55e0
-/// Allocation entry with four stack words (`RET 0x10`): the first is the
-/// size and the last the alignment, the two between are never read; it
-/// forwards to [`scrap_heap_allocate`].
+/// Extract the byte count and alignment from the allocation arguments.
 pub fn fn_00aa55e0(
     e: &mut Engine,
     this: Ptr<ScrapHeap>,
@@ -267,12 +254,7 @@ pub fn fn_00aa55e0(
 }
 
 // Typed from 00aa5610
-/// `ScrapHeap::Deallocate` (Xbox PDB): marks the block freed (nothing for
-/// null or a block already freed), pops freed blocks off the top (the
-/// current location becomes the end of the newest live block, or the start
-/// of the heap when none is left) and, when more than half of a heap larger
-/// than 0x10000 bytes is then unused, decommits that half
-/// (`00aa5e90`) and lowers the end by it.
+/// Mark the block free and unwind consecutive free blocks at the top.
 pub fn scrap_heap_deallocate(e: &mut Engine, this: Ptr<ScrapHeap>, block: u32) {
     if block == 0 {
         return;
@@ -322,8 +304,7 @@ pub fn scrap_heap_deallocate(e: &mut Engine, this: Ptr<ScrapHeap>, block: u32) {
 }
 
 // Typed from 00aa5710
-/// The size recorded in a block's header with the freed flag cleared; 0 for
-/// null. `this` is not read.
+/// Strip the freed bit when reporting a non-null block's size.
 pub fn fn_00aa5710(e: &mut Engine, _this: Ptr<ScrapHeap>, block: u32) -> u32 {
     if block == 0 {
         return 0;
@@ -333,9 +314,7 @@ pub fn fn_00aa5710(e: &mut Engine, _this: Ptr<ScrapHeap>, block: u32) -> u32 {
 }
 
 // Typed from 00aa5740
-/// Empties the heap: the current location returns to the start and the
-/// last block is cleared. Takes one stack word (`RET 4`) that it never
-/// reads.
+/// Rewind the heap and forget the latest block.
 pub fn fn_00aa5740(e: &mut Engine, this: Ptr<ScrapHeap>, _unused_1: u32) {
     let start = e.get(this, ScrapHeap::pMemHeap);
     e.set(this, ScrapHeap::pCurrentStackLoc, start);
@@ -343,9 +322,7 @@ pub fn fn_00aa5740(e: &mut Engine, this: Ptr<ScrapHeap>, _unused_1: u32) {
 }
 
 // Typed from 00aa5770
-/// Walks the block chain from the newest block to the oldest when the heap
-/// is not empty and does nothing with it (a compiled-out consistency check:
-/// the loop only reads each header's previous-block link).
+/// Follow the allocation chain backward from the heap top.
 pub fn fn_00aa5770(e: &mut Engine, this: Ptr<ScrapHeap>) {
     let start = e.get(this, ScrapHeap::pMemHeap);
     let top = e.get(this, ScrapHeap::pCurrentStackLoc);
@@ -358,9 +335,7 @@ pub fn fn_00aa5770(e: &mut Engine, this: Ptr<ScrapHeap>) {
 }
 
 // Typed from 00aa57b0
-/// `ScrapHeap::Init` (Xbox PDB): takes a buffer of `size` bytes from the
-/// manager's `RequestBuffer`, which may hand back a larger one and then
-/// raises the size in place; the heap spans the size as updated.
+/// Acquire a buffer and use the capacity granted by its manager.
 pub fn scrap_heap_init(e: &mut Engine, this: Ptr<ScrapHeap>, size: u32) {
     let manager = instance(e);
     // The size is the function's own stack argument, which `RequestBuffer`
@@ -381,8 +356,7 @@ pub fn scrap_heap_init(e: &mut Engine, this: Ptr<ScrapHeap>, size: u32) {
 }
 
 // Typed from 00aa5800
-/// Counts the blocks not yet freed, walking the chain from the newest
-/// block (0 for an empty heap).
+/// Count live allocations along the backward block chain.
 pub fn fn_00aa5800(e: &mut Engine, this: Ptr<ScrapHeap>) -> i32 {
     let mut live = 0;
     let start = e.get(this, ScrapHeap::pMemHeap);
@@ -418,9 +392,7 @@ pub fn fn_00aa58b0(e: &mut Engine, this: Ptr<ScrapHeapManager>) {
 
 // Typed from 00aa58d0
 // Translation incomplete: 00aa58d0 - the compiler's exception frame (FS:[0] chain with the /GS cookie value) is not translated.
-/// Creates the manager singleton: allocates 0x240 bytes from the memory
-/// manager, constructs the manager in them when the allocation succeeded
-/// and stores the result (null when it failed) in the singleton global.
+/// Allocate and initialize the shared scrap buffer manager.
 pub fn fn_00aa58d0(e: &mut Engine) {
     let block = e
         .call(MEMORY_MANAGER_ALLOCATE, &args![MEMORY_MANAGER, 0x240u32])
@@ -434,8 +406,7 @@ pub fn fn_00aa58d0(e: &mut Engine) {
 }
 
 // Typed from 00aa5950
-/// Destroys the manager singleton: frees all its buffers, releases its
-/// memory and clears the singleton global (also when there was none).
+/// Release retained buffers and clear the manager singleton.
 pub fn fn_00aa5950(e: &mut Engine) {
     let manager: Ptr<ScrapHeapManager> = Ptr::new(e.global(MANAGER_GLOBAL));
     if !manager.is_null() {
@@ -446,13 +417,7 @@ pub fn fn_00aa5950(e: &mut Engine) {
 }
 
 // Typed from 00aa59b0
-/// `ScrapHeapManager::RequestBuffer` (Xbox PDB): returns a committed range
-/// of at least `*size` bytes. With no kept buffers it reserves and commits a
-/// new range (`00aa5ec0`). Otherwise, under the lock, it takes the first
-/// kept buffer that is large enough (and then writes that buffer's size to
-/// `*size`) or, when none is, the largest one, extended by committing the
-/// missing bytes after it (`ExpandBuffer`); `*size` is left as requested in
-/// the second case.
+/// Reuse or allocate a committed range of sufficient capacity.
 pub fn scrap_heap_manager_request_buffer(
     e: &mut Engine,
     this: Ptr<ScrapHeapManager>,
@@ -507,10 +472,7 @@ pub fn scrap_heap_manager_request_buffer(
 }
 
 // Typed from 00aa5b70
-/// `ScrapHeapManager::ReleaseBuffer` (Xbox PDB): keeps the range for reuse
-/// (appends it to the table and adds its size to the total), or releases
-/// it (`FreeBuffer`) when 64 are already kept. The full-table release is
-/// done once before the lock is taken and again under it, as the code does.
+/// Cache the returned buffer when space permits.
 pub fn scrap_heap_manager_release_buffer(
     e: &mut Engine,
     this: Ptr<ScrapHeapManager>,
@@ -548,9 +510,7 @@ pub fn scrap_heap_manager_release_buffer(
 }
 
 // Typed from 00aa5c80
-/// `ScrapHeapManager::FreeAllBuffers` (Xbox PDB): under the lock, releases
-/// every kept range and empties the table (nothing to do when it is
-/// empty).
+/// Release all cached ranges while holding the manager lock.
 pub fn scrap_heap_manager_free_all_buffers(e: &mut Engine, this: Ptr<ScrapHeapManager>) {
     if e.get(this, ScrapHeapManager::iBufferCount) == 0 {
         return;
@@ -574,10 +534,7 @@ pub fn scrap_heap_manager_free_all_buffers(e: &mut Engine, this: Ptr<ScrapHeapMa
 }
 
 // Typed from 00aa5d40
-/// `ScrapHeapManager::FreeBuffers` (Xbox PDB): under the lock, releases the
-/// newest kept ranges until at least `wanted` bytes are freed or none is
-/// left, subtracts what was freed from the total and returns it (0 without
-/// taking the lock when the table is empty).
+/// Evict the newest buffers first to meet the byte target.
 pub fn scrap_heap_manager_free_buffers(
     e: &mut Engine,
     this: Ptr<ScrapHeapManager>,
@@ -634,9 +591,7 @@ fn commit_until_success(e: &mut Engine, address: u32, size: u32) {
 }
 
 // Typed from 00aa5e30
-/// `ScrapHeapManager::ExpandBuffer` (Xbox PDB): commits `extra` more bytes
-/// directly after the `size` committed ones at `base`, retrying until the
-/// system grants it.
+/// Extend the committed prefix of a reserved buffer.
 pub fn scrap_heap_manager_expand_buffer(
     e: &mut Engine,
     _this: Ptr<ScrapHeapManager>,
@@ -648,9 +603,7 @@ pub fn scrap_heap_manager_expand_buffer(
 }
 
 // Typed from 00aa5e90
-/// Decommits the last `amount` bytes of the `size` committed bytes at
-/// `base` (`VirtualFree` with `MEM_DECOMMIT`). The Xbox PDB has no name for
-/// it.
+/// Decommit a suffix of the buffer's active range.
 pub fn scrap_heap_manager_decommit_tail(
     e: &mut Engine,
     _this: Ptr<ScrapHeapManager>,
@@ -663,9 +616,7 @@ pub fn scrap_heap_manager_decommit_tail(
 }
 
 // Typed from 00aa5ec0
-/// Reserves a new 0x800000-byte range and commits its first `size` bytes
-/// (retrying like [`scrap_heap_manager_expand_buffer`]); returns the start.
-/// `this` is not read.
+/// Reserve 8 MiB and commit the requested initial portion.
 pub fn fn_00aa5ec0(e: &mut Engine, _this: Ptr<ScrapHeapManager>, size: u32) -> u32 {
     let base = e
         .call(
@@ -678,9 +629,7 @@ pub fn fn_00aa5ec0(e: &mut Engine, _this: Ptr<ScrapHeapManager>, size: u32) -> u
 }
 
 // Typed from 00aa5f30
-/// `ScrapHeapManager::FreeBuffer` (Xbox PDB): releases the range at
-/// `buffer` (`VirtualFree` with `MEM_RELEASE`). The second stack word is
-/// never read.
+/// Release the reservation using only its base pointer.
 pub fn scrap_heap_manager_free_buffer(
     e: &mut Engine,
     _this: Ptr<ScrapHeapManager>,
@@ -691,9 +640,7 @@ pub fn scrap_heap_manager_free_buffer(
 }
 
 // Typed from 00aa5f50
-/// Removes entry `index` from the buffer table: lowers the count, subtracts
-/// the entry's size from the total and, unless it was the last entry, moves
-/// the last entry into its place.
+/// Remove a cached buffer and deduct its size from the total.
 pub fn fn_00aa5f50(e: &mut Engine, this: Ptr<ScrapHeapManager>, index: u32) {
     let count = e.get(this, ScrapHeapManager::iBufferCount).wrapping_sub(1);
     e.set(this, ScrapHeapManager::iBufferCount, count);

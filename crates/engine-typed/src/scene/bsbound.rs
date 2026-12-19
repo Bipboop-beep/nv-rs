@@ -5,11 +5,7 @@ use engine_core::prelude::*;
 
 
 // Typed from 00c54e70
-/// Unnamed in the engine map: the `BSBound` vtable word 010c2bb4, right after
-/// `BSBound::LoadBinary` (010c2bb0). Forwards `this` and the stream to `00a7b3b0`
-/// (`NiExtraData::LinkObject`). Returns nothing: Xbox PDB
-/// `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Pass bound linking through to the extra data base.
 pub fn fn_00c54e70(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -19,7 +15,7 @@ pub fn fn_00c54e70(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c55320
-/// Answers the constant address 012031e8 without reading the receiver. The map names this body `BSBound::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the bound descriptor at 0x012031e8.
 pub fn fn_00c55320(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_31e8
 }
@@ -50,8 +46,7 @@ const FIXED_STRING_EMPTY: u32 = 0x0109_b220;
 const INTERLOCKED_DECREMENT: u32 = 0x00fd_f1c4;
 
 // Typed from 00c54e30
-/// `BSBound::LoadBinary` (engine map): the `NiExtraData` part (`00a7b4a0`), then the center
-/// (+0xc) and the extents (+0x18), three floats each (`00a59be0`).
+/// Read the bound center and extents after extra data.
 pub fn bs_bound_load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     let base = this.addr();
     engine_core::typed_call!(
@@ -81,11 +76,7 @@ pub fn bs_bound_load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 // Typed from 00c55010
 // Translation incomplete: 00c55010 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2f5ff, state variable) is not translated
-/// The `BSBound` factory (no arguments): a 0x24-byte `NiNew` block constructed as an
-/// `NiExtraData` named by the `BSBound` name global (`00a7b440`), the `BSBound` vtable, and
-/// the center (+0xc) and extents (+0x18) copied as words from `011f426c`; null when the
-/// allocation fails. Then `00a5b950` runs on the result (also when it is null) with
-/// `011f49e0`. Returns the result.
+/// Build the extra data base for a new 36-byte bound.
 pub fn fn_00c55010(e: &mut Engine) -> u32 {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(0x24u32)); registers 0x24u32).u32();
     let object = if block == 0 {
@@ -123,9 +114,7 @@ pub fn fn_00c55010(e: &mut Engine) -> u32 {
 }
 
 // Typed from 00c55170
-/// The object's `BSBound` extra data: null for a null object; otherwise the extra data named
-/// by the `BSBound` name global (`NiObjectNET::GetExtraData`), kept only when its RTTI chain
-/// (the virtual at +8, then each record's parent at +4) reaches `BSBound`'s (`012031e8`).
+/// Look up named bound data when the object exists.
 pub fn fn_00c55170(e: &mut Engine, object: Ptr) -> u32 {
     if object.addr() == 0 {
         return 0;
@@ -147,11 +136,7 @@ pub fn fn_00c55170(e: &mut Engine, object: Ptr) -> u32 {
 
 // Typed from 00c55200
 // Translation incomplete: 00c55200 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2f625, state variable) is not translated
-/// The start-up initializer of the `BSBound` name: a 4-byte `NiFixedString` from the memory
-/// manager set to `"BBX"` (`00a5b690`); the compiler kept a test of the constant text's
-/// address (`MOV EAX,imm; TEST; JNZ`), so the branch that stores the empty string
-/// (`0109b220`) never runs (translated anyway). The string (or null when the allocation
-/// failed) goes to `012031e4`.
+/// Allocate and intern the shared bound name at startup.
 pub fn fn_00c55200(e: &mut Engine) {
     let block = e.call(ALLOCATE, &args![MEMORY_MANAGER, 4u32]).u32();
     let stored = if block == 0 {
@@ -171,10 +156,7 @@ pub fn fn_00c55200(e: &mut Engine) {
 }
 
 // Typed from 00c552a0
-/// Its `atexit` destructor: when the name exists, releases its handle (unless it is the
-/// empty string `0109b220`: `InterlockedDecrement` of the count 8 bytes before the text),
-/// frees the 4 bytes through the memory manager (behind a folded `1 & 1` test, always true),
-/// and clears the global.
+/// Release the shared bound name during process exit.
 pub fn fn_00c552a0(e: &mut Engine) {
     let string = e.global::<u32>(BS_BOUND_NAME);
     if string != 0 {
@@ -190,9 +172,7 @@ pub fn fn_00c552a0(e: &mut Engine) {
 }
 
 // Typed from 00c55330
-/// `BSBound`'s scalar deleting destructor (engine map; the decompiler's library match is a
-/// folded body): the `NiExtraData` destructor (`00a7b300`), then, for bit 0 of `flags`,
-/// `00aa1460(this, 0x24)`. Returns `this`.
+/// Destroy bound extra data and apply the deletion flags.
 pub fn bs_bound_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -217,9 +197,7 @@ const CENTER_NAME: u32 = 0x010c_1040;
 const EXTENTS_NAME: u32 = 0x010c_2bf8;
 
 // Typed from 00c54e90
-/// `BSBound::RegisterStreamables` (Xbox PDB): `NiExtraData`'s
-/// (`00a7b290`); the answer in EAX is 0 when that answered nonzero in AL
-/// and 1 otherwise (`NEG`, `SBB`, `ADD 1`, as the exe computes it).
+/// Invert the base extra data registration result.
 pub fn bs_bound_register_streamables(e: &mut Engine, this: Ptr, stream: Ptr) -> u32 {
     let registered = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -235,8 +213,7 @@ pub fn bs_bound_register_streamables(e: &mut Engine, this: Ptr, stream: Ptr) -> 
 }
 
 // Typed from 00c54ec0
-/// `BSBound::SaveBinary` (Xbox PDB): `NiExtraData`'s (`00a7b2c0`), then the
-/// centre and the extents (`NiColor::SaveBinary` on each).
+/// Serialize the bound center and extents after extra data.
 pub fn bs_bound_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -264,10 +241,7 @@ pub fn bs_bound_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c54f00
-/// `BSBound::IsEqual` (Xbox PDB): `NiExtraData`'s (`00a7b3d0`, AL); when
-/// that holds, the centres and the extents compared component by component
-/// (`FUCOMPP`: a NaN is unequal), both pairs evaluated, their results
-/// combined with `AND`.
+/// Compare both bound vectors after checking base equality.
 pub fn bs_bound_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
     let base = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -291,10 +265,7 @@ pub fn bs_bound_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
 }
 
 // Typed from 00c550f0
-/// `BSBound::GetViewerStrings` (Xbox PDB): `NiExtraData`'s (`00a7b580`),
-/// then the class name, "Center" with the centre and "Extents" with the
-/// extents (`NiPoint3::GetViewerString`), each added through `0096a610`
-/// with the address of its own local.
+/// Describe center and extents in the bound viewer output.
 pub fn bs_bound_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,

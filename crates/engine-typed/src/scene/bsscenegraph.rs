@@ -113,19 +113,7 @@ fn root_name(e: &mut Engine, format: u32, prefix: u32) -> u32 {
 }
 
 // Typed from 00c517b0
-/// `BSSceneGraph::BSSceneGraph` (Xbox PDB): builds the `NiNode`, sets the
-/// vtable, clears the camera pointer and the visible array, stores the menu
-/// flag, makes the 200-byte culling process (`004a0eb0`; null if the
-/// allocation failed) and names the node `"<name>Root Node"`. A new
-/// `NiNode` named `"<name>Root CameraNode"` is attached as a child.
-///
-/// With `camera` set, it becomes the scene graph's camera. Otherwise a new
-/// `NiCamera` (`00a712f0`) named `"<name>Root Camera"` does, with the
-/// viewport (0, 1, 1, 0), the rotation rows (0, 0, 1), (1, 0, 0), (0, 1, 0),
-/// a minimum near-plane distance of 1, the far-to-near ratio
-/// `GetFarDistance() / fNearDistance` and the field of view `fDefaultFOV`
-/// (`SetCameraFOV` forced). Then the camera is put under the first child
-/// (`00c51f20`), `00546780` runs with 1 and flag 0x2000 is set.
+/// Initialize a scene graph with no camera or visible entries.
 // Translation incomplete: 00c517b0 - C++ exception unwinding frame and the stack cookie check (00ec408c) are not translated.
 pub fn bs_scene_graph_bs_scene_graph(
     e: &mut Engine,
@@ -312,11 +300,7 @@ pub fn bs_scene_graph_bs_scene_graph(
 }
 
 // Typed from 00c51df0
-/// The `BSSceneGraph` destructor body: restores the vtable, clears the
-/// camera pointer (`NiPointer` assignment of null), deletes the culling
-/// process (its slot 0x40 with 1), frees the visible array (`00aa10f0` on
-/// its first word, then the memory manager's free), releases whatever the
-/// camera pointer still holds and runs the `NiNode` destructor.
+/// Clear the graph's camera reference during node teardown.
 // Translation incomplete: 00c51df0 - C++ exception unwinding frame is not translated.
 pub fn fn_00c51df0(e: &mut Engine, this: Graph) {
     e.mem.set_u32(this.addr(), BS_SCENE_GRAPH_VTABLE);
@@ -352,9 +336,7 @@ pub fn fn_00c51df0(e: &mut Engine, this: Graph) {
 }
 
 // Typed from 00c52830
-/// `BSSceneGraph::_scalar_deleting_destructor_` (Xbox PDB): runs the
-/// destructor body and, when bit 0 of `flags` is set, frees the 0xC0 bytes.
-/// Returns `this`.
+/// Destroy the scene graph and optionally free its 192 bytes.
 pub fn bs_scene_graph_scalar_deleting_destructor(e: &mut Engine, this: Graph, flags: u32) -> Graph {
     typed_call!(FAMILY, 0x00c5_1df0, fn_00c51df0(e, this));
     if flags & 1 != 0 {
@@ -372,8 +354,7 @@ pub fn bs_scene_graph_scalar_deleting_destructor(e: &mut Engine, this: Graph, fl
 }
 
 // Typed from 00c52870
-/// `BSSceneGraph::GetRTTI` (Xbox PDB): the address of the class's run-time
-/// type information.
+/// Return the scene graph type descriptor.
 pub fn bs_scene_graph_get_rtti(_e: &mut Engine, _this: Graph) -> u32 {
     BS_SCENE_GRAPH_RTTI
 }

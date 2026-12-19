@@ -46,10 +46,7 @@ fn new_debris_node(e: &mut Engine) -> Node {
 }
 
 // Typed from 00c4aca0
-/// `BSDebrisNode::CreateClone` (Xbox PDB): allocates 0xB0 bytes, builds a
-/// `BSRangeNode` in them with the `BSDebrisNode` vtable (null if the
-/// allocation failed) and copies this node's members into it
-/// (`00c4ad40`, which also runs on a null result, as in the game).
+/// Construct a range node with debris dispatch for cloning.
 // Translation incomplete: 00c4aca0 - C++ exception unwinding frame is not translated.
 pub fn bs_debris_node_create_clone(e: &mut Engine, this: Node, clone_process: u32) -> Node {
     let clone = new_debris_node(e);
@@ -62,8 +59,7 @@ pub fn bs_debris_node_create_clone(e: &mut Engine, this: Node, clone_process: u3
 }
 
 // Typed from 00c4ad40
-/// The `CopyMembers` that `CreateClone` calls: forwards to
-/// `BSRangeNode::CopyMembers`.
+/// Use the range node copy routine for debris members.
 pub fn fn_00c4ad40(e: &mut Engine, this: Node, target: Node, clone_process: u32) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -78,9 +74,7 @@ pub fn fn_00c4ad40(e: &mut Engine, this: Node, target: Node, clone_process: u32)
 }
 
 // Typed from 00c4ad60
-/// `BSDebrisNode::GetViewerStrings` (Xbox PDB): the `BSRangeNode` strings,
-/// then `NiGetViewerString` of the class name (the first word of the
-/// run-time type information) appended to `strings`.
+/// Include the debris class name after the range node strings.
 pub fn bs_debris_node_get_viewer_strings(e: &mut Engine, this: Node, strings: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -132,8 +126,7 @@ pub fn fn_00c4adc0(e: &mut Engine, this: Node, stream: Ptr) {
 }
 
 // Typed from 00c4ade0
-/// Forwards its one argument to the `BSRangeNode` method `00c452c0` and
-/// returns whether its byte result is non-zero.
+/// Normalize the range node method's byte result for debris.
 pub fn fn_00c4ade0(e: &mut Engine, this: Node, stream: Ptr) -> bool {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -174,17 +167,14 @@ pub fn fn_00c4ae30(e: &mut Engine, this: Node, other: Ptr) -> u8 {
 }
 
 // Typed from 00c4ae60
-/// The `BSDebrisNode` factory (no arguments): allocates and constructs a
-/// node as `CreateClone` does and returns it (null if the allocation
-/// failed).
+/// Create a default debris node using the clone allocation layout.
 // Translation incomplete: 00c4ae60 - C++ exception unwinding frame is not translated.
 pub fn fn_00c4ae60(e: &mut Engine) -> Node {
     new_debris_node(e)
 }
 
 // Typed from 00c4aef0
-/// `BSDebrisNode::GetRTTI` (Xbox PDB): the address of the class's run-time
-/// type information.
+/// Expose the debris node's type information.
 pub fn bs_debris_node_get_rtti(_e: &mut Engine, _this: Node) -> u32 {
     BS_DEBRIS_NODE_RTTI
 }

@@ -62,8 +62,7 @@ fn critical_section(this: Ptr<BSThread>) -> u32 {
 }
 
 // Typed from 00aa6360
-/// `BSThread::BSThread` (Xbox PDB): sets the vtable, initializes the
-/// critical section and clears the handles, ids and the active flag.
+/// Initialize thread synchronization and empty handle slots.
 pub fn bs_thread_bs_thread(e: &mut Engine, this: Ptr<BSThread>) -> Ptr<BSThread> {
     e.set(this, BSThread::vtable, BS_THREAD_VTABLE);
     e.call(INITIALIZE_CRITICAL_SECTION, &args![critical_section(this)]);
@@ -77,9 +76,7 @@ pub fn bs_thread_bs_thread(e: &mut Engine, this: Ptr<BSThread>) -> Ptr<BSThread>
 
 // Typed from 00aa63c0
 // Translation incomplete: 00aa63c0 - the FS:[0] exception-unwinding frame is not translated
-/// The `BSThread` destructor body (no name in the engine map; the vtable it
-/// stores is `BSThread`'s): resets the vtable, closes the thread handle
-/// (`00aa64f0`) and deletes the critical section.
+/// Release the thread object's synchronization resources.
 pub fn fn_00aa63c0(e: &mut Engine, this: Ptr<BSThread>) {
     e.set(this, BSThread::vtable, BS_THREAD_VTABLE);
     typed_call!(FAMILY, 0x00aa_64f0, fn_00aa64f0(e, this));
@@ -87,11 +84,7 @@ pub fn fn_00aa63c0(e: &mut Engine, this: Ptr<BSThread>) {
 }
 
 // Typed from 00aa6430
-/// `BSThread::Initialize` (Xbox PDB): if no thread exists yet, records the
-/// creator's thread handle and id, creates the thread (`stack_size`, start
-/// routine `00aa64d0` with this object, suspended when `create_suspended`),
-/// then under the critical section sets the priority to -1, marks the
-/// thread active and resumes it. The second word is never read.
+/// Record the creator and start the worker once.
 pub fn bs_thread_initialize(
     e: &mut Engine,
     this: Ptr<BSThread>,
@@ -132,16 +125,13 @@ pub fn bs_thread_initialize(
 }
 
 // Typed from 00aa64d0
-/// The thread start routine (`__stdcall`, one word): calls the thread
-/// object's `ThreadProc` (vtable +0x04) and returns its result as the
-/// thread's exit code.
+/// Enter the worker through its virtual thread procedure.
 pub fn fn_00aa64d0(e: &mut Engine, thread: Ptr<BSThread>) -> u32 {
     e.vcall(thread.addr(), 0x04, &[]).u32()
 }
 
 // Typed from 00aa64f0
-/// Closes the thread: if there is a handle, clears the active flag, then
-/// under the critical section closes the handle and clears it.
+/// Mark the thread inactive before closing its handle under lock.
 pub fn fn_00aa64f0(e: &mut Engine, this: Ptr<BSThread>) {
     if e.get(this, BSThread::m_ThreadHandle) == 0 {
         return;
@@ -159,13 +149,11 @@ pub fn fn_00aa64f0(e: &mut Engine, this: Ptr<BSThread>) {
 pub fn bs_thread_set_name(_e: &mut Engine, _this: Ptr<BSThread>, _unused_1: u32) {}
 
 // Typed from 00aa6550
-/// `BSThread::SetThreadProcessor` (Xbox PDB): does nothing on the PC (one
-/// word, unread).
+/// Ignore the platform-specific thread option on Windows.
 pub fn bs_thread_set_thread_processor(_e: &mut Engine, _this: Ptr<BSThread>, _unused_1: u32) {}
 
 // Typed from 00aa6560
-/// `BSThread::SetThreadPriority` (Xbox PDB): sets the Win32 priority of the
-/// thread when it has a handle.
+/// Set the OS priority only for an existing thread.
 pub fn bs_thread_set_thread_priority(e: &mut Engine, this: Ptr<BSThread>, priority: i32) {
     let handle = e.get(this, BSThread::m_ThreadHandle);
     if handle != 0 {

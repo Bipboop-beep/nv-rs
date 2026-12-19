@@ -4,10 +4,7 @@
 use engine_core::prelude::*;
 
 // Typed from 00aa50f0
-/// Unnamed in the engine map (thiscall, `RET 4`): clears the byte at +0, stores 0.0 in the
-/// floats at +4, +8 and +0xc (`FLDZ`/`FSTP`), clears the word at +0x14, stores `value` at
-/// +0x18 and clears the bytes at +0x1d and +0x1c (in that order). The word at +0x10 is not
-/// written. `EAX` is left holding `value` (a by-product of the last store, not a result).
+/// Reset the control flag and floating point state.
 pub fn fn_00aa50f0(e: &mut Engine, this: Ptr, value: u32) {
     let base = this.addr();
     e.mem.set_u8(base, 0);

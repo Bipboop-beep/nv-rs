@@ -115,8 +115,7 @@ fn point_within(e: &mut Engine, this: Ptr<BSMultiBoundAABB>, point: Ptr) -> bool
 }
 
 // Typed from 00c37ec0
-/// `BSMultiBoundAABB::BSMultiBoundAABB` (Xbox PDB): builds the shape base and
-/// sets the vtable. Returns `this`.
+/// Initialize the shape base and switch to box dispatch.
 pub fn bs_multi_bound_aabb_bs_multi_bound_aabb(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -152,9 +151,7 @@ fn new_aabb(e: &mut Engine) -> Ptr<BSMultiBoundAABB> {
 
 // Typed from 00c37ee0
 // Translation incomplete: 00c37ee0 - C++ exception unwinding frame (FS:[0]) is not translated.
-/// `BSMultiBoundAABB::CreateClone` (Xbox PDB): allocates and constructs a
-/// box, copies this one's members into it and returns it (null if the
-/// allocation failed; `CopyMembers` still runs, as in the game).
+/// Allocate a box and copy this instance into it on success.
 pub fn bs_multi_bound_aabb_create_clone(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -170,9 +167,7 @@ pub fn bs_multi_bound_aabb_create_clone(
 }
 
 // Typed from 00c37f70
-/// `BSMultiBoundAABB::CopyMembers` (Xbox PDB): the shape's `CopyMembers`,
-/// then the target's `SetCenter` (slot 0xb8) with this box's centre, then
-/// the half extents copied word by word.
+/// Copy common shape data before applying the box center and dimensions.
 pub fn bs_multi_bound_aabb_copy_members(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -197,8 +192,7 @@ pub fn bs_multi_bound_aabb_copy_members(
 }
 
 // Typed from 00c37fc0
-/// `BSMultiBoundAABB::LoadBinary` (Xbox PDB): the shape's `LoadBinary`, then
-/// the centre and the half extents loaded as points.
+/// Read center and half extents after the shape payload.
 pub fn bs_multi_bound_aabb_load_binary(e: &mut Engine, this: Ptr<BSMultiBoundAABB>, stream: Ptr) {
     engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -220,8 +214,7 @@ pub fn bs_multi_bound_aabb_load_binary(e: &mut Engine, this: Ptr<BSMultiBoundAAB
 }
 
 // Typed from 00c38050
-/// `BSMultiBoundAABB::SaveBinary` (Xbox PDB): the shape's save body, then
-/// the centre and the half extents saved as points.
+/// Serialize the base shape followed by both box vectors.
 pub fn bs_multi_bound_aabb_save_binary(e: &mut Engine, this: Ptr<BSMultiBoundAABB>, stream: Ptr) {
     engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -253,8 +246,7 @@ fn points_equal(e: &Engine, a: u32, b: u32) -> bool {
 }
 
 // Typed from 00c38090
-/// `BSMultiBoundAABB::IsEqual` (Xbox PDB): the shape's `IsEqual`, and when it
-/// holds, both the centres and the half extents equal componentwise.
+/// Require matching shape data, center and half extents.
 pub fn bs_multi_bound_aabb_is_equal(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -284,18 +276,13 @@ pub fn bs_multi_bound_aabb_is_equal(
 
 // Typed from 00c381a0
 // Translation incomplete: 00c381a0 - C++ exception unwinding frame (FS:[0]) is not translated.
-/// Allocates and constructs a box (no arguments; the map has no name and
-/// Ghidra's is a folded library name): a creator function. Returns the new
-/// box, or null if the allocation failed.
+/// Allocate a default axis-aligned box.
 pub fn fn_00c381a0(e: &mut Engine) -> Ptr<BSMultiBoundAABB> {
     new_aabb(e)
 }
 
 // Typed from 00c38220
-/// `BSMultiBoundAABB::GetViewerStrings` (Xbox PDB): the base viewer strings,
-/// then the string for the word at `01202820`, then the centre and half
-/// extents strings, each added through `0096a610` with the address of a
-/// local word holding the string.
+/// Append box geometry to the base viewer description.
 pub fn bs_multi_bound_aabb_get_viewer_strings(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -326,21 +313,13 @@ pub fn bs_multi_bound_aabb_get_viewer_strings(
 use super::obb::add_viewer_string;
 
 // Typed from 00c382a0
-/// `BSMultiBoundAABB::QType` (Xbox PDB name of vtable slot 0x8c, which holds
-/// this body): returns 1.
+/// Report box type 1.
 pub fn bs_multi_bound_aabb_q_type(_e: &mut Engine, _this: Ptr<BSMultiBoundAABB>) -> bool {
     true
 }
 
 // Typed from 00c382b0
-/// `BSMultiBoundAABB::CheckBound` for a bound sphere (Xbox PDB, slot 0x98;
-/// `sphere` points to centre x, y, z and radius). Returns 2 when the sphere
-/// is inside the box on every axis (distance minus (half extent minus
-/// radius) not above zero), 1 when it overlaps it (distance minus (half
-/// extent plus radius) not above zero), 0 otherwise. The two tests are
-/// carried per axis and the later axes are skipped once neither holds; an
-/// unordered value fails its test. The radius is copied through the x87
-/// stack (quieted).
+/// Classify a bounding sphere against the axis-aligned box.
 pub fn bs_multi_bound_aabb_check_bound(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -370,17 +349,7 @@ pub fn bs_multi_bound_aabb_check_bound(
 }
 
 // Typed from 00c384f0
-/// `BSMultiBoundAABB::CheckBound` for another bound (`other` a
-/// `BSMultiBound`; Xbox PDB, slot 0x94): asks its shape (word at +0xc) for
-/// its type through slot 0x8c. Type 1 (the value this class's own `QType`
-/// returns): the centre difference (`00439ef0`) magnitudes plus the other
-/// half extents minus this box's must all be not above zero for 2, else 0
-/// (an unordered value does not count as above). Type 2: 0 unless the
-/// other's centre passes `FastPointWithin`, then the other shape's eight
-/// vertices (`00c37a00`, named `BSMultiBoundOBB::GetVertices` in the map; the
-/// type is not confirmed as the oriented box) must all pass: 2, else 0.
-/// Type 3: the shape's `GetNiBound` (slot 0xa4) fills a bound sphere that is
-/// checked with this box's slot 0x98. Any other type: 0.
+/// Test another multibound against this box.
 pub fn bs_multi_bound_aabb_check_bound_ov2(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -465,9 +434,7 @@ pub fn bs_multi_bound_aabb_check_bound_ov2(
 }
 
 // Typed from 00c38920
-/// `BSMultiBoundAABB::CompletelyWithinFrustum` (Xbox PDB): false as soon as
-/// any vertex tests 2 ("outside") against any plane of the frustum's mask
-/// (word at +0x60), true otherwise.
+/// Reject any box corner outside a tested frustum plane.
 pub fn bs_multi_bound_aabb_completely_within_frustum(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -503,10 +470,7 @@ pub fn bs_multi_bound_aabb_completely_within_frustum(
 }
 
 // Typed from 00c389e0
-/// `BSMultiBoundAABB::GetNiBound` (Xbox PDB name of vtable slot 0xa4, which
-/// holds this body): fills the bound at `out` with the centre and, as the
-/// radius, the length of the half extents (`00457990`, returned in `ST0`
-/// and stored as a float).
+/// Use the half diagonal as the enclosing sphere's radius.
 pub fn bs_multi_bound_aabb_get_ni_bound(e: &mut Engine, this: Ptr<BSMultiBoundAABB>, out: Ptr) {
     let half = this.at(BSMultiBoundAABB::HalfExtents);
     let radius = crate::native::to_float(engine_core::typed_call!(crate::pathing::FAMILY, 0x0045_7990, crate::pathing::point::length(e,crate::word_as(half)); registers half).f64());
@@ -516,8 +480,7 @@ pub fn bs_multi_bound_aabb_get_ni_bound(e: &mut Engine, this: Ptr<BSMultiBoundAA
 }
 
 // Typed from 00c38a20
-/// `BSMultiBoundAABB::QPointWithin` (Xbox PDB): whether the point at `point`
-/// is within the box, with the tolerance `01016408` on every axis.
+/// Check all three coordinates against the expanded box limits.
 pub fn bs_multi_bound_aabb_q_point_within(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,
@@ -528,16 +491,7 @@ pub fn bs_multi_bound_aabb_q_point_within(
 
 // Typed from 00c38b00
 // Translation incomplete: 00c38b00 - the stack-cookie check (00ec408c) at the end is not translated.
-/// `BSMultiBoundAABB::MakeDebugGeom` (Xbox PDB, slot 0xa8): fills two
-/// debug geometries from the box's eight vertices. `lines` gets its position
-/// (+0x58) set to the box centre and 24 line vertices (each box edge's two
-/// vertices relative to the centre, `00439ef0`) written into its data
-/// (the data pointer is at +0xb8: positions at +0x20, colours at +0x28,
-/// flags at +0x40), coloured with the four words at `011a9be0`, with the
-/// flag bytes 1, 0 alternating. `triangles` gets the same position, 36
-/// vertices (the box's 12 triangles) coloured with the four given colour
-/// words, and its triangle list (`NiTriShapeData::GetTriList`) filled with
-/// the identity indices 0..35.
+/// Build debug geometry from the eight box corners.
 #[allow(clippy::too_many_arguments)]
 pub fn bs_multi_bound_aabb_make_debug_geom(
     e: &mut Engine,
@@ -612,8 +566,7 @@ pub fn bs_multi_bound_aabb_make_debug_geom(
 }
 
 // Typed from 00c39560
-/// `BSMultiBoundAABB::FastPointWithin` (Xbox PDB): [`bs_multi_bound_aabb_q_point_within`]
-/// with the point passed by value (three floats).
+/// Pass three coordinate values to the box containment test.
 pub fn bs_multi_bound_aabb_fast_point_within(
     e: &mut Engine,
     this: Ptr<BSMultiBoundAABB>,

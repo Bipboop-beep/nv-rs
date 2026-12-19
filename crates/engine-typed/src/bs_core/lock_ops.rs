@@ -52,10 +52,7 @@ fn compare_exchange(e: &mut Engine, this: Ptr, exchange: u32, comparand: u32) ->
 }
 
 // Typed from 00aa6120
-/// Takes the lock for reading. The writing thread itself just increments
-/// the word. Others add one reader with a compare-exchange against the
-/// word's reader bits, retrying after `Sleep(0)` until it succeeds; false
-/// when the write flag is found set after a failed exchange.
+/// Count a read hold directly when the caller owns the write lock.
 pub fn fn_00aa6120(e: &mut Engine, this: Ptr) -> bool {
     let thread = current_thread_id(e);
     if writer(e, this) == thread {
@@ -77,9 +74,7 @@ pub fn fn_00aa6120(e: &mut Engine, this: Ptr) -> bool {
 }
 
 // Typed from 00aa61b0
-/// Tries once to take the lock for writing. The writing thread itself just
-/// increments the word; another thread succeeds only when the word is 0,
-/// exchanging it for the write flag plus one and becoming the writer.
+/// Attempt write acquisition once, allowing owner recursion.
 pub fn fn_00aa61b0(e: &mut Engine, this: Ptr) -> bool {
     let thread = current_thread_id(e);
     if writer(e, this) == thread {
@@ -95,13 +90,7 @@ pub fn fn_00aa61b0(e: &mut Engine, this: Ptr) -> bool {
 }
 
 // Typed from 00aa6220
-/// Tries once to take the lock for writing while readers may hold it. The
-/// writing thread itself just increments the word. Otherwise, when there
-/// is no writer: sets the write flag on the current word (compare-exchange
-/// with the value read first; the flagged value comes from a second read),
-/// and if that worked, exchanges a bare write flag (no readers left) for
-/// the write flag plus one and becomes the writer. False in every other
-/// case.
+/// Try to claim write access while accounting for active readers.
 pub fn fn_00aa6220(e: &mut Engine, this: Ptr) -> bool {
     let thread = current_thread_id(e);
     if writer(e, this) == thread {
@@ -132,9 +121,7 @@ pub fn fn_00aa62c0(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aa62e0
-/// Releases a write hold: decrements the word (not interlocked); when only
-/// the write flag is left, exchanges it for 0 (compare-exchange against
-/// the word read again) and clears the writer.
+/// Drop one write hold and clear ownership on final release.
 pub fn fn_00aa62e0(e: &mut Engine, this: Ptr) {
     let word = lock_word(e, this).wrapping_sub(1);
     e.mem.set_u32(this.addr(), word);

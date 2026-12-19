@@ -7,11 +7,7 @@ use engine_core::typed_call;
 
 
 // Typed from 00c4ab40
-/// Unnamed in the engine map: vtable word 010c1f00 of the table whose `CreateClone` is
-/// `BSBlastNode::CreateClone` (010c1efc). Forwards `this` and the stream to `00c45220`
-/// (`BSRangeNode::LoadBinary`). Returns nothing: Xbox PDB
-/// `?LoadBinary@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Load the blast node using the range node format.
 pub fn fn_00c4ab40(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -26,11 +22,7 @@ pub fn fn_00c4ab40(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 
 // Typed from 00c4ab60
-/// Unnamed in the engine map: vtable word 010c1f04 of the `BSBlastNode` table, the slot after
-/// `LoadBinary` (010c1f00). Forwards `this` and the stream to `00c452a0` (`bsrangenode.obj`,
-/// unnamed; its body calls `NiNode::LinkObject` `00a5e9d0`). Returns nothing: Xbox PDB
-/// `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Resolve blast node references through the range node linker.
 pub fn fn_00c4ab60(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -41,11 +33,7 @@ pub fn fn_00c4ab60(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 
 // Typed from 00c4abb0
-/// Unnamed in the engine map: vtable word 010c1f0c of the `BSBlastNode` table, three words
-/// after `LoadBinary` (010c1f00). Forwards `this` and the stream to `00c452f0`
-/// (`BSRangeNode::SaveBinary`). Returns nothing: Xbox PDB
-/// `?SaveBinary@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Save the blast node as a range node.
 pub fn fn_00c4abb0(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -59,7 +47,7 @@ pub fn fn_00c4abb0(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c4ac90
-/// Answers the constant address 01202e7c without reading the receiver. The map names this body `BSBlastNode::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the blast node descriptor at 0x01202e7c.
 pub fn fn_00c4ac90(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_2e7c
 }
@@ -86,16 +74,14 @@ fn new_blast_node(e: &mut Engine) -> Ptr {
 }
 
 // Typed from 00c4ac00
-/// The `BSBlastNode` factory (unnamed in the map): a 0xB0-byte block constructed as a
-/// `BSRangeNode` with `BSBlastNode`'s vtable, or null when the allocation fails.
+/// Construct a blast node in a new 176-byte block.
 // Translation incomplete: 00c4ac00 - SEH exception unwinding is unsupported.
 pub fn fn_00c4ac00(e: &mut Engine) -> Ptr {
     new_blast_node(e)
 }
 
 // Typed from 00c4aae0
-/// `BSBlastNode`'s `CopyMembers` (unnamed in the map), `(destination, cloning)`:
-/// `BSRangeNode::CopyMembers` with the same arguments.
+/// Delegate blast member copying to the range node base.
 pub fn fn_00c4aae0(e: &mut Engine, this: Ptr, destination: Ptr, cloning: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -110,9 +96,7 @@ pub fn fn_00c4aae0(e: &mut Engine, this: Ptr, destination: Ptr, cloning: Ptr) {
 }
 
 // Typed from 00c4aa40
-/// `BSBlastNode::CreateClone` (Xbox PDB), `(cloning)`: a new blast node (as the factory
-/// makes it) and this node's members copied into it (`fn_00c4aae0`, also with a null
-/// destination when the allocation failed). Answers the clone.
+/// Create and populate a blast node for the cloning context.
 // Translation incomplete: 00c4aa40 - SEH exception unwinding is unsupported.
 pub fn bs_blast_node_create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
     let clone = new_blast_node(e);
@@ -124,9 +108,7 @@ pub fn bs_blast_node_create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Pt
 const BS_BLAST_NODE_RTTI: u32 = 0x0120_2e7c;
 
 // Typed from 00c4ab00
-/// `BSBlastNode::GetViewerStrings` (Xbox PDB): the range-node strings
-/// (`00c454c0`), then the class name added through `0096a610` with the
-/// address of the local holding it.
+/// Append the blast class name to the range node description.
 pub fn bs_blast_node_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -154,10 +136,7 @@ pub fn bs_blast_node_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr)
 }
 
 // Typed from 00c4ab80
-/// Unnamed in the engine map: the `BSBlastNode` vtable's
-/// `RegisterStreamables` slot (word `010c1f08`). Answers whether
-/// `00c452c0` (the range node's, `thiscall`, the stream) answered nonzero
-/// in AL.
+/// Use range node registration for blast nodes.
 pub fn fn_00c4ab80(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -169,8 +148,7 @@ pub fn fn_00c4ab80(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
 }
 
 // Typed from 00c4abd0
-/// Unnamed in the engine map: the `BSBlastNode` vtable's `IsEqual` slot
-/// (word `010c1f10`). Answers `BSRangeNode::IsEqual` (`00c45380`): its AL as it is.
+/// Compare blast nodes through the range node implementation.
 pub fn fn_00c4abd0(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::scene::FAMILY,

@@ -64,10 +64,7 @@ fn release(e: &mut Engine, object: Ptr) {
 }
 
 // Typed from 00c35e00
-/// `BSMultiBound::BSMultiBound` (Xbox PDB): builds the `NiObject` base, sets
-/// the vtable, clears the shape pointer (the `NiPointer` constructor's
-/// increment of a null pointer never runs) and the frame count, and assigns
-/// null to the holder. Returns `this`.
+/// Construct a multibound with an empty shape reference.
 // Translation incomplete: 00c35e00 - C++ exception unwinding frame is not translated.
 pub fn bs_multi_bound_bs_multi_bound(e: &mut Engine, this: Ptr<BSMultiBound>) -> Ptr<BSMultiBound> {
     engine_core::typed_call!(
@@ -95,9 +92,7 @@ pub fn bs_multi_bound_bs_multi_bound(e: &mut Engine, this: Ptr<BSMultiBound>) ->
 }
 
 // Typed from 00c35eb0
-/// The `BSMultiBound` destructor body (the engine map has no name for it):
-/// restores the vtable, releases the shape, then runs the `NiObject`
-/// destructor body.
+/// Restore multibound dispatch and release the owned shape.
 // Translation incomplete: 00c35eb0 - C++ exception unwinding frame is not translated.
 pub fn fn_00c35eb0(e: &mut Engine, this: Ptr<BSMultiBound>) {
     e.mem.set_u32(this.addr(), BS_MULTI_BOUND_VTABLE);
@@ -122,9 +117,7 @@ pub fn fn_00c35eb0(e: &mut Engine, this: Ptr<BSMultiBound>) {
 }
 
 // Typed from 00c35f50
-/// `BSMultiBound::CreateClone` (Xbox PDB): allocates and constructs a new
-/// `BSMultiBound`, copies this one's members into it and returns it (null if
-/// the allocation failed; `CopyMembers` still runs, as in the game).
+/// Create a multibound clone and populate its fields.
 // Translation incomplete: 00c35f50 - C++ exception unwinding frame is not translated.
 pub fn bs_multi_bound_create_clone(
     e: &mut Engine,
@@ -151,9 +144,7 @@ pub fn bs_multi_bound_create_clone(
 }
 
 // Typed from 00c35fe0
-/// `BSMultiBound::CopyMembers` (Xbox PDB): copies the base members into
-/// `target`, then gives it a clone of this one's shape (`CreateClone`, vtable
-/// slot 0x48, with the clone process).
+/// Clone the shape when copying the base object into the target.
 pub fn bs_multi_bound_copy_members(
     e: &mut Engine,
     this: Ptr<BSMultiBound>,
@@ -186,9 +177,7 @@ pub fn bs_multi_bound_copy_members(
 }
 
 // Typed from 00c36040
-/// `BSMultiBound::LoadBinary` (Xbox PDB): loads the `NiObject` base, then
-/// calls the stream method `00a645b0` (unnamed in the engine map) on the
-/// stream.
+/// Read the base object and queue the shape link for resolution.
 pub fn bs_multi_bound_load_binary(e: &mut Engine, this: Ptr<BSMultiBound>, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -199,9 +188,7 @@ pub fn bs_multi_bound_load_binary(e: &mut Engine, this: Ptr<BSMultiBound>, strea
 }
 
 // Typed from 00c36070
-/// `BSMultiBound::LinkObject` (Xbox PDB): calls the empty stub `00a89af0`
-/// and takes the next object from the stream's link IDs into the shape
-/// holder.
+/// Resolve the next stream link into the bound's shape.
 pub fn bs_multi_bound_link_object(e: &mut Engine, this: Ptr<BSMultiBound>, stream: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -223,9 +210,7 @@ pub fn bs_multi_bound_link_object(e: &mut Engine, this: Ptr<BSMultiBound>, strea
 }
 
 // Typed from 00c360a0
-/// `BSMultiBound::RegisterStreamables` (Xbox PDB): registers the base class;
-/// when that succeeds, registers the shape too (`RegisterStreamables`, vtable
-/// slot 0x54). Returns whether the base class registered.
+/// Register the shape only after successful base registration.
 pub fn bs_multi_bound_register_streamables(
     e: &mut Engine,
     this: Ptr<BSMultiBound>,
@@ -250,8 +235,7 @@ pub fn bs_multi_bound_register_streamables(
 }
 
 // Typed from 00c360f0
-/// `BSMultiBound::SaveBinary` (Xbox PDB): calls the empty stub `00a89af0`,
-/// then writes the shape's link through the stream's vtable slot 0x30.
+/// Write the shape reference as a stream link.
 pub fn bs_multi_bound_save_binary(e: &mut Engine, this: Ptr<BSMultiBound>, stream: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -263,9 +247,7 @@ pub fn bs_multi_bound_save_binary(e: &mut Engine, this: Ptr<BSMultiBound>, strea
 }
 
 // Typed from 00c36130
-/// `BSMultiBound::IsEqual` (Xbox PDB): true when both the shape pointers and
-/// the bound frame counts are equal. The base class `IsEqual` runs first but
-/// its result is overwritten, as in the game.
+/// Compare shape identity and the bound frame count.
 pub fn bs_multi_bound_is_equal(
     e: &mut Engine,
     this: Ptr<BSMultiBound>,
@@ -282,8 +264,7 @@ pub fn bs_multi_bound_is_equal(
 }
 
 // Typed from 00c361a0
-/// Factory for the run-time type information: allocates a `BSMultiBound` and
-/// constructs it (null if the allocation failed).
+/// Construct a multibound for the runtime factory.
 // Translation incomplete: 00c361a0 - C++ exception unwinding frame is not translated.
 pub fn fn_00c361a0(e: &mut Engine) -> Ptr<BSMultiBound> {
     let block = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
@@ -300,8 +281,7 @@ pub fn fn_00c361a0(e: &mut Engine) -> Ptr<BSMultiBound> {
 }
 
 // Typed from 00c36220
-/// The `BSMultiBound` vtable's slot 0x60 (`GetViewerStrings`): forwards to
-/// `NiObject::GetViewerStrings`.
+/// Use the base object's viewer description.
 pub fn fn_00c36220(e: &mut Engine, this: Ptr<BSMultiBound>, strings: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -311,8 +291,7 @@ pub fn fn_00c36220(e: &mut Engine, this: Ptr<BSMultiBound>, strings: Ptr) {
 }
 
 // Typed from 00c36240
-/// `BSMultiBound::QPointWithin` (Xbox PDB): false without a shape, otherwise
-/// the shape's `QPointWithin` (vtable slot 0xB4) on the point.
+/// Delegate point containment to the shape when one exists.
 pub fn bs_multi_bound_q_point_within(e: &mut Engine, this: Ptr<BSMultiBound>, point: Ptr) -> bool {
     let shape = e.get(this, BSMultiBound::spShape);
     if shape.is_null() {
@@ -323,9 +302,7 @@ pub fn bs_multi_bound_q_point_within(e: &mut Engine, this: Ptr<BSMultiBound>, po
 }
 
 // Typed from 00c36290
-/// `BSMultiBound::_scalar_deleting_destructor_` (Xbox PDB): runs the
-/// destructor body and, when bit 0 of `flags` is set, frees the 0x10 bytes.
-/// Returns `this`.
+/// Run multibound teardown and optionally free its 16 bytes.
 pub fn bs_multi_bound_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<BSMultiBound>,
@@ -347,9 +324,7 @@ pub fn bs_multi_bound_scalar_deleting_destructor(
 }
 
 // Typed from 00c362c0
-/// The `NiPointer` destructor for a `BSMultiBoundShape` holder (fastcall:
-/// `holder` is the address of the pointer): releases the held object, if
-/// any; the holder keeps its value.
+/// Drop the shape reference in the supplied smart pointer.
 pub fn fn_00c362c0(e: &mut Engine, holder: Ptr) {
     let object = Ptr::<()>::new(e.mem.u32(holder.addr()));
     if !object.is_null() {
@@ -358,8 +333,7 @@ pub fn fn_00c362c0(e: &mut Engine, holder: Ptr) {
 }
 
 // Typed from 00c36300
-/// `BSMultiBound::GetRTTI` (Xbox PDB): the address of the class's run-time
-/// type information.
+/// Expose the class's runtime type descriptor.
 pub fn bs_multi_bound_get_rtti(_e: &mut Engine, _this: Ptr<BSMultiBound>) -> u32 {
     BS_MULTI_BOUND_RTTI
 }

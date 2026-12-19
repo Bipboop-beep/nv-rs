@@ -20,10 +20,7 @@ const HEAP_FREE: u32 = 0x00aa_4060;
 
 // Typed from 00aea770
 // Translation incomplete: 00aea770 - the FS:[0] exception frame (C++ unwinding during destruction) is not translated
-/// Unnamed in the engine map (`run_00aea770`): the `BSWin32AudioListener` destructor body
-/// (`thiscall`, no stack words): its virtual table, the `DirectSound` listener at +0x48
-/// released (`IUnknown` slot 8) and cleared, then the `BSAudioListener` virtual table and +0x44
-/// cleared.
+/// Clean up the Windows listener's audio interface.
 pub fn fn_00aea770(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, WIN32_LISTENER_VTABLE);
@@ -37,11 +34,7 @@ pub fn fn_00aea770(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aea810
-/// Unnamed in the engine map (`run_00aea770`): moves the listener to `position` (`thiscall`,
-/// one word: a three-float position). The speed at +0x38 becomes the distance from the old
-/// position (+4, `00439ef0` then `00457990`) over the milliseconds since the last move
-/// (+0x34) times 1000, times the unit scale (`010a3be8`); then the position and the time
-/// (`timeGetTime`) are kept.
+/// Update the stored listener coordinates from the input vector.
 pub fn fn_00aea810(e: &mut Engine, this: Ptr, position: Ptr) {
     let base = this.addr();
     let now = e.call(TIME_GET_TIME, &args![]).u32();
@@ -65,8 +58,7 @@ pub fn fn_00aea810(e: &mut Engine, this: Ptr, position: Ptr) {
 }
 
 // Typed from 00aea890
-/// Unnamed in the engine map (`run_00aea770`): the address of the listener's position (+4)
-/// (`thiscall`, no stack words).
+/// Borrow the Windows listener's position storage.
 pub fn fn_00aea890(_e: &mut Engine, this: Ptr) -> u32 {
     this.addr().wrapping_add(4)
 }
@@ -79,11 +71,7 @@ fn scaled(e: &Engine, at: u32) -> u32 {
 }
 
 // Typed from 00aea8b0
-/// Unnamed in the engine map (`run_00aea770`): hands the listener's state to the
-/// `DirectSound` listener at +0x48, when there is one (`thiscall`, no stack words): its
-/// position (slot 0x38, deferred) from +4, +0xc, +8 each times the unit scale, its
-/// orientation (slot 0x34, deferred) from +0x58, +0x60, +0x5c, +0x4c, +0x54, +0x50, then
-/// the commit (slot 0x44).
+/// Submit listener settings to DirectSound.
 pub fn fn_00aea8b0(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     if e.mem.u32(base.wrapping_add(0x48)) == 0 {
@@ -116,8 +104,7 @@ pub fn fn_00aea8b0(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aea990
-/// Unnamed in the engine map (`run_00aea770`): keeps the listener's orientation
-/// (`thiscall`, two words: two three-float vectors): `up` at +0x4c, then `front` at +0x58.
+/// Save the listener's orientation vectors.
 pub fn fn_00aea990(e: &mut Engine, this: Ptr, front: Ptr, up: Ptr) {
     let base = this.addr();
     for word in 0..3u32 {
@@ -131,9 +118,7 @@ pub fn fn_00aea990(e: &mut Engine, this: Ptr, front: Ptr, up: Ptr) {
 }
 
 // Typed from 00aea9d0
-/// Unnamed in the engine map (`run_00aea770`): hands `factor` to the `DirectSound` listener at
-/// +0x48 when there is one (slot 0x3c, deferred) (`thiscall`, one word; the float is copied
-/// through `FLD`/`FSTP`).
+/// Forward the rolloff setting to the DirectSound listener.
 pub fn fn_00aea9d0(e: &mut Engine, this: Ptr, factor: f32) {
     let listener = e.mem.u32(this.addr().wrapping_add(0x48));
     if listener != 0 {
@@ -143,9 +128,7 @@ pub fn fn_00aea9d0(e: &mut Engine, this: Ptr, factor: f32) {
 }
 
 // Typed from 00aeaa80
-/// Unnamed in the engine map (`run_00aea770`): the listener's deleting destructor
-/// (`thiscall`, one word of flags): the destructor body `00aea770`, then with flag bit 0
-/// the block freed into the heap at `011f6238` (`00aa4060`). Answers `this`.
+/// Destroy the Windows listener and optionally free its memory.
 pub fn fn_00aeaa80(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     typed_call!(FAMILY, 0x00ae_a770, fn_00aea770(e, this));
     if flags & 1 != 0 {
@@ -155,17 +138,11 @@ pub fn fn_00aeaa80(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 }
 
 // Typed from 00aea800
-/// Unnamed in the engine map: slot +4 of the `BSWin32AudioListener` virtual table
-/// (`010a3b7c`; `Init` in the Xbox PDB's `BSAudioListener` order, not confirmed) (`thiscall`,
-/// no stack words): does nothing.
+/// Leave the listener unchanged in virtual slot 1.
 pub fn fn_00aea800(_e: &mut Engine, _this: Ptr) {}
 
 // Typed from 00aeaa10
-/// Unnamed in the engine map: slot +0x20 of the `BSWin32AudioListener` virtual table
-/// (`SetVelocity` in the Xbox PDB's order, not confirmed) (`thiscall`, one word: three
-/// floats). Copies them to +0x28 (`vVelocity` in the Xbox PDB layout) as words, then, when
-/// there is a `DirectSound` listener at +0x48, hands them to its slot +0x40 with 1 (the
-/// object first; each float copied through `FLD`/`FSTP`, a signalling NaN quieted).
+/// Copy velocity locally before updating the device listener.
 pub fn fn_00aeaa10(e: &mut Engine, this: Ptr, velocity: Ptr) {
     let base = this.addr();
     let source = velocity.addr();
@@ -183,9 +160,7 @@ pub fn fn_00aeaa10(e: &mut Engine, this: Ptr, velocity: Ptr) {
 }
 
 // Typed from 00aeaab0
-/// Unnamed in the engine map (no code references it): the `BSAudioListener` destructor body
-/// (`thiscall`, no stack words): its virtual table (`010a3bb4`) and +0x44 cleared, as the end
-/// of `00aea770` does.
+/// Restore the base listener state during destruction.
 pub fn fn_00aeaab0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), LISTENER_VTABLE);
     e.mem.set_u32(this.addr().wrapping_add(0x44), 0);

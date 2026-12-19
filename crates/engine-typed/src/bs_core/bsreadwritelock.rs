@@ -16,12 +16,7 @@ const LOCK_WORD: u32 = 0x00;
 const WRITER_THREAD: u32 = 0x04;
 
 // Typed from 00aa6060
-/// `BSReadWriteLock::LockForWrite` (engine map): the thread that already
-/// writes only counts the lock word up. Otherwise it sets the writer flag
-/// on the lock word with its reader count masked to 28 bits
-/// (`InterlockedCompareExchange`, `Sleep(0)` and a fresh read between
-/// tries), then waits until the word is exactly `0x80000000` (no readers
-/// left) and makes it `0x80000001`, and records its thread id.
+/// Acquire write access, counting recursive entries by the owner.
 pub fn bs_read_write_lock_lock_for_write(e: &mut Engine, this: Ptr) {
     let lock = this.addr() + LOCK_WORD;
     let thread = e.call(GET_CURRENT_THREAD_ID, &args![]).u32();

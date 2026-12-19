@@ -28,10 +28,7 @@ fn heap_total(e: &Engine, manager: u32) -> i32 {
 }
 
 // Typed from 00aa43a0
-/// Runs `00aa7370` (over the memory pools), then calls vtable slot +0x14
-/// (Xbox `IMemoryHeap::CheckHeapIntegrity`, unconfirmed on the PC) of every
-/// heap of this manager. The stack word is never read. The heap pointer is
-/// not checked for null.
+/// Visit the pools before invoking each heap's cleanup slot.
 pub fn fn_00aa43a0(e: &mut Engine, this: Ptr, _unused_1: u32) {
     engine_core::typed_call!(
         crate::bs_core::FAMILY,

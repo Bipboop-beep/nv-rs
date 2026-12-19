@@ -6,21 +6,14 @@ use engine_core::prelude::*;
 use engine_core::typed_call;
 
 // Typed from 00526ac0
-/// A folded float getter: `FLD dword [this+0x24]`, the value in `ST0`. The
-/// map names it `BSMultiBoundCapsule::QMultiBoundRadius`; the script
-/// interpreter calls the same body for a `TESGlobal`'s value (operand `G`,
-/// `005ac7a0`). The `FLD` quiets a signaling NaN.
+/// Load the float at offset 0x24 into the x87 result.
 pub fn fn_00526ac0(e: &mut Engine, this: Ptr) -> f64 {
     e.mem.f32(this.addr() + 0x24) as f64
 }
 
 
 // Typed from 00c60ec0
-/// Unnamed in the engine map: the `BSMultiBoundCapsule` vtable word 010c34fc, right after
-/// `BSMultiBoundCapsule::LoadBinary` (010c34f8). Forwards `this` and the stream to `00c4fa10`
-/// (`bsmultiboundshape.obj`, unnamed in the engine map). Returns nothing: Xbox PDB
-/// `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Forward the capsule stream operation to the shared shape routine.
 pub fn fn_00c60ec0(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -34,7 +27,7 @@ pub fn fn_00c60ec0(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c61270
-/// Answers the constant address 01204398 without reading the receiver. The map names this body `BSMultiBoundCapsule::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the fixed capsule type descriptor at 0x01204398.
 pub fn fn_00c61270(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_4398
 }
@@ -70,8 +63,7 @@ fn points_equal(e: &Engine, a: u32, b: u32) -> bool {
 }
 
 // Typed from 00c60d50
-/// `BSMultiBoundCapsule::BSMultiBoundCapsule` (Xbox PDB): the `BSMultiBoundShape`
-/// constructor, then the class's vtable (`010c34ac`). Returns `this`.
+/// Install capsule dispatch after constructing the shape base.
 pub fn bs_multi_bound_capsule_bs_multi_bound_capsule(e: &mut Engine, this: Ptr) -> Ptr {
     engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -98,9 +90,7 @@ fn new_capsule(e: &mut Engine) -> Ptr {
 
 // Typed from 00c60d70
 // Translation incomplete: 00c60d70 - the C++ exception frame (FS:[0] chain, unwind state 0) is not translated.
-/// `BSMultiBoundCapsule::CreateClone` (Xbox PDB): a new capsule (`operator new(0x28)`,
-/// constructed unless the allocation failed), then this capsule's members copied into it
-/// (`CopyMembers` runs on a null clone too). Returns the clone.
+/// Allocate a 40-byte capsule and populate the clone.
 pub fn bs_multi_bound_capsule_create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
     let clone = new_capsule(e);
     typed_call!(
@@ -112,8 +102,7 @@ pub fn bs_multi_bound_capsule_create_clone(e: &mut Engine, this: Ptr, cloning: P
 }
 
 // Typed from 00c60e00
-/// `BSMultiBoundCapsule::CopyMembers` (Xbox PDB): the shape's part, the two points word by
-/// word, then the radius (copied with `FLD`/`FSTP` twice).
+/// Copy the endpoints as words and the radius through x87.
 pub fn bs_multi_bound_capsule_copy_members(e: &mut Engine, this: Ptr, clone: Ptr, cloning: Ptr) {
     engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -132,8 +121,7 @@ pub fn bs_multi_bound_capsule_copy_members(e: &mut Engine, this: Ptr, clone: Ptr
 }
 
 // Typed from 00c60e70
-/// `BSMultiBoundCapsule::LoadBinary` (Xbox PDB): the shape's part, the two points (a
-/// point's `LoadBinary`), then the radius (`00a26df0`).
+/// Read both capsule endpoints and radius after the base fields.
 pub fn bs_multi_bound_capsule_load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -170,9 +158,7 @@ pub fn bs_multi_bound_capsule_load_binary(e: &mut Engine, this: Ptr, stream: Ptr
 }
 
 // Typed from 00c60ee0
-/// Unnamed in the engine map: `BSMultiBoundCapsule`'s `RegisterStreamables` slot (vtable
-/// word 010c3500, after the `LinkObject` word 010c34fc): `BSMultiBoundShape::RegisterStreamables`
-/// (`00c4fa30`), its byte normalised to true or false.
+/// Normalize the shape registration result to a boolean.
 pub fn fn_00c60ee0(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -187,8 +173,7 @@ pub fn fn_00c60ee0(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
 }
 
 // Typed from 00c60f10
-/// `BSMultiBoundCapsule::SaveBinary` (Xbox PDB): the shape's save body, the two points (a
-/// point's `SaveBinary`), then the radius (`NiStreamSaveBinary<float>`).
+/// Write both endpoints and the radius after the shape record.
 pub fn bs_multi_bound_capsule_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -221,9 +206,7 @@ pub fn bs_multi_bound_capsule_save_binary(e: &mut Engine, this: Ptr, stream: Ptr
 }
 
 // Typed from 00c60f60
-/// `BSMultiBoundCapsule::IsEqual` (Xbox PDB): the shape's `IsEqual`, and when it holds both
-/// points equal component by component and the radii equal (this capsule's radius copied
-/// first); all three tests run.
+/// Compare the base shape, both endpoints and the capsule radius.
 pub fn bs_multi_bound_capsule_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> bool {
     if !engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -243,17 +226,13 @@ pub fn bs_multi_bound_capsule_is_equal(e: &mut Engine, this: Ptr, other: Ptr) ->
 
 // Typed from 00c610a0
 // Translation incomplete: 00c610a0 - the C++ exception frame (FS:[0] chain, unwind state 0) is not translated.
-/// The class's stream creator (no arguments; unnamed in the map): a new capsule from
-/// `operator new(0x28)`, constructed; null when the allocation fails.
+/// Create a default capsule for stream loading.
 pub fn fn_00c610a0(e: &mut Engine) -> Ptr {
     new_capsule(e)
 }
 
 // Typed from 00c61120
-/// `BSMultiBoundCapsule::GetViewerStrings` (Xbox PDB): the shape's strings, the string
-/// `NiGetViewerString` makes of the word at `01204398`, the points' (`"PointA"`,
-/// `"PointB"`) and the radius's (`00a7d550` with `"Radius"` and the radius, copied with
-/// `FLD`/`FSTP`), each added through `0096a610`.
+/// Extend the shape description with capsule geometry.
 pub fn bs_multi_bound_capsule_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     engine_core::typed_call!(
         crate::multibound::FAMILY,
@@ -286,16 +265,13 @@ pub fn bs_multi_bound_capsule_q_type(_e: &mut Engine, _this: Ptr) -> u32 {
 }
 
 // Typed from 00c611e0
-/// `BSMultiBoundCapsule::CheckBound` for a bound sphere (Xbox PDB): returns 0 without
-/// reading it.
+/// Return zero for every capsule versus sphere query.
 pub fn bs_multi_bound_capsule_check_bound(_e: &mut Engine, _this: Ptr, _sphere: Ptr) -> u32 {
     0
 }
 
 // Typed from 00c611f0
-/// `BSMultiBoundCapsule::CheckBound` for another bound (Xbox PDB `CheckBound_ov2`): asks the
-/// other's shape (its word at +0xC) for its type (slot 0x8c), then returns 0 whatever it
-/// is.
+/// Query the other shape's type but always return zero.
 pub fn bs_multi_bound_capsule_check_bound_ov2(e: &mut Engine, _this: Ptr, other: Ptr) -> u32 {
     let shape = e.mem.u32(other.addr() + 0xc);
     e.vcall(shape, 0x8c, &[]);
@@ -303,14 +279,13 @@ pub fn bs_multi_bound_capsule_check_bound_ov2(e: &mut Engine, _this: Ptr, other:
 }
 
 // Typed from 00c61230
-/// `BSMultiBoundCapsule::WithinFrustum` (Xbox PDB): false without reading the frustum.
+/// Reject the capsule frustum test without inspecting its planes.
 pub fn bs_multi_bound_capsule_within_frustum(_e: &mut Engine, _this: Ptr, _frustum: Ptr) -> bool {
     false
 }
 
 // Typed from 00c61240
-/// `BSMultiBoundCapsule::CompletelyWithinFrustum` (Xbox PDB): false without reading the
-/// frustum.
+/// Return false for the alternate capsule frustum query.
 pub fn bs_multi_bound_capsule_completely_within_frustum(
     _e: &mut Engine,
     _this: Ptr,
@@ -320,13 +295,11 @@ pub fn bs_multi_bound_capsule_completely_within_frustum(
 }
 
 // Typed from 00c61250
-/// `BSMultiBoundCapsule::GetNiBound` (Xbox PDB): does nothing (`RET 4`; the bound is not
-/// written).
+/// Leave the caller's bounding volume untouched.
 pub fn bs_multi_bound_capsule_get_ni_bound(_e: &mut Engine, _this: Ptr, _out: Ptr) {}
 
 // Typed from 00c61260
-/// `BSMultiBoundCapsule::MakeDebugGeom` (Xbox PDB): does nothing (`RET 0x18`: the two
-/// geometries and the four colour words).
+/// Skip capsule debug drawing for all color inputs.
 #[allow(clippy::too_many_arguments)]
 pub fn bs_multi_bound_capsule_make_debug_geom(
     _e: &mut Engine,
@@ -341,9 +314,7 @@ pub fn bs_multi_bound_capsule_make_debug_geom(
 }
 
 // Typed from 00c61280
-/// `BSMultiBoundCapsule::_scalar_deleting_destructor_` (Xbox PDB): the `NiObject`
-/// destructor body (`00a5d3d0`), then the sized delete of 0x28 bytes when bit 0 of
-/// `flags` is set. Returns `this`.
+/// Destroy the object base and optionally release the 40-byte capsule.
 pub fn bs_multi_bound_capsule_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr,

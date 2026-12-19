@@ -50,8 +50,7 @@ fn array_entry(e: &Engine, manager: Ptr, offset: u32, index: u32) -> u32 {
 }
 
 // Typed from 00aa45a0
-/// Returns the first heap of the first array whose vtable slot +0x10 (Xbox
-/// `IMemoryHeap::PointerInHeap`) answers true for `pointer`, or null.
+/// Find the primary heap that owns the address.
 pub fn fn_00aa45a0(e: &mut Engine, this: Ptr, pointer: u32) -> Ptr {
     let mut index: u16 = 0;
     while (index as u32) < count(e, this, HEAP_COUNT) {
@@ -65,8 +64,7 @@ pub fn fn_00aa45a0(e: &mut Engine, this: Ptr, pointer: u32) -> Ptr {
 }
 
 // Typed from 00aa4610
-/// Returns the first heap of the second array whose vtable slot +0x10
-/// answers true for `pointer`, or null.
+/// Search secondary heaps for the supplied pointer.
 pub fn fn_00aa4610(e: &mut Engine, this: Ptr, pointer: u32) -> Ptr {
     let mut found = 0u32;
     let mut index: u16 = 0;
@@ -81,8 +79,7 @@ pub fn fn_00aa4610(e: &mut Engine, this: Ptr, pointer: u32) -> Ptr {
 }
 
 // Typed from 00aa46a0
-/// Heap by index over both arrays: indices below the first count select
-/// the first array, the next ones the second; beyond both, null.
+/// Resolve a combined index across both heap arrays.
 pub fn fn_00aa46a0(e: &mut Engine, this: Ptr, index: u32) -> Ptr {
     let first = count(e, this, HEAP_COUNT);
     if index < first {
@@ -100,8 +97,7 @@ pub fn fn_00aa46a0(e: &mut Engine, this: Ptr, index: u32) -> Ptr {
 }
 
 // Typed from 00aa4710
-/// Calls vtable slot +0x18 of the heap at `index` (`00aa46a0`) with
-/// (`stats`, `flag`); true when that heap exists.
+/// Request statistics from the indexed heap.
 pub fn fn_00aa4710(e: &mut Engine, this: Ptr, index: u32, flag: u8, stats: u32) -> bool {
     let heap = typed_call!(FAMILY, 0x00aa_46a0, fn_00aa46a0(e, this, index));
     if heap.is_null() {
@@ -112,9 +108,7 @@ pub fn fn_00aa4710(e: &mut Engine, this: Ptr, index: u32, flag: u8, stats: u32) 
 }
 
 // Typed from 00aa4760
-/// `00aa4710` for index `index` of the second array (offset by the first
-/// count). The decompiler shows no result, but `00aa4710`'s result stays in
-/// `AL` and is returned.
+/// Offset a secondary heap index before fetching its statistics.
 pub fn fn_00aa4760(e: &mut Engine, this: Ptr, index: u32, flag: u8, stats: u32) -> bool {
     let first = count(e, this, HEAP_COUNT);
     typed_call!(
@@ -141,10 +135,7 @@ pub fn fn_00aa47c0(_e: &mut Engine, _this: Ptr, _unused_1: u32, _unused_2: u32) 
 }
 
 // Typed from 00aa47e0
-/// The `BSMapBase<unsigned long, ScrapHeap*>` constructor (the vtable it
-/// stores; no name in the engine map): sets the hash size, clears the
-/// count and, for a non-zero size, allocates the bucket table from the
-/// `MemoryManager` and zeroes it.
+/// Initialize the thread ID to scrap heap table.
 pub fn fn_00aa47e0(e: &mut Engine, this: Ptr<ScrapHeapMap>, hash_size: u32) -> Ptr<ScrapHeapMap> {
     e.set(this, ScrapHeapMap::vtable, SCRAP_HEAP_MAP_VTABLE);
     e.set(this, ScrapHeapMap::m_uiHashSize, hash_size);

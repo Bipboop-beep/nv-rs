@@ -62,10 +62,7 @@ const LISTENER_BASE_VTABLE: u32 = 0x010a_3bb4;
 const WIN32_LISTENER_VTABLE: u32 = 0x010a_3b7c;
 
 // Typed from 00aea590
-/// Unnamed in the engine map: the result check `BSWin32Audio`'s `Init` runs after each
-/// DirectSound call. `thiscall`, two words (`RET 8`): an `HRESULT` and a message. A negative
-/// result reports "Audio system could not be initialized." (`0040fbe0`, that string alone: the
-/// message word is never read) and answers false; otherwise answers true.
+/// Check the DirectSound initialization result.
 pub fn fn_00aea590(e: &mut Engine, _this: Ptr, result: i32, _unused_message: u32) -> bool {
     if result >= 0 {
         return true;
@@ -75,11 +72,7 @@ pub fn fn_00aea590(e: &mut Engine, _this: Ptr, result: i32, _unused_message: u32
 }
 
 // Typed from 00aea730
-/// Unnamed in the engine map: the `BSWin32AudioListener` constructor (by the vtables it
-/// stores). `thiscall`, one word (`RET 4`): the DirectSound listener interface. Stores
-/// `BSAudioListener`'s vtable, then `BSWin32AudioListener`'s, clears +0x48, stores 0.0 at +0x3c
-/// (the Xbox PDB's `BSAudioListener::fRolloffFactor` offset), then stores the interface at
-/// +0x48. Answers `this`.
+/// Set up the Windows listener and its base fields.
 pub fn fn_00aea730(e: &mut Engine, this: Ptr, listener: u32) -> Ptr {
     let at = this.addr();
     e.mem.set_u32(at, LISTENER_BASE_VTABLE);
@@ -92,20 +85,7 @@ pub fn fn_00aea730(e: &mut Engine, this: Ptr, listener: u32) -> Ptr {
 }
 
 // Typed from 00aea230
-/// `BSXenonAudio::Init` (Xbox PDB; on PC `BSWin32Audio`'s vtable slot +0x8). `thiscall`, one
-/// word (`RET 4`): the window handle, stored at +0xa0. Does nothing more once `bInitialized`
-/// (+5) is set. When the audio setting's value byte is set: `CoInitialize(NULL)`,
-/// `DirectSoundCreate8(NULL, this + 0x38, NULL)` (a failure stops here), then on the
-/// `IDirectSound8`: `SetCooperativeLevel` (slot +0x18) with the window and 2, `GetCaps` (slot
-/// +0x10) into +0x40 with its size word 0x60 (both results only reported), `CreateSoundBuffer`
-/// (slot +0xc) of a 0x24-byte description with flags 0x91 into +0x3c (a failure stops here),
-/// then `QueryInterface` (slot +0) on the primary buffer for the listener IID (a failure stops
-/// here); a 100-byte `BSWin32AudioListener` is allocated and constructed around that
-/// interface and becomes `pListener` (+0x10; null when the allocation fails). With a listener,
-/// its position (slot +0x8) is set to three copies of the float at `01016970` and its slot
-/// +0x30 (`SetRolloffFactor` in the Xbox PDB) gets 1.0. Then `bInitialized` and
-/// `bAudioEnabled` are set, `BSAudioManager::Initialize` runs on the manager and
-/// `BSAudio::Init(this, 0)`.
+/// Save the window handle and skip repeated initialization.
 // Translation incomplete: 00aea230 - C++ exception unwinding (SEH frame state around the listener's allocation) and the /GS stack cookie check (00ec408c) are not translated.
 pub fn bs_xenon_audio_init(e: &mut Engine, this: Ptr<BSAudio>, window: u32) {
     let at = this.addr();

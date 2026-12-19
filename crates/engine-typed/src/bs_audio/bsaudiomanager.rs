@@ -631,14 +631,7 @@ fn sound_handle_callback(
 }
 
 // Typed from 00ae5680
-/// `BSAudioManager::GetSoundHandleByName` (Xbox PDB): fills `result` with a
-/// handle for the sound `name` stands for. The handle is empty (id -1) when
-/// the audio is disabled, `BSAudio` has no name callback (`pfnNameCallback`,
-/// +0x24), the callback answers false or leaves the file name empty.
-/// Otherwise `flags` gets bits 0x1 and 0x8000000 when the callback set
-/// 0x8000000 and bit 0x2000000 or 0x4000000 (instead of 0x10) as the
-/// callback set them, and the handle comes from `GetSoundHandleByFilename`
-/// with the file name and the callback's extra word. Returns `result`.
+/// Resolve a sound name into a handle, using -1 for failure.
 // Translation incomplete: 00ae5680 - the /GS stack cookie check (00ec408c) is not translated.
 pub fn bs_audio_manager_get_sound_handle_by_name(
     e: &mut Engine,
@@ -671,11 +664,7 @@ pub fn bs_audio_manager_get_sound_handle_by_name(
 }
 
 // Typed from 00ae5870
-/// `BSAudioManager::GetSoundHandleByNumericID` (Xbox PDB): like
-/// `GetSoundHandleByName` through the ID callback (`pfnIDCallback`, +0x20)
-/// with `id`, without the empty-name test. The flags change a little
-/// differently: callback bit 0x1 with caller bit 0x2 turns 0x2 into 0x1, and
-/// callback bit 0x8000000 sets 0x1 and 0x8000000 and clears 0x2.
+/// Ask the ID callback for the sound used to build the handle.
 // Translation incomplete: 00ae5870 - the /GS stack cookie check (00ec408c) is not translated.
 pub fn bs_audio_manager_get_sound_handle_by_numeric_id(
     e: &mut Engine,
@@ -708,22 +697,7 @@ pub fn bs_audio_manager_get_sound_handle_by_numeric_id(
 }
 
 // Typed from 00ae5a50
-/// `BSAudioManager::GetSoundHandleByFilename` (Xbox PDB): creates a sound
-/// for `filename` and fills `result` with its handle (id = the next
-/// `iNextID`). With the audio disabled or an empty file name (it logs
-/// `00ae5b02`'s message, `0x10a34f8`) the handle is empty. A name with
-/// neither bit 0x1 nor 0x2 in `flags` gets bit 0x1 (and is logged). The sound
-/// (slot 0x14 of `BSAudio`) gets the flags, the id, the cleanup delay of
-/// `fAudioDebugDelay` seconds in milliseconds, and the listener's
-/// environment type (listener slot 0x2c, sound slot 0x18). A `BSSoundInfo`
-/// record (0x254 bytes) for the id goes into the state map (+0x64) under the
-/// state critical section. When `extra` is not 0 the settings callback
-/// (`BSAudio` +0x2c) is asked for flags (bit 0x8000000 sets 0x1 and
-/// 0x8000000 and clears 0x2; bits 0x10, 0x2000000 and 0x4000000 are taken
-/// over from it) and a word that becomes the sound's modifier flags (+0xc);
-/// then message 0x25 (add sound to list) is queued with the sound, the
-/// callback is run again with no output, and the loop-point callback
-/// (slot 0x10) fills the sound's loop points (+0x174, +0x178).
+/// Assign the next sound ID when creating a file-backed sound.
 // Translation incomplete: 00ae5a50 - C++ exception unwinding (SEH frame state) and the sound-handle temporaries' cleanup are not translated.
 pub fn bs_audio_manager_get_sound_handle_by_filename(
     e: &mut Engine,
@@ -836,8 +810,7 @@ pub fn bs_audio_manager_get_sound_handle_by_filename(
 }
 
 // Typed from 00ae5f70
-/// Fills `result` with the handle of no sound and returns it (unnamed in
-/// the engine map). It takes six more stack words that it never reads.
+/// Return an invalid handle regardless of the supplied sound arguments.
 #[allow(clippy::too_many_arguments)]
 pub fn fn_00ae5f70(
     e: &mut Engine,
@@ -855,9 +828,7 @@ pub fn fn_00ae5f70(
 }
 
 // Typed from 00ae5fb0
-/// Compares the unsigned words `a` and `b` point to (unnamed in the engine
-/// map; the comparison `GetDebugString` sorts its lines with): -1 when the
-/// first is smaller, 1 when the second is, else 0.
+/// Order debug entries by their unsigned leading words.
 pub fn fn_00ae5fb0(e: &mut Engine, a: u32, b: u32) -> i32 {
     let first = e.mem.u32(a);
     let second = e.mem.u32(b);
@@ -1103,10 +1074,7 @@ pub fn bs_audio_manager_get_debug_string(
 }
 
 // Typed from 00ae6bf0
-/// `BSAudioManager::SetAudioCacheSizeInK` (Xbox PDB): a size of 0 first
-/// switches the cache off (`00ae6ca0`); a size under 4096 becomes the
-/// `iAudioCacheSize` setting, a larger one is logged
-/// (`AUDIO: Attempted to set audio cache size to %i...`) and ignored.
+/// Apply the cache size setting, disabling caching for zero.
 pub fn bs_audio_manager_set_audio_cache_size_in_k(
     e: &mut Engine,
     this: Ptr<BSAudioManager>,
@@ -1129,9 +1097,7 @@ pub fn fn_00ae6c60(e: &mut Engine, _this: Ptr<BSAudioManager>) -> u32 {
 }
 
 // Typed from 00ae6ca0
-/// Stores `enabled` as the `bEnableAudioCache` setting (unnamed in the
-/// engine map); switching it off flushes the cache (`00adcd80` with no
-/// sound).
+/// Flush cached sounds when turning the cache off.
 pub fn fn_00ae6ca0(e: &mut Engine, this: Ptr<BSAudioManager>, enabled: u8) {
     e.mem.set_u8(CACHE_ENABLED_SETTING, enabled);
     if enabled == 0 {
@@ -1157,9 +1123,7 @@ fn pause_entry(e: &Engine, this: Ptr<BSAudioManager>, index: u32) -> u32 {
 }
 
 // Typed from 00ae6d30
-/// Whether the sound type mask `mask` is held by the pause table (unnamed in
-/// the engine map): an entry of mode 1 matches when all its bits are in
-/// `mask`, one of mode 2 when any of them is.
+/// Check the pause rules for a matching sound type.
 pub fn fn_00ae6d30(e: &mut Engine, this: Ptr<BSAudioManager>, mask: u32) -> bool {
     let size = e.get(this, BSAudioManager::iPauseListSize);
     for index in 0..size {
@@ -1177,9 +1141,7 @@ pub fn fn_00ae6d30(e: &mut Engine, this: Ptr<BSAudioManager>, mask: u32) -> bool
 }
 
 // Typed from 00ae6de0
-/// Puts `mask` into the first free entry of the pause table (unnamed in the
-/// engine map): mode 1 when `exact` is set, else 2. False when the table is
-/// full.
+/// Reserve the first vacant pause slot for an exact or masked match.
 pub fn fn_00ae6de0(e: &mut Engine, this: Ptr<BSAudioManager>, mask: u32, exact: u8) -> bool {
     let size = e.get(this, BSAudioManager::iPauseListSize);
     for index in 0..size {
@@ -1194,8 +1156,7 @@ pub fn fn_00ae6de0(e: &mut Engine, this: Ptr<BSAudioManager>, mask: u32, exact: 
 }
 
 // Typed from 00ae6e60
-/// Clears the pause-table entry that holds `mask` in mode 1 (`exact` set) or
-/// mode 2 (unnamed in the engine map). False when there is none.
+/// Remove the pause rule matching both type and comparison mode.
 pub fn fn_00ae6e60(e: &mut Engine, this: Ptr<BSAudioManager>, mask: u32, exact: u8) -> bool {
     let size = e.get(this, BSAudioManager::iPauseListSize);
     for index in 0..size {
@@ -1211,9 +1172,7 @@ pub fn fn_00ae6e60(e: &mut Engine, this: Ptr<BSAudioManager>, mask: u32, exact: 
 }
 
 // Typed from 00ae6f10
-/// `BSAudioManager::RemoveLoadTask` (Xbox PDB): under the load-task
-/// critical section (+0x10c), removes `task` from `CacheLoadTaskList`
-/// (+0x124).
+/// Lock the task list while unlinking a cache load.
 pub fn bs_audio_manager_remove_load_task(e: &mut Engine, this: Ptr<BSAudioManager>, task: u32) {
     let section = this.addr() + 0x10c;
     enter_section(e, section);
@@ -1229,11 +1188,7 @@ pub fn bs_audio_manager_remove_load_task(e: &mut Engine, this: Ptr<BSAudioManage
 }
 
 // Typed from 00ae6f50
-/// The `AudioLoadTask` constructor (unnamed in the engine map): the base
-/// constructor (`00c3ce60`, argument 0), the vtable `010a3718`, the sound
-/// (+0x30), the sound's file name (+0x36) fixed into a 260-byte buffer
-/// (`00af4310`) and set as the task's file name (`00c3cee0`), and context 3
-/// (`00c3cf60`). Returns `this`.
+/// Initialize the base task before attaching its audio state.
 // Translation incomplete: 00ae6f50 - C++ exception unwinding (SEH frame state) and the /GS stack cookie check (00ec408c) are not translated.
 pub fn fn_00ae6f50(e: &mut Engine, this: Ptr<AudioLoadTask>, sound: u32) -> Ptr<AudioLoadTask> {
     e.call(LOAD_TASK_BASE_CONSTRUCTOR, &[this.addr(), 0]);
@@ -1249,25 +1204,14 @@ pub fn fn_00ae6f50(e: &mut Engine, this: Ptr<AudioLoadTask>, sound: u32) -> Ptr<
 }
 
 // Typed from 00ae7020
-/// The `AudioLoadTask` destructor body (unnamed in the engine map): resets
-/// the vtable to `010a3718` and runs the base destructor (`00c3cea0`). The
-/// sound pointer is copied onto itself and stays.
+/// Restore the audio task vtable before base teardown.
 pub fn fn_00ae7020(e: &mut Engine, this: Ptr<AudioLoadTask>) {
     e.mem.set_u32(this.addr(), AUDIO_LOAD_TASK_VTABLE);
     e.call(LOAD_TASK_BASE_DESTRUCTOR, &[this.addr()]);
 }
 
 // Typed from 00ae7050
-/// `AudioLoadTask::Run` (Xbox PDB): loads the task's sound. When the sound
-/// has no hash but a directory hash, its hashes are calculated (`00ae9d50`);
-/// if it is in the cache then (`IsInCache`, the manager singleton) a sound
-/// without type bit 0x8000 loses state bits 0x200 and 0x1000 and gets 0x10,
-/// and one with it is deleted. A sound with type bit 0x8000 whose hash is the
-/// one `011f6e0c` remembers, less than a second after the tick
-/// `011f6e10`, is deleted. Otherwise the sound is opened (slot 0x24); with
-/// type bit 0x8000 a successful open remembers the hash and the tick and
-/// queues message 0x33 (add sound to cache) with the sound, a failed one
-/// deletes it.
+/// Resolve missing sound hashes before loading the audio data.
 // Translation incomplete: 00ae7050 - C++ exception unwinding (SEH frame state) around the message's temporary is not translated.
 pub fn audio_load_task_run(e: &mut Engine, this: Ptr<AudioLoadTask>) {
     let sound = e.get(this, AudioLoadTask::pSound);
@@ -1334,9 +1278,7 @@ pub fn audio_load_task_run(e: &mut Engine, this: Ptr<AudioLoadTask>) {
 }
 
 // Typed from 00ae7360
-/// `AudioLoadTask::Finish` (Xbox PDB): removes the task from the manager's
-/// load list (`RemoveLoadTask` on the singleton). The sound pointer is
-/// copied onto itself.
+/// Unlink a completed load from the audio manager.
 pub fn audio_load_task_finish(e: &mut Engine, this: Ptr<AudioLoadTask>) {
     let manager = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::audio::FAMILY,
@@ -1352,9 +1294,7 @@ pub fn audio_load_task_finish(e: &mut Engine, this: Ptr<AudioLoadTask>) {
 }
 
 // Typed from 00ae7390
-/// `AudioLoadTask::Cancel` (Xbox PDB): removes the task from the manager's
-/// load list; a sound with type bit 0x8000 is deleted, any other loses state
-/// bit 0x200 and gets 0x10. Both stack words are ignored.
+/// Unlink a canceled load and dispose of transient sounds.
 pub fn audio_load_task_cancel(
     e: &mut Engine,
     this: Ptr<AudioLoadTask>,
@@ -1387,9 +1327,7 @@ pub fn audio_load_task_cancel(
 }
 
 // Typed from 00ae7480
-/// `AudioLoadTask::GetDescription` (Xbox PDB): hands the two caller words
-/// and the text `audio load task` to `00c3d0e0` (the base description
-/// formatter) and returns its result.
+/// Format the task description with the audio load label.
 pub fn audio_load_task_get_description(
     e: &mut Engine,
     this: Ptr<AudioLoadTask>,
@@ -1404,16 +1342,7 @@ pub fn audio_load_task_get_description(
 }
 
 // Typed from 00ae74b0
-/// `BSAudioManagerThread::ThreadProc` (Xbox PDB): the audio thread
-/// `StartAudioThread` starts when audio runs on its own thread
-/// (`bMultiThreadAudio`). Waits for the thread's first semaphore
-/// (`m_SuspendSema`), counts it down, clears `m_bSuspended` and then never
-/// returns: every millisecond it runs `Process` on the manager singleton
-/// while the IO manager (`01202d98`) exists. `TES`'s set-up sets it
-/// (`0044fedc`), after the audio thread starts, and only `TES`'s destructor
-/// clears it, after the audio's shutdown. The
-/// thread ends inside `Process`, on the stop message (`MTERMINATE_THREAD`,
-/// `ExitThread`), and is suspended there by the suspend message.
+/// Wait for work on the audio thread's semaphore.
 pub fn bs_audio_manager_thread_thread_proc(e: &mut Engine, this: Ptr<BSAudioManagerThread>) -> u32 {
     let semaphore = this.addr() + 0x30;
     let handle = e.mem.u32(semaphore + 4);
@@ -1439,8 +1368,7 @@ pub fn bs_audio_manager_thread_thread_proc(e: &mut Engine, this: Ptr<BSAudioMana
 }
 
 // Typed from 00ae7510
-/// The `AudioMessageStack` constructor (unnamed in the engine map): an empty
-/// stack that is not bottomless. Returns `this`.
+/// Start with a bounded stack and no pending messages.
 pub fn fn_00ae7510(e: &mut Engine, this: Ptr<AudioMessageStack>) -> Ptr<AudioMessageStack> {
     e.set(this, AudioMessageStack::iCount, 0);
     e.set(this, AudioMessageStack::pTop, 0);
@@ -1450,8 +1378,7 @@ pub fn fn_00ae7510(e: &mut Engine, this: Ptr<AudioMessageStack>) -> Ptr<AudioMes
 }
 
 // Typed from 00ae7550
-/// The `AudioMessageStack` destructor (unnamed in the engine map): pops
-/// every message and destroys and frees it.
+/// Pop and free messages until the stack is empty.
 pub fn fn_00ae7550(e: &mut Engine, this: Ptr<AudioMessageStack>) {
     loop {
         let top = e.get(this, AudioMessageStack::pTop);
@@ -1469,10 +1396,7 @@ pub fn fn_00ae7550(e: &mut Engine, this: Ptr<AudioMessageStack>) {
 }
 
 // Typed from 00ae75f0
-/// `AudioMessageStack::Push` (Xbox PDB): puts `message` on the stack. A
-/// bottomless stack of more than 0x200 messages whose last allocation was
-/// over a second ago deletes the message instead. A null message does
-/// nothing.
+/// Link a non-null message at the top of the stack.
 pub fn audio_message_stack_push(e: &mut Engine, this: Ptr<AudioMessageStack>, message: u32) {
     if message == 0 {
         return;
@@ -1494,10 +1418,7 @@ pub fn audio_message_stack_push(e: &mut Engine, this: Ptr<AudioMessageStack>, me
 }
 
 // Typed from 00ae76b0
-/// The pop of an `AudioMessageStack` (unnamed in the engine map): the top
-/// message with its link cleared; on an empty bottomless stack a new
-/// message (0x20 bytes, built by `00ae8650`) with `iTimeLastAllocated` set
-/// to now; else 0.
+/// Detach the top message and reset its link.
 // Translation incomplete: 00ae76b0 - C++ exception unwinding (SEH frame state) around the allocation is not translated.
 pub fn fn_00ae76b0(e: &mut Engine, this: Ptr<AudioMessageStack>) -> u32 {
     let top = e.get(this, AudioMessageStack::pTop);
@@ -1525,9 +1446,7 @@ pub fn fn_00ae76b0(e: &mut Engine, this: Ptr<AudioMessageStack>) -> u32 {
 }
 
 // Typed from 00ae77a0
-/// `BSAudioManager::~BSAudioManager`'s scalar deleting destructor (Xbox
-/// PDB): the destructor body (`00ad93f0`), then, when bit 0 of `flags` is
-/// set, the object is freed. Returns `this`.
+/// Run manager cleanup before conditionally freeing the manager.
 pub fn bs_audio_manager_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<BSAudioManager>,
@@ -1545,10 +1464,7 @@ pub fn bs_audio_manager_scalar_deleting_destructor(
 }
 
 // Typed from 00ae77d0
-/// `BSAudioManagerThread::BSAudioManagerThread` (Xbox PDB): the `BSThread`
-/// constructor (`00aa6360`), the vtable `010a33d0`, and the two semaphores
-/// (+0x30 and +0x3c: count 0, maximum 1, each made with `CreateSemaphoreA`);
-/// `m_bSuspended` starts set. Returns `this`.
+/// Build the audio worker with two synchronization semaphores.
 pub fn bs_audio_manager_thread_constructor(
     e: &mut Engine,
     this: Ptr<BSAudioManagerThread>,
@@ -1566,9 +1482,7 @@ pub fn bs_audio_manager_thread_constructor(
 }
 
 // Typed from 00ae7870
-/// `BSAudioManagerThread`'s scalar deleting destructor (Xbox PDB): the
-/// destructor body (`00ae78a0`), then, when bit 0 of `flags` is set, the
-/// object is freed. Returns `this`.
+/// Destroy the worker and optionally reclaim its allocation.
 pub fn bs_audio_manager_thread_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<BSAudioManagerThread>,
@@ -1582,9 +1496,7 @@ pub fn bs_audio_manager_thread_scalar_deleting_destructor(
 }
 
 // Typed from 00ae78a0
-/// The `BSAudioManagerThread` destructor body (unnamed in the engine map):
-/// resets the vtable to `010a33d0`, closes the two semaphore handles (+0x40,
-/// +0x34) and runs the `BSThread` destructor (`00aa63c0`).
+/// Close the worker's synchronization handles during teardown.
 pub fn fn_00ae78a0(e: &mut Engine, this: Ptr<BSAudioManagerThread>) {
     e.mem.set_u32(this.addr(), BSAUDIO_MANAGER_THREAD_VTABLE);
     let handle = e.mem.u32(this.addr() + 0x40);
@@ -1595,10 +1507,7 @@ pub fn fn_00ae78a0(e: &mut Engine, this: Ptr<BSAudioManagerThread>) {
 }
 
 // Typed from 00ae7920
-/// `BSSoundInfo::operator=` (Xbox PDB): member-wise copy of `other` (the id,
-/// the two floats, the type, the duration, the playing byte) and
-/// `BSDebugSoundInfo::operator=` for the debug record at +0x18. Returns
-/// `this`.
+/// Copy playback fields along with the embedded debug data.
 pub fn bs_sound_info_operator_assign(
     e: &mut Engine,
     this: Ptr<BSSoundInfo>,
@@ -1621,13 +1530,7 @@ pub fn bs_sound_info_operator_assign(
 }
 
 // Typed from 00ae7990
-/// The member-wise assignment of a `BSSoundMessage` (unnamed in the engine
-/// map): the four words, the smart pointer (`NiPointer::operator=`), the
-/// three vector floats and then the five 16-bit curve values, which lie over
-/// the first 10 bytes of the vector. The floats go through the x87 stack
-/// (a signalling NaN comes back quiet), but the 16-bit copies then overwrite
-/// the first ten bytes with the source's own, so only the last two bytes of
-/// the third float keep the quieted value. Returns `this`.
+/// Assign the message payload and its managed object reference.
 pub fn fn_00ae7990(
     e: &mut Engine,
     this: Ptr<BSSoundMessage>,
@@ -1660,9 +1563,7 @@ fn thread_signal_suspended(e: &mut Engine, this: Ptr<BSAudioManagerThread>) {
 }
 
 // Typed from 00ae7a50
-/// A step of the audio thread (unnamed in the engine map): marks it
-/// suspended and releases the second semaphore (+0x3c), then waits for the
-/// first (+0x30, infinite), counts it down and clears the suspended flag.
+/// Signal the second semaphore after marking the worker suspended.
 pub fn fn_00ae7a50(e: &mut Engine, this: Ptr<BSAudioManagerThread>) {
     thread_signal_suspended(e, this);
     let semaphore = this.addr() + 0x30;
@@ -1673,18 +1574,14 @@ pub fn fn_00ae7a50(e: &mut Engine, this: Ptr<BSAudioManagerThread>) {
 }
 
 // Typed from 00ae7ac0
-/// A step of the audio thread (unnamed in the engine map): marks it
-/// suspended, releases the second semaphore (+0x3c) and calls `00aa6590`
-/// with two zeros on the thread.
+/// Notify the waiting thread of suspension before continuing.
 pub fn fn_00ae7ac0(e: &mut Engine, this: Ptr<BSAudioManagerThread>) {
     thread_signal_suspended(e, this);
     engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_6590, crate::bs_core::pool_reserve::fn_00aa6590(e,crate::word_as(this.addr()),crate::word_as(0),crate::word_as(0)); registers this.addr(), 0, 0);
 }
 
 // Typed from 00ae7b10
-/// `AudioLoadTask`'s scalar deleting destructor (Xbox PDB): the destructor
-/// body (`00ae7020`), then, when bit 0 of `flags` is set, the task is freed.
-/// Returns `this`.
+/// Release the load task allocation if requested after cleanup.
 pub fn audio_load_task_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<AudioLoadTask>,
@@ -1717,35 +1614,25 @@ fn map_constructor(
 }
 
 // Typed from 00ae7b40
-/// The constructor of `SoundList`'s map base (unnamed in the engine map):
-/// vtable `010a3370`, `buckets` empty buckets. Returns `this`.
+/// Create empty buckets for the live sound index.
 pub fn fn_00ae7b40(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Ptr<NiTPointerMap> {
     map_constructor(e, this, 0x010a_3370, buckets)
 }
 
 // Typed from 00ae7bc0
-/// The constructor of the state maps' base (unnamed in the engine map):
-/// vtable `010a3390`, `buckets` empty buckets. Returns `this`.
+/// Allocate the initial sound state buckets.
 pub fn fn_00ae7bc0(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Ptr<NiTPointerMap> {
     map_constructor(e, this, 0x010a_3390, buckets)
 }
 
 // Typed from 00ae7c40
-/// The constructor of the moving-reference map's base (unnamed in the
-/// engine map): vtable `010a33b0`, `buckets` empty buckets. Returns `this`.
+/// Set up the bucket array for moving sound sources.
 pub fn fn_00ae7c40(e: &mut Engine, this: Ptr<NiTPointerMap>, buckets: u32) -> Ptr<NiTPointerMap> {
     map_constructor(e, this, 0x010a_33b0, buckets)
 }
 
 // Typed from 00ae7cc0
-/// Sets the value for `key` in the moving-reference map (the
-/// `NiTPointerMap<int, NiPointer<NiAVObject>>`, unnamed in the engine map).
-/// `value` is a smart pointer passed by value: the function drops that
-/// reference when it is done. The bucket of the key (map slot 4) is searched
-/// with the key comparison (slot 8); a match takes the value
-/// (`NiPointer::operator=`). Without a match a node is made (slot 0x14),
-/// filled with the key and the value (slot 0xc, which takes a reference to
-/// the value) and put at the head of the bucket, and the item count grows.
+/// Associate a sound key with a managed scene object.
 // Translation incomplete: 00ae7cc0 - C++ exception unwinding (SEH frame state) around the node is not translated.
 pub fn fn_00ae7cc0(e: &mut Engine, this: Ptr<NiTPointerMap>, key: u32, value: u32) {
     let index = e.vcall(this.addr(), MAP_SLOT_HASH, &[key]).u32();
@@ -1779,10 +1666,7 @@ pub fn fn_00ae7cc0(e: &mut Engine, this: Ptr<NiTPointerMap>, key: u32, value: u3
 }
 
 // Typed from 00ae7e60
-/// Looks `key` up in the moving-reference map (unnamed in the engine map):
-/// the bucket of the key (map slot 4) is searched with the key comparison
-/// (slot 8); on a match the smart pointer at `out` takes the item's value
-/// (`NiPointer::operator=`). Returns whether the key was found.
+/// Search the selected bucket for a moving sound source.
 pub fn fn_00ae7e60(e: &mut Engine, this: Ptr<NiTPointerMap>, key: u32, out: u32) -> bool {
     let index = e.vcall(this.addr(), MAP_SLOT_HASH, &[key]).u32();
     let table = e.get(this, NiTPointerMap::m_ppkHashTable);
@@ -1801,11 +1685,7 @@ pub fn fn_00ae7e60(e: &mut Engine, this: Ptr<NiTPointerMap>, key: u32, out: u32)
 }
 
 // Typed from 00ae7ee0
-/// The `GetNext` of the moving-reference map (unnamed in the engine map):
-/// `iterator` holds the current item; its key goes to `key_out`, its value
-/// into the smart pointer at `value_out`, and `*iterator` moves to the next
-/// item of the bucket, else to the first item of the next non-empty bucket,
-/// else 0.
+/// Read the current moving source and advance the map cursor.
 pub fn fn_00ae7ee0(
     e: &mut Engine,
     this: Ptr<NiTPointerMap>,
@@ -1840,10 +1720,7 @@ pub fn fn_00ae7ee0(
 }
 
 // Typed from 00ae8150
-/// Removes the first node of the pointer list `list` whose element equals
-/// the word `value` points at (unnamed in the engine map): the node is
-/// removed through `00ae8090` and its element returned; without a match the
-/// word itself is returned.
+/// Unlink the first list element matching the supplied pointer.
 pub fn fn_00ae8150(e: &mut Engine, list: u32, value: u32) -> u32 {
     let wanted = e.mem.u32(value);
     let mut node = e.mem.u32(list);
@@ -1867,14 +1744,7 @@ pub fn fn_00ae8150(e: &mut Engine, list: u32, value: u32) -> u32 {
 }
 
 // Typed from 00ae81e0
-/// `BSSimpleList<AudioDebugString *>::Sort` (Xbox PDB): sorts the list
-/// starting at the node `this` with `compare` (a cdecl comparison of two
-/// elements). The elements of the first nodes (as many as there are nodes
-/// with a non-null element) are copied into an array, shell-sorted
-/// (`00ae8550`); the list after the head is freed (`00ae83e0`) and rebuilt:
-/// the head keeps the first element, a new 8-byte node (`Allocate`) holds
-/// each other one. (The compiler's fallback for a failed stack allocation,
-/// a bubble sort through `00ae8470`, cannot happen here.)
+/// Order audio debug strings with the caller's comparator.
 // Translation incomplete: 00ae81e0 - the /GS stack cookie check (00ec408c) is not translated.
 pub fn bs_simple_list_audio_debug_string_sort(
     e: &mut Engine,
@@ -1927,9 +1797,7 @@ pub fn bs_simple_list_audio_debug_string_sort(
 }
 
 // Typed from 00ae8370
-/// Empties a pointer list (unnamed in the engine map): every node's element
-/// is cleared and the node freed (`0045cee0` on the list's allocator at
-/// +8); then count, head and tail are 0.
+/// Clear the elements and release the list nodes.
 pub fn fn_00ae8370(e: &mut Engine, list: Ptr<NiTPointerList>) {
     let mut node = e.get(list, NiTPointerList::m_pkHead);
     while node != 0 {
@@ -1944,10 +1812,7 @@ pub fn fn_00ae8370(e: &mut Engine, list: Ptr<NiTPointerList>) {
 }
 
 // Typed from 00ae83e0
-/// Destroys the nodes that follow `this` in a singly linked chain (next
-/// pointer at +4; unnamed in the engine map): each follower is detached and
-/// deleted (its own followers first, then it is freed), and the first word
-/// of `this` is cleared.
+/// Dispose of the tail while retaining the current link.
 pub fn fn_00ae83e0(e: &mut Engine, this: Ptr<BSSimpleList>) {
     loop {
         let follower = e.get(this, BSSimpleList::m_pkNext);
@@ -1964,13 +1829,7 @@ pub fn fn_00ae83e0(e: &mut Engine, this: Ptr<BSSimpleList>) {
 }
 
 // Typed from 00ae8470
-/// A bubble sort of the chain of nodes starting at `this` (item at +0, next
-/// at +4; unnamed in the engine map) by `compare` (cdecl, previous element
-/// then current): as many passes as there are nodes with a non-null item,
-/// swapping the (non-null) items of neighbours that compare greater, and
-/// stopping at a pass without a swap. The current and previous nodes are set once
-/// (00ae847c, 00ae847f), not per pass: the first pass leaves the current node null, so only
-/// that pass walks the chain and the list comes out one pass sorted.
+/// Bubble adjacent items into order along the linked list.
 pub fn fn_00ae8470(e: &mut Engine, this: Ptr<BSSimpleList>, compare: u32) {
     let head = this.addr();
     let mut passes = 0i32;
@@ -2008,10 +1867,7 @@ pub fn fn_00ae8470(e: &mut Engine, this: Ptr<BSSimpleList>, compare: u32) {
 }
 
 // Typed from 00ae8550
-/// A shell sort of the `count` words at `array` by `compare` (a cdecl
-/// comparison; the word being inserted first, a negative answer moves it
-/// down), with the gaps 1, 4, 13, ... below a ninth of the range (unnamed
-/// in the engine map). `this` is not used.
+/// Sort the word array by insertion at decreasing intervals.
 pub fn fn_00ae8550(e: &mut Engine, _this: Ptr<BSSimpleList>, array: u32, compare: u32, count: u32) {
     let high = (count as i32).wrapping_sub(1);
     let mut gap = 1i32;
@@ -2047,11 +1903,7 @@ fn copy_float_x87(e: &mut Engine, from: u32, to: u32) {
 }
 
 // Typed from 00ae8650
-/// The constructor of a `BSSoundMessage` (unnamed in the engine map): the
-/// smart pointer at +0x10 is set to null (the inlined smart-pointer
-/// constructor's reference increment can never run, the pointer having just
-/// been cleared), the four words at +0 to +0xc are cleared and the three
-/// vector floats at +0x14 are set to 0.0. Returns `this`.
+/// Start the message with an empty object reference.
 pub fn fn_00ae8650(e: &mut Engine, this: Ptr<BSSoundMessage>) -> Ptr<BSSoundMessage> {
     e.set(this, BSSoundMessage::spData, 0);
     e.set(this, BSSoundMessage::msg, 0);
@@ -2066,10 +1918,7 @@ pub fn fn_00ae8650(e: &mut Engine, this: Ptr<BSSoundMessage>) -> Ptr<BSSoundMess
 
 // Typed from 00ae86d0
 // Translation incomplete: 00ae86d0 - the exception-unwinding frame (FS:[0] handler, state 0 then -1) is not modelled; the ordinary behaviour is complete
-/// `BSSoundMessage::~BSSoundMessage` (Xbox PDB): when the smart pointer at
-/// +0x10 is not null its object is handed to `00c45830`; then the smart
-/// pointer's destructor drops the reference and, at zero, calls the
-/// object's virtual method at +4.
+/// Release the object retained by the sound message.
 pub fn bs_sound_message_destructor(e: &mut Engine, this: Ptr<BSSoundMessage>) {
     let object = e.get(this, BSSoundMessage::spData);
     if object != 0 {
@@ -2080,11 +1929,7 @@ pub fn bs_sound_message_destructor(e: &mut Engine, this: Ptr<BSSoundMessage>) {
 }
 
 // Typed from 00ae8770
-/// `BSDebugSoundInfo::BSDebugSoundInfo` (Xbox PDB): both name buffers start
-/// empty and their pointers (+0 and +0x108) point at them (+4 and +0x10c),
-/// the radii, times and attenuations are 0, the location is the default
-/// vector at `011f426c` (copied as words) and the state flags are 0.
-/// Returns `this`.
+/// Point both debug names at their empty inline buffers.
 pub fn bs_debug_sound_info_constructor(
     e: &mut Engine,
     this: Ptr<BSDebugSoundInfo>,
@@ -2110,9 +1955,7 @@ pub fn bs_debug_sound_info_constructor(
 }
 
 // Typed from 00ae8830
-/// `BSDebugSoundInfo::~BSDebugSoundInfo` (Xbox PDB): clears the two name
-/// pointers, the radii, the state flags, the times and the three
-/// attenuations (the location and the name buffers stay as they are).
+/// Reset debug names and clear timing and attenuation fields.
 pub fn bs_debug_sound_info_destructor(e: &mut Engine, this: Ptr<BSDebugSoundInfo>) {
     e.set(this, BSDebugSoundInfo::pName, 0);
     e.set(this, BSDebugSoundInfo::pFileName, 0);
@@ -2127,12 +1970,7 @@ pub fn bs_debug_sound_info_destructor(e: &mut Engine, this: Ptr<BSDebugSoundInfo
 }
 
 // Typed from 00ae88c0
-/// `BSDebugSoundInfo::operator=` (Xbox PDB): the first byte of both of this
-/// record's name buffers is cleared, then each of the two names is copied
-/// with `strcpy` (to this record's own name pointers) when the other
-/// record's pointer is not null. The radii and times are copied as floats
-/// through the x87 stack, the location, state flags and attenuations as
-/// words. Returns `this`.
+/// Copy both names into the destination record's own buffers.
 pub fn bs_debug_sound_info_operator_assign(
     e: &mut Engine,
     this: Ptr<BSDebugSoundInfo>,
@@ -2167,9 +2005,7 @@ pub fn bs_debug_sound_info_operator_assign(
 }
 
 // Typed from 00ae89f0
-/// `BSSoundInfo::BSSoundInfo` (Xbox PDB): constructs the debug record at
-/// +0x18, then clears the id, the frequency (0.0), the type, the duration
-/// and the playing byte (the volume at +8 is not set). Returns `this`.
+/// Initialize the nested debug record and reset playback metadata.
 pub fn bs_sound_info_constructor(e: &mut Engine, this: Ptr<BSSoundInfo>) -> Ptr<BSSoundInfo> {
     engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ae_8770, crate::bs_audio::bsaudiomanager::bs_debug_sound_info_constructor(e,crate::word_as(this.addr() + 0x18)); registers this.addr() + 0x18);
     e.set(this, BSSoundInfo::iID, 0);
@@ -2182,10 +2018,7 @@ pub fn bs_sound_info_constructor(e: &mut Engine, this: Ptr<BSSoundInfo>) -> Ptr<
 
 // Typed from 00ae8a40
 // Translation incomplete: 00ae8a40 - the exception-unwinding frame (FS:[0] handler, state -1 then 0 then -1) is not modelled; the ordinary behaviour is complete
-/// `BSSoundInfo::BSSoundInfo` overload 2 (Xbox PDB), the copy constructor:
-/// constructs the debug record at +0x18, copies the id, the two floats (x87
-/// load and store), the type, the duration and the playing byte of `other`
-/// and assigns its debug record. Returns `this`.
+/// Construct sound information from another record and its debug data.
 pub fn bs_sound_info_copy_constructor(
     e: &mut Engine,
     this: Ptr<BSSoundInfo>,
@@ -2208,9 +2041,7 @@ pub fn bs_sound_info_copy_constructor(
 }
 
 // Typed from 00ae8af0
-/// `BSSoundInfo::~BSSoundInfo` (Xbox PDB): clears the id, the two floats
-/// (0.0), the type, the duration and the playing byte, then runs the debug
-/// record's destructor (+0x18).
+/// Clear playback fields before destroying the debug record.
 pub fn bs_sound_info_destructor(e: &mut Engine, this: Ptr<BSSoundInfo>) {
     e.set(this, BSSoundInfo::iID, 0);
     e.set(this, BSSoundInfo::fFrequency, 0.0);
@@ -2222,9 +2053,7 @@ pub fn bs_sound_info_destructor(e: &mut Engine, this: Ptr<BSSoundInfo>) {
 }
 
 // Typed from 00ae8b40
-/// A getter of a `BSSoundInfo`'s debug record (unnamed in the engine map):
-/// copies the 0x23c bytes at +0x18 to `out` (`REP MOVSD`, 0x8f words) and
-/// returns `out`.
+/// Copy the embedded debug block to caller storage.
 pub fn fn_00ae8b40(e: &mut Engine, this: Ptr<BSSoundInfo>, out: u32) -> u32 {
     for index in 0..0x8f {
         let word = e.mem.u32(this.addr() + 0x18 + index * 4);
@@ -2234,20 +2063,13 @@ pub fn fn_00ae8b40(e: &mut Engine, this: Ptr<BSSoundInfo>, out: u32) -> u32 {
 }
 
 // Typed from 00ae8b80
-/// A method that returns the constant 2 in `AL` (unnamed in the engine map;
-/// its only reference is the data word at `010a3744`, which lies in the
-/// vtable of `AudioLoadTask`, `010a3718`, as slot 11; which method that slot
-/// is, is not confirmed). `this` is not used.
+/// Report the fixed byte value 2.
 pub fn fn_00ae8b80(_e: &mut Engine, _this: u32) -> u8 {
     2
 }
 
 // Typed from 00ae8b90
-/// A step on a sound (unnamed in the engine map; `ProcessMessage` calls it
-/// to apply a flag): sets bit 0x400 of the sound's state flags (+0x10) when
-/// the byte `flag` is not zero, clears it otherwise, then calls the sound's
-/// virtual method at +0x3c (`SetVolume`) with the current volume (+0x24,
-/// passed through the x87 stack).
+/// Raise sound state flag 0x400.
 pub fn fn_00ae8b90(e: &mut Engine, sound: u32, flag: u8) {
     let state = e.mem.u32(sound + SOUND_STATE_FLAGS);
     let state = if flag != 0 {
@@ -2261,11 +2083,7 @@ pub fn fn_00ae8b90(e: &mut Engine, sound: u32, flag: u8) {
 }
 
 // Typed from 00ae8bf0
-/// Appends a pointer to a pointer list (the engine map names this
-/// `BSAudioManager::GetFromCache`, but the body adds a node and stores the
-/// pointer in it): a node from the list's allocator (`0043a010` on
-/// `list + 8`), the word `element_slot` points at stored at node +8, the node
-/// linked at the tail (`00a11db0`).
+/// Append a pointer to the list despite the cache lookup symbol.
 pub fn fn_00ae8bf0(e: &mut Engine, list: u32, element_slot: u32) {
     let node = engine_core::typed_call!(crate::draw_f::FAMILY, 0x0043_a010, crate::draw_f::helpers::allocate_node(e,crate::word_as(list + 8)); registers list + 8).u32();
     let element = e.mem.u32(element_slot);
@@ -2300,55 +2118,40 @@ fn map_delete(e: &mut Engine, this: u32, flags: u32) {
 }
 
 // Typed from 00ae8c30
-/// The destructor of the `BSGameSound *` map's base class (vtable
-/// `010a3370`, `NiTMapBase<NiTPointerAllocator<unsigned int>, int,
-/// BSGameSound *>` by RTTI; unnamed in the engine map).
+/// Clear the live sound buckets during base teardown.
 pub fn fn_00ae8c30(e: &mut Engine, this: u32) {
     map_destroy(e, this, SOUND_MAP_BASE_VTABLE);
 }
 
 // Typed from 00ae8c60
 // Translation incomplete: 00ae8c60 - the exception-unwinding frame (FS:[0] handler) is not modelled; the ordinary behaviour is complete
-/// The destructor of the `BSGameSound *` map (`NiTPointerMap<int,
-/// BSGameSound *>` by RTTI, vtable `010a3348`; unnamed in the engine map):
-/// the derived part, then the base's.
+/// Dismantle the live sound index through its map base.
 pub fn fn_00ae8c60(e: &mut Engine, this: u32) {
     map_destroy_derived(e, this, SOUND_MAP_VTABLE, SOUND_MAP_BASE_VTABLE);
 }
 
 // Typed from 00ae8ce0
-/// The destructor of the `BSSoundInfo *` map's base class (vtable
-/// `010a3390`, `NiTMapBase<NiTPointerAllocator<unsigned int>, int,
-/// BSSoundInfo *>` by RTTI; unnamed in the engine map).
+/// Release the sound information table's bucket storage.
 pub fn fn_00ae8ce0(e: &mut Engine, this: u32) {
     map_destroy(e, this, STATE_MAP_BASE_VTABLE);
 }
 
 // Typed from 00ae8d10
 // Translation incomplete: 00ae8d10 - the exception-unwinding frame (FS:[0] handler) is not modelled; the ordinary behaviour is complete
-/// The destructor of the `BSSoundInfo *` map (`NiTPointerMap<int,
-/// BSSoundInfo *>` by RTTI, vtable `010a3328`; unnamed in the engine map):
-/// the derived part, then the base's.
+/// Tear down the sound information index and its base.
 pub fn fn_00ae8d10(e: &mut Engine, this: u32) {
     map_destroy_derived(e, this, STATE_MAP_VTABLE, STATE_MAP_BASE_VTABLE);
 }
 
 // Typed from 00ae8d90
-/// The destructor of the moving-reference map's base class (vtable
-/// `010a33b0`, `NiTMapBase<NiTPointerAllocator<unsigned int>, int,
-/// NiPointer<NiAVObject>>` by RTTI; unnamed in the engine map).
+/// Discard bucket storage for the moving source index.
 pub fn fn_00ae8d90(e: &mut Engine, this: u32) {
     map_destroy(e, this, REFERENCE_MAP_BASE_VTABLE);
 }
 
 // Typed from 00ae8de0
 // Translation incomplete: 00ae8de0 - the exception-unwinding frame (FS:[0] handler) is not modelled; the ordinary behaviour is complete
-/// `NiTMapBase<NiTPointerAllocator<unsigned int>, int,
-/// NiPointer<NiAVObject>>::SetValue` (Xbox PDB name): stores `key` at
-/// `node` +4 and assigns the smart pointer `value` (passed by value) to the
-/// one at `node` +8 (`NiPointer::operator=`); the by-value argument is then
-/// destroyed, dropping its reference. The code works on `node` and never
-/// reads `this`.
+/// Insert or update a managed reference in the underlying map.
 pub fn ni_t_map_base_reference_set_value(
     e: &mut Engine,
     _this: u32,
@@ -2367,26 +2170,20 @@ pub fn ni_t_map_base_reference_set_value(
 
 // Typed from 00ae8e70
 // Translation incomplete: 00ae8e70 - the exception-unwinding frame (FS:[0] handler) is not modelled; the ordinary behaviour is complete
-/// The destructor of the moving-reference map (`NiTPointerMap<int,
-/// NiPointer<NiAVObject>>` by RTTI, vtable `010a3308`; unnamed in the engine
-/// map): the derived part, then the base's.
+/// Destroy the moving source table through its base implementation.
 pub fn fn_00ae8e70(e: &mut Engine, this: u32) {
     map_destroy_derived(e, this, REFERENCE_MAP_VTABLE, REFERENCE_MAP_BASE_VTABLE);
 }
 
 // Typed from 00ae8ef0
-/// `NiTPointerMap<int, NiPointer<NiAVObject>>::DeleteItem` (Xbox PDB name):
-/// sets the smart pointer in `node` +8 to null (`0066b0d0`), then frees the
-/// node on the allocator at `this + 0xc` (`0045cee0`).
+/// Drop the node's scene reference before recycling the node.
 pub fn ni_t_pointer_map_reference_delete_item(e: &mut Engine, this: u32, node: u32) {
     engine_core::typed_call!(crate::scene::FAMILY, 0x0066_b0d0, crate::scene::helpers::pointer_assign(e,crate::word_as(node + 8),crate::word_as(0)); registers node + 8, 0);
     engine_core::typed_call!(crate::game_update::FAMILY, 0x0045_cee0, crate::game_update::tes_settings::free_node(e,crate::word_as(this + 0xc),crate::word_as(node)); registers this + 0xc, node);
 }
 
 // Typed from 00ae8f20
-/// The scalar deleting destructor of the `BSGameSound *` map's base class
-/// (vtable `010a3370`): the destructor body, then the object is freed when
-/// bit 0 of `flags` is set. Returns `this`.
+/// Optionally free the live sound map base after teardown.
 pub fn fn_00ae8f20(e: &mut Engine, this: u32, flags: u32) -> u32 {
     map_destroy(e, this, SOUND_MAP_BASE_VTABLE);
     map_delete(e, this, flags);
@@ -2395,9 +2192,7 @@ pub fn fn_00ae8f20(e: &mut Engine, this: u32, flags: u32) -> u32 {
 
 // Typed from 00ae8f70
 // Translation incomplete: 00ae8f70 - the exception-unwinding frame (FS:[0] handler) is not modelled; the ordinary behaviour is complete
-/// The scalar deleting destructor of the `BSGameSound *` map (vtable
-/// `010a3348`): the derived and base destruction, then the free. Returns
-/// `this`.
+/// Run both live sound map destructors before optional deallocation.
 pub fn fn_00ae8f70(e: &mut Engine, this: u32, flags: u32) -> u32 {
     map_destroy_derived(e, this, SOUND_MAP_VTABLE, SOUND_MAP_BASE_VTABLE);
     map_delete(e, this, flags);
@@ -2405,8 +2200,7 @@ pub fn fn_00ae8f70(e: &mut Engine, this: u32, flags: u32) -> u32 {
 }
 
 // Typed from 00ae9010
-/// The scalar deleting destructor of the `BSSoundInfo *` map's base class
-/// (vtable `010a3390`). Returns `this`.
+/// Honor the free flag after sound information base cleanup.
 pub fn fn_00ae9010(e: &mut Engine, this: u32, flags: u32) -> u32 {
     map_destroy(e, this, STATE_MAP_BASE_VTABLE);
     map_delete(e, this, flags);
@@ -2415,8 +2209,7 @@ pub fn fn_00ae9010(e: &mut Engine, this: u32, flags: u32) -> u32 {
 
 // Typed from 00ae9060
 // Translation incomplete: 00ae9060 - the exception-unwinding frame (FS:[0] handler) is not modelled; the ordinary behaviour is complete
-/// The scalar deleting destructor of the `BSSoundInfo *` map (vtable
-/// `010a3328`). Returns `this`.
+/// Destroy the sound information table and optionally free it.
 pub fn fn_00ae9060(e: &mut Engine, this: u32, flags: u32) -> u32 {
     map_destroy_derived(e, this, STATE_MAP_VTABLE, STATE_MAP_BASE_VTABLE);
     map_delete(e, this, flags);
@@ -2424,10 +2217,7 @@ pub fn fn_00ae9060(e: &mut Engine, this: u32, flags: u32) -> u32 {
 }
 
 // Typed from 00ae9100
-/// `NiTMapBase<NiTPointerAllocator<unsigned int>, int,
-/// NiPointer<NiAVObject>>::_scalar_deleting_destructor_` (Xbox PDB name):
-/// the destructor body (vtable `010a33b0`), then the free when bit 0 of
-/// `flags` is set. Returns `this`.
+/// Conditionally deallocate the moving source map base.
 pub fn ni_t_map_base_reference_scalar_deleting_destructor(
     e: &mut Engine,
     this: u32,
@@ -2440,9 +2230,7 @@ pub fn ni_t_map_base_reference_scalar_deleting_destructor(
 
 // Typed from 00ae9150
 // Translation incomplete: 00ae9150 - the exception-unwinding frame (FS:[0] handler) is not modelled; the ordinary behaviour is complete
-/// `NiTPointerMap<int, NiPointer<NiAVObject>>::_scalar_deleting_destructor_`
-/// (Xbox PDB name): the derived (vtable `010a3308`) and base destruction,
-/// then the free when bit 0 of `flags` is set. Returns `this`.
+/// Tear down both moving source map layers before the optional free.
 pub fn ni_t_pointer_map_reference_scalar_deleting_destructor(
     e: &mut Engine,
     this: u32,
@@ -4077,15 +3865,7 @@ fn message_set_priority(e: &mut Engine, this: Ptr<BSAudioManager>, message: Ptr<
 }
 
 // Typed from 00adf080
-/// `BSAudioManager::ProcessMessage` (Xbox PDB): carries out one queued
-/// message and answers whether the caller must stop processing (only
-/// `MSUSPEND_THREAD` on the audio thread). The audio TLS context word is 0xb
-/// while it runs. The message kinds are the Xbox PDB's `SOUND_MSG`
-/// (1 `MPLAY` to 66 `MSET_MOD_FREQUENCY`); a kind without a case does
-/// nothing. Most cases look the sound up in the sound list (+0x54) by the
-/// message's id and act on it only when it is ready (state bits 0x800 and
-/// 0x100); others keep the message in the sound's own queue or queue it
-/// again until it is.
+/// Dispatch one audio message and report whether processing should stop.
 // Translation incomplete: 00adf080 - C++ exception unwinding (SEH frame state) around the smart-pointer temporaries and the local message list is not translated.
 pub fn fn_00adf080(
     e: &mut Engine,

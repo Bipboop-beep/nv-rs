@@ -7,11 +7,7 @@ use engine_core::typed_call;
 
 
 // Typed from 00c60910
-/// Unnamed in the engine map: the `BSPSysSimpleColorModifier` vtable word 010c33d4, right
-/// after `BSPSysSimpleColorModifier::LoadBinary` (010c33d0). Forwards `this` and the stream to
-/// `00c31650` (`NiPSysModifier::LinkObject`). Returns nothing: Xbox PDB
-/// `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Delegate color modifier linking to the particle modifier base.
 pub fn fn_00c60910(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -26,12 +22,7 @@ pub fn fn_00c60910(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 
 // Typed from 00c60930
-/// Unnamed in the engine map: the `BSPSysSimpleColorModifier` vtable word 010c33d8, after the
-/// `LinkObject` word 010c33d4 and before `BSPSysSimpleColorModifier::SaveBinary` (010c33dc).
-/// Forwards `this` and the stream to `00c31670` (`NiPSysModifier::RegisterStreamables`).
-/// Returns the `bool` in `AL`: Xbox PDB `?RegisterStreamables@NiObject@@UAA_NAAVNiStream@@@Z`
-/// returns `_N`; `stream` is the `NiStream` reference as an address. Parameter count from the
-/// `RET 4` of both bodies.
+/// Return the base particle modifier's registration result.
 pub fn fn_00c60930(e: &mut Engine, this: Ptr, stream: Ptr) -> u8 {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -46,7 +37,7 @@ pub fn fn_00c60930(e: &mut Engine, this: Ptr, stream: Ptr) -> u8 {
 }
 
 // Typed from 00c60d40
-/// Answers the constant address 01204390 without reading the receiver. The map names this body `BSPSysSimpleColorModifier::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the simple color descriptor at 0x01204390.
 pub fn fn_00c60d40(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_4390
 }
@@ -72,10 +63,7 @@ const COLOR3_START: u32 = 0x5c;
 
 
 // Typed from 00c60240
-/// Unnamed in the engine map: the `BSPSysSimpleColorModifier` constructor.
-/// The `NiPSysModifier` constructor body (`00c31720`), the vtable, then the
-/// three colours set to 0.0 (x87 `FLDZ`/`FSTP`). The percentages are left
-/// as they are. Returns `this`.
+/// Initialize common particle state and color modifier defaults.
 pub fn fn_00c60240(e: &mut Engine, this: Ptr) -> Ptr {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -94,10 +82,7 @@ pub fn fn_00c60240(e: &mut Engine, this: Ptr) -> Ptr {
 
 // Typed from 00c60670
 // Translation incomplete: 00c60670 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f30042, state variable) is not translated
-/// `BSPSysSimpleColorModifier::CreateClone` (Xbox PDB): allocates 0x60
-/// bytes, constructs a modifier in it when that succeeds (`00c60240`), runs
-/// the member copy (`00c60700`) into it (into address 0 when the
-/// allocation failed) and returns it.
+/// Create a copy of the color modifier in a 96-byte allocation.
 pub fn bs_psys_simple_color_modifier_create_clone(e: &mut Engine, this: Ptr, cloning: u32) -> Ptr {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(BS_PSYS_SIMPLE_COLOR_MODIFIER_SIZE)); registers BS_PSYS_SIMPLE_COLOR_MODIFIER_SIZE)
         .u32();
@@ -111,10 +96,7 @@ pub fn bs_psys_simple_color_modifier_create_clone(e: &mut Engine, this: Ptr, clo
 }
 
 // Typed from 00c60700
-/// Unnamed in the engine map: `BSPSysSimpleColorModifier`'s member copy
-/// into `destination` for a clone made by `cloning`. The `NiPSysModifier`
-/// copy (`00c31780`), the three colours word by word, then the six
-/// percentages through the x87 stack.
+/// Copy the simple color parameters into the destination modifier.
 pub fn fn_00c60700(e: &mut Engine, this: Ptr, destination: Ptr, cloning: u32) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -140,9 +122,7 @@ pub fn fn_00c60700(e: &mut Engine, this: Ptr, destination: Ptr, cloning: u32) {
 
 // Typed from 00c607d0
 // Translation incomplete: 00c607d0 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f3006c, state variable) is not translated
-/// Unnamed in the engine map (the `BSPSysSimpleColorModifier` factory, no
-/// arguments): allocates 0x60 bytes and constructs a modifier in it
-/// (`00c60240`) when that succeeds. Returns it, or 0.
+/// Construct a default simple color modifier for the factory.
 pub fn fn_00c607d0(e: &mut Engine) -> Ptr {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(BS_PSYS_SIMPLE_COLOR_MODIFIER_SIZE)); registers BS_PSYS_SIMPLE_COLOR_MODIFIER_SIZE)
         .u32();
@@ -153,9 +133,7 @@ pub fn fn_00c607d0(e: &mut Engine) -> Ptr {
 }
 
 // Typed from 00c60850
-/// `BSPSysSimpleColorModifier::LoadBinary` (Xbox PDB):
-/// `NiPSysModifier::LoadBinary`, the six percentages (`00a26df0` each, in
-/// field order), then the three colours (`NiColorA::LoadBinary`).
+/// Load the six transition percentages after the base modifier.
 pub fn bs_psys_simple_color_modifier_load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -192,9 +170,7 @@ pub fn bs_psys_simple_color_modifier_load_binary(e: &mut Engine, this: Ptr, stre
 }
 
 // Typed from 00c60d10
-/// `BSPSysSimpleColorModifier::_scalar_deleting_destructor_` (Xbox PDB):
-/// `NiPSysModifier::~NiPSysModifier`, then the sized delete of 0x60 bytes
-/// when bit 0 of `flags` is set. Returns `this`.
+/// Run modifier teardown and conditionally release the 96-byte object.
 pub fn bs_psys_simple_color_modifier_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr,
@@ -239,9 +215,7 @@ const COLOR2_LABEL: u32 = 0x010c_3430;
 const COLOR3_LABEL: u32 = 0x010c_3428;
 
 // Typed from 00c60950
-/// `BSPSysSimpleColorModifier::SaveBinary` (Xbox PDB, engine map): `NiPSysModifier::SaveBinary`,
-/// the six percentages from `fFadeInPct` to `fColor3StartPct` (`NiStreamSaveBinary<float>`,
-/// in memory order), then the three colours (`NiColorA::SaveBinary`).
+/// Write all six color transition settings after the modifier base.
 pub fn bs_psys_simple_color_modifier_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -280,9 +254,7 @@ pub fn bs_psys_simple_color_modifier_save_binary(e: &mut Engine, this: Ptr, stre
 }
 
 // Typed from 00c60a10
-/// `BSPSysSimpleColorModifier::IsEqual` (Xbox PDB, engine map): `NiPSysModifier::IsEqual`,
-/// then the six percentages in memory order (x87 `FUCOMPP`: unordered is not equal) and
-/// the three colours (`004a4cc0` on the other's colour with this one's), all equal.
+/// Compare the transition floats in field order using x87 semantics.
 pub fn bs_psys_simple_color_modifier_is_equal(e: &mut Engine, this: Ptr, other: u32) -> bool {
     if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -328,10 +300,7 @@ pub fn bs_psys_simple_color_modifier_is_equal(e: &mut Engine, this: Ptr, other: 
 }
 
 // Typed from 00c60b20
-/// `BSPSysSimpleColorModifier::GetViewerStrings` (Xbox PDB, engine map):
-/// `NiPSysModifier::GetViewerStrings`, the class name, each percentage times the double at
-/// `01017a40` (x87 `FMUL`, stored as a `float`) with its label, then each colour's own
-/// viewer string (`NiColorA::GetViewerString`), each added to the list.
+/// Format the color transitions as percentages for the viewer.
 pub fn bs_psys_simple_color_modifier_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,

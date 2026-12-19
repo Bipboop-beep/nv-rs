@@ -6,7 +6,7 @@ use engine_core::prelude::*;
 use engine_core::typed_call;
 
 // Typed from 00c457d0
-/// Answers the constant address 01202e0c without reading the receiver. The map names this body `BSRangeNode::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the range node descriptor at 0x01202e0c.
 pub fn fn_00c457d0(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_2e0c
 }
@@ -32,8 +32,7 @@ crate::image! {
 }
 
 // Typed from 00c450d0
-/// `BSRangeNode::BSRangeNode` (Xbox PDB): `BSNiNode`'s constructor, the class's vtable, the
-/// range 0..=255, current 0 and `bEnabled` true. Answers `this`.
+/// Initialize the full byte range with index zero selected.
 pub fn bs_range_node_constructor(e: &mut Engine, this: Ptr<BSRangeNode>) -> Ptr<BSRangeNode> {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -49,11 +48,7 @@ pub fn bs_range_node_constructor(e: &mut Engine, this: Ptr<BSRangeNode>) -> Ptr<
 }
 
 // Typed from 00c455a0
-/// `BSRangeNode::SetCurrent` (Xbox PDB): the node is to be shown when `index` lies in
-/// `[min, max]`; when that differs from its shown state (bit 0 of the flags
-/// clear), the bit is set (hidden) or cleared (shown) and the callback at `01202e08`, when
-/// set, is called with the node and the new state. The index itself is not stored. Answers
-/// the new state.
+/// Update visibility when the index crosses an inclusive range boundary.
 pub fn bs_range_node_set_current(e: &mut Engine, this: Ptr<BSRangeNode>, index: u8) -> bool {
     let shown = e.get(this, BSRangeNode::m_uFlags) & 1 == 0;
     let visible =
@@ -71,9 +66,7 @@ pub fn bs_range_node_set_current(e: &mut Engine, this: Ptr<BSRangeNode>, index: 
 }
 
 // Typed from 00c451b0
-/// `BSRangeNode::CopyMembers` (Xbox PDB), `(destination, cloning)`: the base's
-/// `CopyMembers` (`00c5fb60`), the range copied, and `SetCurrent` on the destination with
-/// this node's current index.
+/// Copy the range settings together with base node data.
 pub fn bs_range_node_copy_members(
     e: &mut Engine,
     this: Ptr<BSRangeNode>,
@@ -103,9 +96,7 @@ pub fn bs_range_node_copy_members(
 }
 
 // Typed from 00c45220
-/// `BSRangeNode::LoadBinary` (Xbox PDB): `NiNode::LoadBinary`, then three bytes from the
-/// stream (through one local): the lowest and highest index, and the current index given to
-/// `SetCurrent`.
+/// Load minimum, maximum and current indices as separate bytes.
 pub fn bs_range_node_load_binary(e: &mut Engine, this: Ptr<BSRangeNode>, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -130,7 +121,7 @@ pub fn bs_range_node_load_binary(e: &mut Engine, this: Ptr<BSRangeNode>, stream:
 }
 
 // Typed from 00c452a0
-/// `BSRangeNode`'s `LinkObject` (unnamed in the map): `NiNode::LinkObject` with the stream.
+/// Use the node linker to resolve range node references.
 pub fn fn_00c452a0(e: &mut Engine, this: Ptr<BSRangeNode>, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -153,9 +144,7 @@ const STRSTR: u32 = 0x00ec_7750;
 
 // Typed from 00c45120
 // Translation incomplete: 00c45120 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2e512, state variable) is not translated
-/// `BSRangeNode::CreateClone` (Xbox PDB, engine map): allocates 0xB0 bytes, constructs a
-/// node in it when that succeeds, copies the members into it (into address 0 when the
-/// allocation failed) and returns it.
+/// Create a 176-byte range node clone and copy its state.
 pub fn bs_range_node_create_clone(
     e: &mut Engine,
     this: Ptr<BSRangeNode>,
@@ -180,8 +169,7 @@ pub fn bs_range_node_create_clone(
 }
 
 // Typed from 00c452c0
-/// Unnamed in the engine map (the `BSRangeNode` vtable's `RegisterStreamables` place):
-/// whether `NiNode::RegisterStreamables` succeeded.
+/// Return the node registration status for this range.
 pub fn fn_00c452c0(e: &mut Engine, this: Ptr<BSRangeNode>, stream: Ptr) -> bool {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -193,9 +181,7 @@ pub fn fn_00c452c0(e: &mut Engine, this: Ptr<BSRangeNode>, stream: Ptr) -> bool 
 }
 
 // Typed from 00c452f0
-/// `BSRangeNode::SaveBinary` (Xbox PDB, engine map): `NiNode::SaveBinary`, then the lowest,
-/// highest and current index, each copied into one local byte and saved
-/// (`NiStreamSaveBinary<unsigned char>`).
+/// Save all three index bytes after the node record.
 pub fn bs_range_node_save_binary(e: &mut Engine, this: Ptr<BSRangeNode>, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -212,8 +198,7 @@ pub fn bs_range_node_save_binary(e: &mut Engine, this: Ptr<BSRangeNode>, stream:
 }
 
 // Typed from 00c45380
-/// `BSRangeNode::IsEqual` (Xbox PDB, engine map): `NiNode::IsEqual`, and when that holds,
-/// whether the lowest, highest and current indices are equal.
+/// Check the index triplet after matching the underlying nodes.
 pub fn bs_range_node_is_equal(
     e: &mut Engine,
     this: Ptr<BSRangeNode>,
@@ -236,8 +221,7 @@ pub fn bs_range_node_is_equal(
 
 // Typed from 00c45440
 // Translation incomplete: 00c45440 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2e53f, state variable) is not translated
-/// Unnamed in the engine map (the `BSRangeNode` factory, no arguments): allocates 0xB0
-/// bytes and constructs a node in it when that succeeds. Returns it, or 0.
+/// Allocate a default range node for deserialization.
 pub fn fn_00c45440(e: &mut Engine) -> Ptr<BSRangeNode> {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(BS_RANGE_NODE_SIZE)); registers BS_RANGE_NODE_SIZE).u32();
     if block == 0 {
@@ -251,9 +235,7 @@ pub fn fn_00c45440(e: &mut Engine) -> Ptr<BSRangeNode> {
 }
 
 // Typed from 00c454c0
-/// `BSRangeNode::GetViewerStrings` (Xbox PDB, engine map): `NiNode::GetViewerStrings`, then
-/// `"Min"`, `"Max"` and `"Current"` with their indices and `"Enabled"` with whether
-/// `bEnabled` is set, each added to the list.
+/// Add minimum, maximum and current indices to the viewer.
 pub fn bs_range_node_get_viewer_strings(e: &mut Engine, this: Ptr<BSRangeNode>, strings: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -283,11 +265,7 @@ pub fn bs_range_node_get_viewer_strings(e: &mut Engine, this: Ptr<BSRangeNode>, 
 }
 
 // Typed from 00c45670
-/// `BSRangeNode::ParseNameForRanges` (Xbox PDB, engine map): scans the name (+8) back from
-/// its end over digits and `-` (the character before the name's start is read when the
-/// whole name is such characters). In the rest, `low-high` sets both bounds (`atol` of each
-/// side present; missing sides stay 0 and 255) and a single number sets both to it; the
-/// lower of the two (signed) becomes `cMin` and the higher `cMax`, as bytes.
+/// Scan backward over the numeric range suffix of the node name.
 pub fn bs_range_node_parse_name_for_ranges(e: &mut Engine, this: Ptr<BSRangeNode>) {
     let name = e.mem.u32(this.addr().wrapping_add(8));
     let length = engine_core::typed_call!(crate::crt::FAMILY, 0x00ec_6130, crate::crt::string::strlen(e,crate::word_as(name)); registers name).u32();

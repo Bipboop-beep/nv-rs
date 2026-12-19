@@ -7,11 +7,7 @@ use engine_core::typed_call;
 
 
 // Typed from 00c5ff90
-/// Unnamed in the engine map: vtable word 010c3314 of the table whose `CreateClone` is
-/// `BSPSysStripUpdateModifier::CreateClone` (010c330c), the slot after `LoadBinary`
-/// (010c3310). Forwards `this` and the stream to `00c31650` (`NiPSysModifier::LinkObject`).
-/// Returns nothing: Xbox PDB `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is
-/// the `NiStream` reference as an address. Parameter count from the `RET 4` of both bodies.
+/// Use base particle linking for the strip update modifier.
 pub fn fn_00c5ff90(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -26,11 +22,7 @@ pub fn fn_00c5ff90(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 
 // Typed from 00c5ffb0
-/// Unnamed in the engine map: vtable word 010c3318 of the `BSPSysStripUpdateModifier` table,
-/// after the `LinkObject` word 010c3314. Forwards `this` and the stream to `00c31670`
-/// (`NiPSysModifier::RegisterStreamables`). Returns the `bool` in `AL`: Xbox PDB
-/// `?RegisterStreamables@NiObject@@UAA_NAAVNiStream@@@Z` returns `_N`; `stream` is the
-/// `NiStream` reference as an address. Parameter count from the `RET 4` of both bodies.
+/// Register the strip modifier through its particle base.
 pub fn fn_00c5ffb0(e: &mut Engine, this: Ptr, stream: Ptr) -> u8 {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -45,7 +37,7 @@ pub fn fn_00c5ffb0(e: &mut Engine, this: Ptr, stream: Ptr) -> u8 {
 }
 
 // Typed from 00c600f0
-/// Answers the constant address 01204388 without reading the receiver. The map names this body `BSPSysStripUpdateModifier::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the strip update descriptor at 0x01204388.
 pub fn fn_00c600f0(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_4388
 }
@@ -61,8 +53,7 @@ const RTTI: u32 = 0x0120_4388;
 const UPDATE_DELTA_TIME_LABEL: u32 = 0x010c_3368;
 
 // Typed from 00c5fd30
-/// Unnamed in the engine map: the `BSPSysStripUpdateModifier` constructor.
-/// `NiPSysModifier`'s constructor (`00c31720`) and the vtable. Returns `this`.
+/// Initialize particle modifier state for strip updates.
 pub fn fn_00c5fd30(e: &mut Engine, this: Ptr) -> Ptr {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -74,8 +65,7 @@ pub fn fn_00c5fd30(e: &mut Engine, this: Ptr) -> Ptr {
 }
 
 // Typed from 00c5fd50
-/// `BSPSysStripUpdateModifier::~BSPSysStripUpdateModifier` (Xbox PDB, engine map): the
-/// vtable, then `NiPSysModifier`'s destructor.
+/// Restore strip dispatch before destroying the modifier base.
 pub fn bs_psys_strip_update_modifier_destructor(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), VTABLE);
     engine_core::typed_call!(
@@ -86,8 +76,7 @@ pub fn bs_psys_strip_update_modifier_destructor(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c5fd70
-/// `BSPSysStripUpdateModifier::Initialize` (Xbox PDB, engine map; `(data, index)`):
-/// `BSStripPSysData::InitializePoint(index)` on `data` (the 16-bit index).
+/// Initialize the strip point selected by the 16-bit index.
 pub fn bs_psys_strip_update_modifier_initialize(e: &mut Engine, _this: Ptr, data: u32, index: u16) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -101,12 +90,7 @@ pub fn bs_psys_strip_update_modifier_initialize(e: &mut Engine, _this: Ptr, data
 }
 
 // Typed from 00c5fda0
-/// `BSPSysStripUpdateModifier::Update` (Xbox PDB, engine map; `(time, data)`): for each of
-/// the strip data's points (count, 16 bits, at +0x50), `time` minus the point's time
-/// (`00c25de0`, x87 `FSUBR`, stored as a `float`) is compared with `fUpdateDeltaTime`; when
-/// the delta time is below it (ordered), the point is updated (`00c26120` with the index
-/// and `time`). The code also steps a pointer through the points (+0x70, 0x1C each) that
-/// nothing reads.
+/// Check elapsed time separately for each strip point.
 pub fn bs_psys_strip_update_modifier_update(e: &mut Engine, this: Ptr, time: f32, data: u32) {
     let count = e.mem.u16(data.wrapping_add(0x50));
     let mut point = e.mem.u32(data.wrapping_add(0x70));
@@ -137,9 +121,7 @@ pub fn bs_psys_strip_update_modifier_update(e: &mut Engine, this: Ptr, time: f32
 
 // Typed from 00c5fe30
 // Translation incomplete: 00c5fe30 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2ffc2, state variable) is not translated
-/// `BSPSysStripUpdateModifier::CreateClone` (Xbox PDB, engine map): allocates 0x1C bytes,
-/// constructs a modifier in it when that succeeds, copies the members into it (`00c5fec0`;
-/// into address 0 when the allocation failed) and returns it.
+/// Build the strip update clone in a 28-byte allocation.
 pub fn bs_psys_strip_update_modifier_create_clone(e: &mut Engine, this: Ptr, cloning: u32) -> Ptr {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(MODIFIER_SIZE)); registers MODIFIER_SIZE).u32();
     let clone = if block == 0 {
@@ -152,8 +134,7 @@ pub fn bs_psys_strip_update_modifier_create_clone(e: &mut Engine, this: Ptr, clo
 }
 
 // Typed from 00c5fec0
-/// Unnamed in the engine map (`thiscall`, `(destination, cloning)`, the member copy):
-/// `NiPSysModifier`'s member copy only (`fUpdateDeltaTime` is not copied).
+/// Copy the strip interval along with common modifier fields.
 pub fn fn_00c5fec0(e: &mut Engine, this: Ptr, destination: Ptr, cloning: u32) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -169,9 +150,7 @@ pub fn fn_00c5fec0(e: &mut Engine, this: Ptr, destination: Ptr, cloning: u32) {
 
 // Typed from 00c5fee0
 // Translation incomplete: 00c5fee0 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2ffec, state variable) is not translated
-/// Unnamed in the engine map (the `BSPSysStripUpdateModifier` loader `BSStream::InitLoaders`
-/// registers, no arguments): allocates 0x1C bytes and constructs a modifier in it when that
-/// succeeds. Returns it, or 0.
+/// Construct a strip update modifier for stream loading.
 pub fn fn_00c5fee0(e: &mut Engine) -> Ptr {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(MODIFIER_SIZE)); registers MODIFIER_SIZE).u32();
     if block == 0 {
@@ -181,8 +160,7 @@ pub fn fn_00c5fee0(e: &mut Engine) -> Ptr {
 }
 
 // Typed from 00c5ff60
-/// Unnamed in the engine map (the vtable's `LoadBinary` place): `NiPSysModifier::LoadBinary`,
-/// then `fUpdateDeltaTime` (4 bytes through `00a26df0`).
+/// Read the strip update interval after the common modifier data.
 pub fn fn_00c5ff60(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -205,8 +183,7 @@ pub fn fn_00c5ff60(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c5ffd0
-/// Unnamed in the engine map (the vtable's `SaveBinary` place): `NiPSysModifier::SaveBinary`,
-/// then `fUpdateDeltaTime` (`NiStreamSaveBinary<float>`).
+/// Append the strip interval to the saved modifier record.
 pub fn fn_00c5ffd0(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -224,9 +201,7 @@ pub fn fn_00c5ffd0(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c60000
-/// `BSPSysStripUpdateModifier::IsEqual` (Xbox PDB, engine map): `NiPSysModifier::IsEqual`,
-/// and when that holds, whether the two `fUpdateDeltaTime` compare equal (x87 `FUCOMPP`:
-/// unordered is not equal).
+/// Require equal update intervals as well as equal base modifiers.
 pub fn bs_psys_strip_update_modifier_is_equal(e: &mut Engine, this: Ptr, other: u32) -> bool {
     if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -244,9 +219,7 @@ pub fn bs_psys_strip_update_modifier_is_equal(e: &mut Engine, this: Ptr, other: 
 }
 
 // Typed from 00c60050
-/// `BSPSysStripUpdateModifier::GetViewerStrings` (Xbox PDB, engine map):
-/// `NiPSysModifier::GetViewerStrings`, the class name, then `"fUpdateDeltaTime"` with its
-/// value (the float copied through the x87 stack), each added to the list.
+/// Add the strip update interval to the viewer output.
 pub fn bs_psys_strip_update_modifier_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -272,9 +245,7 @@ pub fn bs_psys_strip_update_modifier_get_viewer_strings(e: &mut Engine, this: Pt
 }
 
 // Typed from 00c600c0
-/// `BSPSysStripUpdateModifier::scalar deleting destructor` (Xbox PDB, engine map): the
-/// destructor (`00c5fd50`) and the sized delete of 0x1C bytes with bit 0 of `flags`.
-/// Returns `this`.
+/// Clean up the strip modifier and optionally free its storage.
 pub fn bs_psys_strip_update_modifier_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr,

@@ -4,9 +4,7 @@
 use engine_core::prelude::*;
 
 // Typed from 0045d260
-/// `BSPerformanceTimerManager::Register` (Xbox PDB; `thiscall`, `RET 0x10`:
-/// four words it never reads): an empty body in this build that returns
-/// `this`.
+/// Registration ignores all four arguments and returns the manager unchanged.
 pub fn bs_performance_timer_manager_register(
     _e: &mut Engine,
     this: Ptr,

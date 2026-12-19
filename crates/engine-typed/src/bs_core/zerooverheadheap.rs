@@ -34,9 +34,7 @@ const MEMORY_MANAGER: u32 = 0x011f_6238;
 const MEMORY_MANAGER_DEALLOCATE: u32 = 0x00aa_4060;
 
 // Typed from 00aa74c0
-/// `ZeroOverheadHeap::~ZeroOverheadHeap` (the class by its vtable): gives
-/// `pHeap` back to the `MemoryManager` (`00aa42c0(pHeap, 1)`) between
-/// restoring the `ZeroOverheadHeap` and the `IMemoryHeap` vtables.
+/// Return the zero-overhead heap's backing allocation.
 // Translation incomplete: 00aa74c0 - the FS:[0] exception frame (restores the IMemoryHeap vtable if the free throws) is not translated
 pub fn zero_overhead_heap_destruct(e: &mut Engine, this: Ptr<ZeroOverheadHeap>) {
     e.set(this, ZeroOverheadHeap::vtable, ZERO_OVERHEAD_HEAP_VTABLE);
@@ -55,12 +53,7 @@ pub fn zero_overhead_heap_destruct(e: &mut Engine, this: Ptr<ZeroOverheadHeap>) 
 }
 
 // Typed from 00aa7530
-/// `ZeroOverheadHeap::Allocate` (engine map; two words, the second not
-/// read): null without a heap; otherwise, when `pCurrentFree + size + 4`
-/// is still below the heap's end, under the spin lock at +0x20 writes the
-/// size header at `pCurrentFree`, answers the word after it and moves
-/// `pCurrentFree` past the block, counting it in `iAllocations`. A request
-/// that does not fit answers null.
+/// Bump the free pointer only if the block and header fit below the end.
 pub fn zero_overhead_heap_allocate(
     e: &mut Engine,
     this: Ptr<ZeroOverheadHeap>,
@@ -106,13 +99,11 @@ pub fn zero_overhead_heap_allocate(
 }
 
 // Typed from 00aa75e0
-/// The heap's free (two words): does nothing (a zero-overhead heap never
-/// frees a block).
+/// Ignore individual frees on this monotonic heap.
 pub fn fn_00aa75e0(_e: &mut Engine, _this: Ptr<ZeroOverheadHeap>, _unused_1: u32, _unused_2: u32) {}
 
 // Typed from 00aa75f0
-/// `ZeroOverheadHeap::PointerInHeap` (engine map): whether `pointer` lies
-/// strictly after `pHeap` and before `pHeap + iSize`.
+/// Test the pointer against the heap's strict lower boundary and upper limit.
 pub fn zero_overhead_heap_pointer_in_heap(
     e: &mut Engine,
     this: Ptr<ZeroOverheadHeap>,
@@ -128,9 +119,7 @@ pub fn zero_overhead_heap_pointer_in_heap(
 }
 
 // Typed from 00aa77e0
-/// `ZeroOverheadHeap`'s scalar deleting destructor (engine map): the
-/// destructor, then, with bit 0 of `flags`, the object goes back to the
-/// `MemoryManager` (`00aa4060`). Returns `this`.
+/// Release the backing heap before optionally freeing the object.
 pub fn zero_overhead_heap_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<ZeroOverheadHeap>,
@@ -156,10 +145,7 @@ fn write_zero_word(e: &mut Engine, stream: u32) -> u32 {
 }
 
 // Typed from 00aa7630
-/// `ZeroOverheadHeap::GetHeapStats` (Xbox PDB; `thiscall`, two words, `RET 8`, the second
-/// not read): with a non-null `stats`, fills its fourteen words: the name (the heap's own
-/// virtual slot +4), `iSize` twice, `pCurrentFree - pHeap`, `iAllocations`, 0, 0,
-/// `pCurrentFree - pHeap` again, 0, 0, 0x40, 0, `iAllocations * 4` and 0.
+/// Populate fourteen statistics words when an output buffer is present.
 pub fn zero_overhead_heap_get_heap_stats(
     e: &mut Engine,
     this: Ptr<ZeroOverheadHeap>,
@@ -197,17 +183,13 @@ pub fn zero_overhead_heap_get_heap_stats(
 }
 
 // Typed from 00aa7700
-/// Unnamed in the engine map: slot +0x1c of the `ZeroOverheadHeap` vtable (`OutputBucketInfo`
-/// in the Xbox PDB's `IMemoryHeap` order) (`thiscall`, one word: a stream): 0 for a null
-/// stream, else one zero word written through the stream's slot +8, answering what that
-/// answers.
+/// Emit a zero bucket count to a valid stream.
 pub fn fn_00aa7700(e: &mut Engine, _this: Ptr<ZeroOverheadHeap>, stream: u32) -> u32 {
     write_zero_word(e, stream)
 }
 
 // Typed from 00aa7740
-/// Unnamed in the engine map: slot +0x20 of the `ZeroOverheadHeap` vtable (`OutputBlockInfo`
-/// in the Xbox PDB's order) (`thiscall`, two words, the second not read): as `00aa7700`.
+/// Write the empty block report regardless of the extra flag.
 pub fn fn_00aa7740(
     e: &mut Engine,
     _this: Ptr<ZeroOverheadHeap>,
@@ -218,8 +200,7 @@ pub fn fn_00aa7740(
 }
 
 // Typed from 00aa7780
-/// `ZeroOverheadHeap::Size` (Xbox PDB; `thiscall`, two words, the second not read): the
-/// block's size header, the word before it.
+/// Read the size word immediately preceding the payload.
 pub fn zero_overhead_heap_size(
     e: &mut Engine,
     _this: Ptr<ZeroOverheadHeap>,
@@ -230,8 +211,7 @@ pub fn zero_overhead_heap_size(
 }
 
 // Typed from 00aa77b0
-/// `ZeroOverheadHeap::TotalSize` (Xbox PDB; `thiscall`, one word): the heap's own slot +0x24
-/// (`Size`) with the block and 0, plus 4 (the header).
+/// Add four header bytes to the virtual size result.
 pub fn zero_overhead_heap_total_size(
     e: &mut Engine,
     this: Ptr<ZeroOverheadHeap>,

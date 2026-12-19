@@ -17,9 +17,7 @@ const ALLOCATE: u32 = 0x00aa_3e40;
 const SOUND_FOLDER: u32 = 0x0107_ce20;
 
 // Typed from 00aea5c0
-/// `BSWin32Audio`'s virtual slot +0x14: allocates 0x230 bytes and runs the
-/// sound constructor `00aeac20` on them with `argument`; returns the new
-/// object, or null when the allocation failed. `this` is not read.
+/// Construct a Windows sound in a fresh 0x230-byte allocation.
 // Translation incomplete: 00aea5c0 - SEH exception frame (FS:[0]) that frees the block if the constructor throws is not modelled.
 pub fn fn_00aea5c0(e: &mut Engine, _this: Ptr, argument: u32) -> Ptr {
     let block = e.call(ALLOCATE, &args![MEMORY_MANAGER, 0x230u32]).u32();
@@ -40,10 +38,7 @@ pub fn fn_00aea5c0(e: &mut Engine, _this: Ptr, argument: u32) -> Ptr {
 }
 
 // Typed from 00aea640
-/// `BSWin32Audio`'s virtual slot +0x18: a path starting with `fx` or
-/// `song` gets `data/sound/` put in front of it (copied through a
-/// 260-byte buffer on the stack; the path buffer is taken to be 260 bytes).
-/// Null or other paths are left alone. `this` is not read.
+/// Expand fx and song paths relative to the sound directory.
 // Translation incomplete: 00aea640 - the /GS stack cookie check (00ec408c) is not modelled.
 pub fn fn_00aea640(e: &mut Engine, _this: Ptr, path: Ptr) {
     if path.is_null() {
@@ -95,9 +90,7 @@ pub fn fn_00aea640(e: &mut Engine, _this: Ptr, path: Ptr) {
 const HEAP_FREE: u32 = 0x00aa_4060;
 
 // Typed from 00aea700
-/// Unnamed in the engine map: `BSWin32Audio`'s scalar deleting destructor (`thiscall`, one
-/// word of flags): the destructor body `00aea210`, then with flag bit 0 the block freed into
-/// the heap at `011f6238` (`00aa4060`). Answers `this`.
+/// Tear down Windows audio and honor the caller's free flag.
 pub fn fn_00aea700(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     engine_core::typed_call!(
         crate::bs_audio::FAMILY,

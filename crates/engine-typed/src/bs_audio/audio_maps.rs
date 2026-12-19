@@ -16,11 +16,7 @@ const BS_GAME_SOUND_VTABLE: u32 = 0x010a_3964;
 const QUEUED_MESSAGES: u32 = 0x18c;
 
 // Typed from 00ae91f0
-/// A hash map's remove-all (the `NiTMapBase` shape, shared by many map
-/// types): for every bucket, unlinks its items one by one (each item's
-/// first word is the next item) and hands each to the map's virtual slots
-/// +0x10 and then +0x18 (in the Xbox PDB's `NiTMapBase` order the value
-/// clear and the item free; not confirmed here); then the item count is 0.
+/// Unlink all bucket chains and discard their entries.
 pub fn fn_00ae91f0(e: &mut Engine, this: Ptr<NiTPointerMap>) {
     let mut bucket = 0u32;
     while bucket < e.get(this, NiTPointerMap::m_uiHashSize) {
@@ -46,10 +42,7 @@ pub fn fn_00ae91f0(e: &mut Engine, this: Ptr<NiTPointerMap>) {
 }
 
 // Typed from 00ae9290
-/// A smart pointer's release (`NiPointer`-style, `this` = the pointer
-/// slot): when it holds an object, decrements the object's reference count
-/// (`InterlockedDecrement` on +4) and, at zero, calls the object's virtual
-/// slot +4 (its deleting method, no arguments). The slot is not cleared.
+/// Drop the reference held in this pointer slot.
 pub fn fn_00ae9290(e: &mut Engine, this: Ptr) {
     if e.mem.u32(this.addr()) != 0 {
         let object = Ptr::<NiRefObject>::new(e.mem.u32(this.addr()));
@@ -77,17 +70,14 @@ fn initialize_sound(e: &mut Engine, this: Ptr) -> Ptr {
 }
 
 // Typed from 00ae9360
-/// `BSGameSound`'s constructor body: sets the vtable (`010a3964`), empties
-/// the `QueuedMessages` list (count, head, tail), resets the fields
-/// (`00ae95e0`) and returns `this`.
+/// Install the sound defaults with an empty message queue.
 // Translation incomplete: 00ae9360 - SEH exception frame (FS:[0]) for the member list's unwinding is not modelled.
 pub fn fn_00ae9360(e: &mut Engine, this: Ptr) -> Ptr {
     initialize_sound(e, this)
 }
 
 // Typed from 00ae93f0
-/// `BSGameSound`'s destructor body: sets the vtable (`010a3964`) and
-/// removes every queued message (`00ae8370` on the list at +0x18C).
+/// Drain pending messages during sound destruction.
 // Translation incomplete: 00ae93f0 - SEH exception frame (FS:[0]) for the member list's unwinding is not modelled.
 pub fn fn_00ae93f0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), BS_GAME_SOUND_VTABLE);
@@ -101,10 +91,7 @@ pub fn fn_00ae93f0(e: &mut Engine, this: Ptr) {
 
 // Translation incomplete: 00ae92d0 - SEH exception frame (FS:[0], with its /GS cookie word) for the member list's unwinding is not modelled.
 // Typed from 00ae92d0
-/// Unnamed in the engine map (no code references it): a `BSGameSound` constructor
-/// (`thiscall`, one stack word it does not read, `RET 4`) with the body of `00ae9360`: sets
-/// the vtable (`010a3964`), empties the `QueuedMessages` list (count, head, tail), resets
-/// the fields (`00ae95e0`) and returns `this`.
+/// Initialize a sound without consulting the extra argument.
 pub fn fn_00ae92d0(e: &mut Engine, this: Ptr, _unused_1: u32) -> Ptr {
     initialize_sound(e, this)
 }

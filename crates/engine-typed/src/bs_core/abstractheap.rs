@@ -109,9 +109,7 @@ fn mark_committed(e: &mut Engine, block: u32) {
 }
 
 // Typed from 00aaa6e0
-/// A block header's set-up (thiscall, `RET 8`): the word at +4 cleared and then set to
-/// `(word & 0xf0000000) | size` (so just `size`), the previous-block word at +0 cleared. The
-/// second word is not read (the code stores 0 into its stack slot).
+/// Initialize the block's size and link fields.
 pub fn fn_00aaa6e0(e: &mut Engine, this: Ptr, size: u32, _unused_2: u32) {
     let block = this.addr();
     e.mem.set_u32(block + 4, 0);
@@ -121,9 +119,7 @@ pub fn fn_00aaa6e0(e: &mut Engine, this: Ptr, size: u32, _unused_2: u32) {
 }
 
 // Typed from 00aa9ca0
-/// Appends `block` to the heap's block chain: with a tail, the block's previous-block word
-/// (+0) is the tail and the block becomes the tail; with none, it becomes head and tail.
-/// Counts one more block (`iNumBlocks`).
+/// Link the new block after the current heap tail.
 pub fn fn_00aa9ca0(e: &mut Engine, this: Ptr<AbstractHeap>, block: Ptr) {
     let tail = e.get(this, AbstractHeap::pBlockTail);
     if tail != 0 {
@@ -199,23 +195,7 @@ fn find_free_list(e: &mut Engine, this: Ptr<AbstractHeap>, size: u32) -> u32 {
 
 // Typed from 00aa8f50
 // Translation incomplete: 00aa8f50 - the /GS stack-cookie check (00ec408c) is not translated
-/// `AbstractHeap::BaseAllocate` (Xbox PDB): inside the heap's critical section, rounds `size`
-/// up to the alignment (8 for sizes up to 8) and looks for a free block (see
-/// `find_free_list`): the first block of that list whose size is exactly `size` or at least
-/// `MinFreeBlockSize` larger. That block leaves its list (`00aa9e50`); a larger one is split:
-/// its first `size + 0x18` bytes are committed when it was not committed (`VirtualAlloc`,
-/// with a commit message), the remainder gets a header (`00aaa6e0`) linked after it (or as
-/// the chain's tail), counts as a block and goes back to the free lists (`00aa9d30`,
-/// `00aa9bd0`); an exact match is committed (`size + 8` bytes) when needed. The block's size
-/// bits become `size`, `iBlockMemAllocated` grows by its size + 8, and its data (+8) is the
-/// result. A failed commit gives the block back (`00aa9d30`) and returns 0.
-///
-/// Without a free block, it takes `size + 8` bytes from the end of the heap: when the heap
-/// commits by page and the end passes `iCurrentSize` but not `MemHeapSize`, the heap's
-/// virtual at +0x38 grows it (`pMemHeap`, `iCurrentSize`, the size) by the amount it returns;
-/// if the end then fits, the block there is committed when paging (0 on failure), gets its
-/// header (`00aaa6e0`), joins the chain (`00aa9ca0`), and `iMemAllocated` (and its high mark)
-/// and `iBlockMemAllocated` grow. Returns the data address, or 0.
+/// Round the allocation size under the heap lock.
 pub fn abstract_heap_base_allocate(e: &mut Engine, this: Ptr<AbstractHeap>, size: u32) -> u32 {
     let heap = this.addr();
     let section = heap + 0x20d8;

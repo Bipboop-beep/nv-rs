@@ -6,8 +6,7 @@ use engine_core::prelude::*;
 use engine_core::units::platform::MEMORY_MANAGER;
 
 // Typed from 00aa4030
-/// Allocation wrapper: forwards only the size but consumes all four stack
-/// words (RET 0x10). The final three arguments are unread by this body.
+/// Pass only the requested byte count to the allocator.
 pub fn allocate_with_context(
     e: &mut Engine,
     this: Ptr,
@@ -23,9 +22,7 @@ pub fn allocate_with_context(
 const CRT_FREE: u32 = 0x00ec_d291;
 
 // Typed from 00aa42c0
-/// No map name (the sibling of `00aa4030`, the allocation wrapper above): thiscall with two
-/// stack words (`RET 8`), the memory manager as `this`. It passes the first word, the block, to
-/// the CRT `free` and returns nothing; `this` and the second word are never read.
+/// Forward the block to CRT free and ignore the extra word.
 pub fn fn_00aa42c0(e: &mut Engine, _this: Ptr, block: Ptr, _unused_2: u32) {
     e.call(CRT_FREE, &args![block]);
 }
@@ -72,9 +69,7 @@ const SPECIFY_MEMORY_LAYOUT: u32 = 0x0086_6e00;
 const SPECIFY_POOLS: u32 = 0x0086_6770;
 
 // Typed from 00aa39c0
-/// `MemoryManager::Initialize` (Xbox PDB): `MemoryPool::InitPools` (called with `ECX` still
-/// `this`, which it does not take), `SpecifyMemoryLayout`, `bInitialized = 1`,
-/// `SpecifyPools`, `00483710(this)`, and 0 in the thread block's word at `+0x2b4`.
+/// Initialize pool layout and reset the thread allocation context.
 pub fn memory_manager_initialize(e: &mut Engine, this: Ptr<MemoryManager>) {
     e.call(MEMORY_POOL_INIT_POOLS, &args![]);
     e.call(SPECIFY_MEMORY_LAYOUT, &args![this]);
@@ -125,15 +120,7 @@ fn delete_heaps(
 
 // Typed from 00aa3a40
 // Translation incomplete: 00aa3a40 - the compiler's exception frame (FS:[0] chain, state at EBP-4, handler 00f1ec47) is not translated
-/// Unnamed in the map: the memory manager's teardown (thiscall). Finds the first non-empty
-/// bucket of the thread scrap-heap map, then steps through the map with `00a0c850` (position,
-/// key and value in a 12-byte stack frame) and, for each non-null `ScrapHeap`, runs
-/// `00aa5460` and hands it to `Deallocate` on the singleton. Then `00ae91f0` on the map,
-/// `00aa5950()`, `00483710(this)`, `00aa68a0()`, clears `pHeapsByContextA` (0x108 bytes) and
-/// `bInitialized`, deletes the `iNumHeaps` heaps of `ppHeaps` and the `iNumPhysicalHeaps` of
-/// `ppPhysicalHeaps` (slot 0 with 1) and frees both arrays, and ends with `00aa4a60` on the
-/// map. The compiler folded the delete flag of the scrap heaps' destructor to a constant 1, so
-/// they are always freed.
+/// Walk the per-thread scrap heaps during manager shutdown.
 pub fn fn_00aa3a40(e: &mut Engine, this: Ptr<MemoryManager>) {
     let map = this.addr() + THREAD_SCRAP_HEAP_MAP;
     let mut first = 0;
@@ -207,14 +194,7 @@ pub fn fn_00aa3a40(e: &mut Engine, this: Ptr<MemoryManager>) {
 
 // Typed from 00aa3cc0
 // Translation incomplete: 00aa3cc0 - the compiler's exception frame (FS:[0] chain, state at EBP-4, handler 00f1ec75) is not translated
-/// Unnamed in the map: creates a `MemoryPool` (thiscall, three words: the block size and two
-/// words for the pool's constructor). Saves the thread block's context word (`+0x2b4`) and
-/// sets it to 3; a block size below 8 only restores it. Otherwise it clears `bAllowPoolUse`,
-/// allocates 0x80 bytes from the singleton, constructs the pool there (`00aa66a0(size, first,
-/// second)`, 0 when the allocation failed) and, when the pool's `pHeap` (`+4`) is 0, destroys
-/// it (`00aa6800`, then `Deallocate`; the delete flag is folded to 1). Then it sets
-/// `bAllowPoolUse` and restores the context word. The pool's `+4` is read even when the
-/// allocation failed, as the code does.
+/// Switch allocation context while constructing a size-specific pool.
 pub fn fn_00aa3cc0(
     e: &mut Engine,
     this: Ptr<MemoryManager>,
@@ -255,10 +235,7 @@ pub fn fn_00aa3cc0(
 const REALLOC: u32 = 0x00ec_cf5d;
 
 // Typed from 00aa4150
-/// Unnamed in the map: reallocation (thiscall, two words: the block and the new size, `RET
-/// 8`). When `00aa44c0` knows the block's size, allocates `size` bytes with `Allocate` (on
-/// `this`), copies the smaller of the two sizes, and frees the old block with `Deallocate` (on
-/// `this`); otherwise it is `_realloc(block, size)`. Returns the new block.
+/// Copy the common byte range when resizing a known allocation.
 pub fn fn_00aa4150(e: &mut Engine, this: Ptr<MemoryManager>, block: u32, size: u32) -> u32 {
     let mut old_size = e.call(0x00aa_44c0, &args![this, block]).u32();
     if old_size == 0 {
@@ -286,8 +263,7 @@ pub fn fn_00aa4150(e: &mut Engine, this: Ptr<MemoryManager>, block: u32, size: u
 const MALLOC: u32 = 0x00ec_d1c7;
 
 // Typed from 00aa4290
-/// Unnamed in the map (the sibling of `00aa42c0`): thiscall with two stack words (`RET 8`);
-/// returns `_malloc(size)`. `this` and the second word are never read.
+/// Allocate through CRT malloc using the first argument.
 pub fn fn_00aa4290(e: &mut Engine, _this: Ptr, size: u32, _unused_2: u32) -> u32 {
     e.call(MALLOC, &args![size]).u32()
 }
@@ -299,10 +275,7 @@ const SCRAP_HEAP_CTOR: u32 = 0x00aa_53f0;
 
 // Typed from 00aa42e0
 // Translation incomplete: 00aa42e0 - the compiler's exception frame (FS:[0] chain, state at EBP-4, handler 00f1ec9b) is not translated
-/// `MemoryManager::GetThreadScrapHeap` (Xbox PDB): looks up the current thread's id in the
-/// thread scrap-heap map (`00a1e380`, the result in a stack word cleared first); when there
-/// is none, allocates 0x10 bytes from the singleton, constructs a `ScrapHeap` there (0 when
-/// the allocation failed) and stores it in the map (`00aa4860`). Returns the heap.
+/// Look up or create the calling thread's scrap heap.
 pub fn memory_manager_get_thread_scrap_heap(e: &mut Engine, this: Ptr<MemoryManager>) -> Ptr {
     let thread = e.call(GET_CURRENT_THREAD_ID, &args![]).u32();
     let map = this.addr() + THREAD_SCRAP_HEAP_MAP;
@@ -327,11 +300,7 @@ pub fn memory_manager_get_thread_scrap_heap(e: &mut Engine, this: Ptr<MemoryMana
 const MSIZE: u32 = 0x00ec_d31f;
 
 // Typed from 00aa44c0
-/// Unnamed in the map: the size of a block (thiscall, one word, `RET 4`). When the pool for
-/// the block's 16 MiB (`MemoryPool::pMemoryPoolsByAddress[block >> 24]`) holds it (`pHeap <=
-/// block < pHeap + iPoolSize`), the pool's `iAlignedBlockSize`; else, when `00aa45a0` or else
-/// `00aa4610` finds a heap for it, that heap's vtable slot `0x24` with the block and 0; else
-/// `__msize(block)`.
+/// Check the address-indexed pool before resolving block size.
 pub fn fn_00aa44c0(e: &mut Engine, this: Ptr<MemoryManager>, block: u32) -> u32 {
     let pool: Ptr<MemoryPool> = Ptr::new(e.mem.u32(POOLS_BY_ADDRESS + (block >> 24) * 4));
     if !pool.is_null() {
@@ -357,10 +326,7 @@ pub fn fn_00aa44c0(e: &mut Engine, this: Ptr<MemoryManager>, block: u32) -> u32 
 }
 
 // Typed from 00aa3a10
-/// Unnamed in the engine map (no code references it; `thiscall`, no stack words): clears the
-/// thread block's word at +0x2b4 (the allocation context, `*(*(FS:[0x2c]) + _tls_index * 4)`
-/// with the index at `0126fd98`) and sets the byte at `this` to 1. Answers `this` (left in
-/// `EAX`).
+/// Clear the thread-local allocation context.
 pub fn fn_00aa3a10(e: &mut Engine, this: Ptr) -> Ptr {
     let thread = e.tls();
     e.mem.set_u32(thread + TLS_CONTEXT, 0);
@@ -369,23 +335,17 @@ pub fn fn_00aa3a10(e: &mut Engine, this: Ptr) -> Ptr {
 }
 
 // Typed from 00aa41e0
-/// Unnamed in the engine map (no code references it; `thiscall`, two stack words it does
-/// not read, `RET 8`): answers 0.
+/// Return zero for either pair of input words.
 pub fn fn_00aa41e0(_e: &mut Engine, _this: Ptr, _unused_1: u32, _unused_2: u32) -> u32 {
     0
 }
 
 // Typed from 00aa41f0
-/// Unnamed in the engine map (no code references it; `thiscall`, three stack words it does
-/// not read, `RET 0xc`): does nothing.
+/// Consume three arguments without changing manager state.
 pub fn fn_00aa41f0(_e: &mut Engine, _this: Ptr, _unused_1: u32, _unused_2: u32, _unused_3: u32) {}
 
 // Typed from 00aa4200
-/// Unnamed in the map: the reallocation the `Reallocate` wrapper at `00aa2340` calls
-/// (`thiscall`, five stack words, `RET 0x14`; only the block and the new size are read).
-/// When `00aa44c0` knows the block's size, allocates `size` bytes with `Allocate` (on
-/// `this`), copies the smaller of the two sizes and frees the old block with `Deallocate`
-/// (on `this`); otherwise it is `_realloc(block, size)`. Returns the new block.
+/// Resize the block using only its pointer and new byte count.
 pub fn fn_00aa4200(
     e: &mut Engine,
     this: Ptr<MemoryManager>,

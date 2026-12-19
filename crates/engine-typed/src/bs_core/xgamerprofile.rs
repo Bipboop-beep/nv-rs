@@ -5,8 +5,7 @@ use engine_core::prelude::*;
 use engine_core::typed_call;
 
 // Typed from 007d6e70
-/// `XGamerProfile::Instance` (engine map; `thiscall`, no stack words, plain `RET`): `008256d0` on
-/// the object's +4 (`ADD ECX,4`), whose answer is left in `EAX`.
+/// Resolve the shared gamer profile instance.
 pub fn xgamer_profile_instance(e: &mut Engine, this: Ptr) -> u32 {
     typed_call!(
         leaf::FAMILY,

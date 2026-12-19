@@ -5,11 +5,7 @@ use engine_core::prelude::*;
 
 
 // Typed from 00c64b70
-/// `BSNodeReferences::RegisterStreamables` (engine map vtable name, vtable word 010c1448):
-/// forwards `this` and the stream to `00a5d2f0` (`NiObject::RegisterStreamables`, which
-/// tail-jumps through slot 0x24 of the argument's vtable). Returns the `bool` in `AL`: Xbox
-/// PDB `?RegisterStreamables@NiObject@@UAA_NAAVNiStream@@@Z` returns `_N`; `stream` is the
-/// `NiStream` reference as an address. Parameter count from the `RET 4` of both bodies.
+/// Register node references through the object base.
 pub fn bs_node_references_register_streamables(e: &mut Engine, this: Ptr, stream: Ptr) -> u8 {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -54,10 +50,7 @@ const NODE_ARRAY_VTABLE: u32 = 0x0106_9d84;
 const NODE_ARRAY_SET_SIZE: u32 = 0x00c4_c920;
 
 // Typed from 00c64780
-/// `BSReference::SetName` (Xbox PDB, engine map; `thiscall`, `(name)`): frees the old name
-/// (`MemoryManager::Deallocate`), clears it, and with a `name` stores a copy in a new
-/// memory-manager block of its length plus one (copied with `strcpy_s` when the block was
-/// given).
+/// Release the old reference name before copying a replacement.
 pub fn bs_reference_set_name(e: &mut Engine, this: Ptr, name: u32) {
     let old = e.mem.u32(this.addr().wrapping_add(NAME));
     e.call(MEMORY_MANAGER_DEALLOCATE, &args![MEMORY_MANAGER, old]);
@@ -87,9 +80,7 @@ pub fn bs_reference_set_name(e: &mut Engine, this: Ptr, name: u32) {
 
 // Typed from 00c64810
 // Translation incomplete: 00c64810 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f3054f, state variable) is not translated
-/// Unnamed in the engine map (the `BSReference` loader `BSStream::InitLoaders` registers, no
-/// arguments): allocates 0xC bytes and, when that succeeds, constructs an `NiObject` in it
-/// with `BSReference`'s vtable and no name. Returns it, or 0.
+/// Construct an empty reference for stream loading.
 pub fn fn_00c64810(e: &mut Engine) -> u32 {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(BS_REFERENCE_SIZE)); registers BS_REFERENCE_SIZE).u32();
     if block == 0 {
@@ -106,10 +97,7 @@ pub fn fn_00c64810(e: &mut Engine) -> u32 {
 }
 
 // Typed from 00c648a0
-/// `BSReference::LoadBinary` (Xbox PDB, engine map; vtable): `NiObject::LoadBinary`, the
-/// name read into +8 (`NiStream::LoadCString`), and, when the stream (a `BSStream`) has a
-/// reference map (+0x5C4) holding the name (`00853130`), the object found is given to the
-/// stream's vtable slot 0x28.
+/// Load the reference name as a stream string after base data.
 pub fn bs_reference_load_binary(e: &mut Engine, this: Ptr, stream: u32) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -144,21 +132,17 @@ pub fn bs_reference_load_binary(e: &mut Engine, this: Ptr, stream: u32) {
 }
 
 // Typed from 00c64930
-/// Unnamed in the engine map: `BSReference`'s vtable word `010c13b4` (slot 0x50, its
-/// `LinkObject` place): takes `this` and one stack word (`RET 4`) and does nothing.
+/// Consume the link stream argument without resolving anything.
 pub fn fn_00c64930(_e: &mut Engine, _this: Ptr, _unused_1: u32) {}
 
 // Typed from 00c64940
-/// Unnamed in the engine map: `BSReference`'s vtable word `010c13b8` (slot 0x54, its
-/// `RegisterStreamables` place): takes `this` and one stack word (`RET 4`) and answers true
-/// in `AL`.
+/// Accept reference registration unconditionally.
 pub fn fn_00c64940(_e: &mut Engine, _this: Ptr, _unused_1: u32) -> bool {
     true
 }
 
 // Typed from 00c64950
-/// `BSReference::SaveBinary` (Xbox PDB, engine map; vtable): `00a89af0` with the stream,
-/// then the name saved as a C string (`00a64160` on the stream).
+/// Save the reference name as a null-terminated string.
 pub fn bs_reference_save_binary(e: &mut Engine, this: Ptr, stream: u32) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -170,9 +154,7 @@ pub fn bs_reference_save_binary(e: &mut Engine, this: Ptr, stream: u32) {
 }
 
 // Typed from 00c64980
-/// `BSReference::IsEqual` (Xbox PDB, engine map; vtable): true when `NiObject::IsEqual`
-/// holds, both names are set and they compare equal ignoring case (`_stricmp`); false
-/// otherwise.
+/// Require two present names matching without regard to case after base equality.
 pub fn bs_reference_is_equal(e: &mut Engine, this: Ptr, other: u32) -> bool {
     if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -197,10 +179,7 @@ pub fn bs_reference_is_equal(e: &mut Engine, this: Ptr, other: u32) -> bool {
 
 // Typed from 00c649f0
 // Translation incomplete: 00c649f0 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f30581, state variable) is not translated
-/// Unnamed in the engine map (the `BSNodeReferences` loader `BSStream::InitLoaders`
-/// registers, no arguments): allocates 0x18 bytes and, when that succeeds, constructs an
-/// `NiObject` in it with `BSNodeReferences`' vtable and its array (+8, `0068ac40` with 0
-/// and 1, then the array's vtable). Returns it, or 0.
+/// Construct the node reference collection for deserialization.
 pub fn fn_00c649f0(e: &mut Engine) -> u32 {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(BS_NODE_REFERENCES_SIZE)); registers BS_NODE_REFERENCES_SIZE).u32();
     if block == 0 {
@@ -228,8 +207,7 @@ pub fn fn_00c649f0(e: &mut Engine) -> u32 {
 }
 
 // Typed from 00c64aa0
-/// `BSNodeReferences::LoadBinary` (Xbox PDB, engine map; vtable): `NiObject::LoadBinary`,
-/// then `NiStream::ReadMultipleLinkIDs`.
+/// Read the list of link IDs after the object header.
 pub fn bs_node_references_load_binary(e: &mut Engine, this: Ptr, stream: u32) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -240,10 +218,7 @@ pub fn bs_node_references_load_binary(e: &mut Engine, this: Ptr, stream: u32) {
 }
 
 // Typed from 00c64ad0
-/// `BSNodeReferences::LinkObject` (Xbox PDB, engine map; vtable): `00a89af0` with the
-/// stream; with link ids, the array is sized to their number (`00c4c920`) and each of the
-/// number / 2 pairs of linked objects read (`NiStream::GetObjectFromLinkID` twice) has, when
-/// both are set, the first one's vtable slot 0xDC called with the second and 0.
+/// Size the reference array from the pending links and resolve them.
 pub fn bs_node_references_link_object(e: &mut Engine, this: Ptr, stream: u32) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -277,11 +252,7 @@ pub fn bs_node_references_link_object(e: &mut Engine, this: Ptr, stream: u32) {
 }
 
 // Typed from 00c64b90
-/// `BSNodeReferences::SaveBinary` (Xbox PDB, engine map; vtable): `00a89af0` with the
-/// stream, the array's element count (+0x14) times two saved as a word
-/// (`NiStreamSaveBinary<unsigned int>`), then for each of the first that many slots (+0xC)
-/// that is set, the link of the entry's word at +0x18 and of the entry itself (the
-/// stream's vtable slot 0x30 each).
+/// Write twice the reference count before serializing links.
 pub fn bs_node_references_save_binary(e: &mut Engine, this: Ptr, stream: u32) {
     engine_core::typed_call!(
         crate::scene::FAMILY,

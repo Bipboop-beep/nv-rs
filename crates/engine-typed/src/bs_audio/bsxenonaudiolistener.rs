@@ -7,17 +7,14 @@ use engine_core::prelude::*;
 const ENVIRONMENT_TYPE: u32 = 0x44;
 
 // Typed from 00aeab50
-/// `BSAudioListener::SetEnvironmentType` (Xbox PDB): stores `kind` in
-/// `iEvironmentType` (+0x44).
+/// Record the listener's environment code.
 pub fn bs_audio_listener_set_environment_type(e: &mut Engine, this: Ptr, kind: u32) {
     e.mem
         .set_u32(this.addr().wrapping_add(ENVIRONMENT_TYPE), kind);
 }
 
 // Typed from 00aeab70
-/// The listener's environment-type getter (the vtable slot after the
-/// setter; `GetEnvironmentType` in the Xbox PDB's order, not confirmed):
-/// returns `iEvironmentType` (+0x44).
+/// Read back the current environment code.
 pub fn fn_00aeab70(e: &mut Engine, this: Ptr) -> u32 {
     e.mem.u32(this.addr().wrapping_add(ENVIRONMENT_TYPE))
 }
@@ -33,30 +30,25 @@ const ROLLOFF_FACTOR: u32 = 0x3c;
 const GAIN: u32 = 0x40;
 
 // Typed from 00aeaad0
-/// `BSAudioListener::GetPosition` (Xbox PDB; `thiscall`, no stack words): the address of
-/// `ListenerPosition` (+4).
+/// Expose the listener's position vector in place.
 pub fn bs_audio_listener_get_position(_e: &mut Engine, this: Ptr) -> Ptr {
     Ptr::new(this.addr().wrapping_add(4))
 }
 
 // Typed from 00aeaaf0
-/// `BSAudioListener::GetFrontOrientation` (Xbox PDB; `thiscall`, no stack words): the
-/// address of `FrontOrientation` (+0x10).
+/// Return the embedded forward vector.
 pub fn bs_audio_listener_get_front_orientation(_e: &mut Engine, this: Ptr) -> Ptr {
     Ptr::new(this.addr().wrapping_add(0x10))
 }
 
 // Typed from 00aeab10
-/// Unnamed in the engine map (`thiscall`, no stack words; slot +0x1c of the
-/// `BSAudioListener` vtable, `GetTopOrientation` in the Xbox PDB's order, not confirmed): the
-/// address of +0x1c (`TopOrientation` in the Xbox PDB layout).
+/// Return the orientation vector at offset 0x1c.
 pub fn fn_00aeab10(_e: &mut Engine, this: Ptr) -> Ptr {
     Ptr::new(this.addr().wrapping_add(0x1c))
 }
 
 // Typed from 00aeab30
-/// `BSAudioListener::SetGain` (Xbox PDB; `thiscall`, one word): stores `gain` in `fGain`
-/// (+0x40), copied through `FLD`/`FSTP` (a signalling NaN arrives quieted).
+/// Store listener gain with x87 NaN handling.
 pub fn bs_audio_listener_set_gain(e: &mut Engine, this: Ptr, gain: f32) {
     e.mem.set_u32(
         this.addr().wrapping_add(GAIN),
@@ -65,8 +57,7 @@ pub fn bs_audio_listener_set_gain(e: &mut Engine, this: Ptr, gain: f32) {
 }
 
 // Typed from 00aeab90
-/// `BSAudioListener::SetRolloffFactor` (Xbox PDB; `thiscall`, one word): stores `factor` in
-/// `fRolloffFactor` (+0x3c), copied through `FLD`/`FSTP` (a signalling NaN arrives quieted).
+/// Update distance rolloff through an x87 float round trip.
 pub fn bs_audio_listener_set_rolloff_factor(e: &mut Engine, this: Ptr, factor: f32) {
     e.mem.set_u32(
         this.addr().wrapping_add(ROLLOFF_FACTOR),
@@ -75,10 +66,7 @@ pub fn bs_audio_listener_set_rolloff_factor(e: &mut Engine, this: Ptr, factor: f
 }
 
 // Typed from 00aeabb0
-/// `BSAudioListener::_scalar_deleting_destructor_` (Xbox PDB; `thiscall`, one word of
-/// flags): the inlined destructor (its virtual table `010a3bb4`, `iEvironmentType` (+0x44)
-/// cleared), then with flag bit 0 the block freed into the heap at `011f6238` (`00aa4060`).
-/// Answers `this`.
+/// Reset the listener state and honor the deallocation flag.
 pub fn bs_audio_listener_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.mem.set_u32(this.addr(), LISTENER_VTABLE);
     e.mem.set_u32(this.addr().wrapping_add(ENVIRONMENT_TYPE), 0);

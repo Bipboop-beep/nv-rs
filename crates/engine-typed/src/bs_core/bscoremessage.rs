@@ -7,9 +7,7 @@ const HEAP: u32 = 0x011f_6238;
 const HEAP_FREE: u32 = 0x00aa_4060;
 
 // Typed from 00aa4d00
-/// `BSCoreMessage::_scalar_deleting_destructor_` (Xbox PDB; `thiscall`, one word of flags):
-/// the destructor body `00aa4c80`, then with flag bit 0 the block freed into the heap at
-/// `011f6238` (`00aa4060`). Answers `this`.
+/// Run heap cleanup before the optional storage release.
 pub fn bs_core_message_scalar_deleting_destructor(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     engine_core::typed_call!(
         crate::bs_core::FAMILY,

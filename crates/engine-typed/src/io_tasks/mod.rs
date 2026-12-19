@@ -75,15 +75,14 @@ pub fn io_manager_load_queued_priority(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 005a8040
-/// Stores a word at receiver +0x54. The engine map's `IOManager::Pause`
-/// candidate (Xbox PDB) is unconfirmed for this PC body.
+/// Write the supplied word at offset 0x54.
 pub fn fn_005a8040(e: &mut Engine, this: Ptr, value: u32) {
     set_word(e, this, 0x54, value);
 }
 
 // Typed from 00c3db60
-/// Destroys an IO manager's post-process queue and then its task manager base.
-/// The game's SEH frame is omitted.
+/// Release the postprocessing queue before the task manager base.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3db60 - SEH unwinding is not modeled.
 pub fn fn_00c3db60(e: &mut Engine, this: Ptr) {
     set_word(e, this, 0, 0x010c_1604);
@@ -95,7 +94,7 @@ pub fn fn_00c3db60(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c3df40
-/// `IOManager::RequeueTask` (Xbox PDB): replaces the priority byte in a task's 64-bit key.
+/// Change only the priority component of the task key.
 pub fn io_manager_requeue_task(e: &mut Engine, this: Ptr, task: Ptr, priority: i32) {
     let low = word(e, task, 0x10);
     let high = word(e, task, 0x14);
@@ -110,7 +109,7 @@ pub fn io_manager_requeue_task(e: &mut Engine, this: Ptr, task: Ptr, priority: i
 }
 
 // Typed from 00c3dfa0
-/// Drains queued IO work up to the requested priority and reports percentage progress.
+/// Report progress as I/O drains through the priority cutoff.
 pub fn fn_00c3dfa0(e: &mut Engine, this: Ptr, priority: i32) {
     drain(e, this, priority);
 }
@@ -169,8 +168,8 @@ fn drain(e: &mut Engine, this: Ptr, priority: i32) {
 }
 
 // Typed from 00c3e1b0
-/// Runs queued tasks from a lower priority through the requested priority.
-/// The game's SEH frame and an unreachable cleanup branch are omitted.
+/// Execute the inclusive range of queued priorities.
+/// Exception handling and unreachable cleanup are omitted.
 // Translation incomplete: 00c3e1b0 - SEH unwinding is not modeled.
 pub fn fn_00c3e1b0(e: &mut Engine, this: Ptr, priority: i32, lower_bound: i32) {
     if priority <= lower_bound {
@@ -257,7 +256,7 @@ pub fn fn_00c3e420(e: &mut Engine, this: Ptr, item: Ptr) -> bool {
 }
 
 // Typed from 00c3e490
-/// Acquires a queue activity token, resolves the item, and attempts insertion.
+/// Resolve and enqueue the item under a queue activity token.
 pub fn fn_00c3e490(e: &mut Engine, this: Ptr, item: Ptr) -> bool {
     engine_core::typed_call!(
         crate::dispatch::FAMILY,
@@ -436,8 +435,8 @@ pub fn fn_00c3e690(e: &mut Engine, this: Ptr, task: Ptr, low: u32, high: u32) ->
 }
 
 // Typed from 00c3e4f0
-/// Constructs the IO manager's base task manager, bucket counts, and worker threads.
-/// The game's SEH unwind path is omitted.
+/// Set up the I/O manager's task base, buckets and workers.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3e4f0 - SEH unwinding is not modeled.
 pub fn fn_00c3e4f0(
     e: &mut Engine,
@@ -503,8 +502,8 @@ pub fn fn_00c3e4f0(
 }
 
 // Typed from 00c3e8b0
-/// Constructs a priority queue with one lock-free queue interface per bucket.
-/// The game's SEH unwind path is omitted.
+/// Give each priority bucket its own queue interface.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3e8b0 - SEH unwinding is not modeled.
 pub fn fn_00c3e8b0(e: &mut Engine, this: Ptr, count: u32, node_limit: u32, queue: Ptr) -> Ptr {
     set_word(e, this, 0, 0x010c_16dc);
@@ -538,8 +537,8 @@ pub fn fn_00c3e8b0(e: &mut Engine, this: Ptr, count: u32, node_limit: u32, queue
 }
 
 // Typed from 00c3ec80
-/// Constructs the base lock-free task map and its per-thread interface manager.
-/// The game's SEH unwind path is omitted.
+/// Initialize shared task lookup and per-thread map access.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3ec80 - SEH unwinding is not modeled.
 pub fn fn_00c3ec80(
     e: &mut Engine,
@@ -585,8 +584,8 @@ pub fn fn_00c3ec80(
 }
 
 // Typed from 00c3eeb0
-/// Constructs one lock-free queue interface and its sentinel and retired-node storage.
-/// The game's SEH unwind path is omitted.
+/// Prepare the queue sentinel and storage for retired nodes.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3eeb0 - SEH unwinding is not modeled.
 pub fn fn_00c3eeb0(e: &mut Engine, this: Ptr, node_limit: u32, queue: Ptr) -> Ptr {
     set_word(e, this, 0, 0x010c_1760);
@@ -680,7 +679,7 @@ pub fn fn_00c3e7d0(e: &mut Engine, this: Ptr) -> bool {
 }
 
 // Typed from 00c3e310
-/// Starts the task threads and fires the callback only when the pause count becomes one.
+/// Notify the callback on the first pause transition.
 pub fn fn_00c3e310(e: &mut Engine, this: Ptr) {
     if typed_call!(FAMILY, 0x00c3_e750, fn_00c3e750(e, this)) && word(e, this, 0x7c) != 0 {
         let target = word(e, this, 0x7c);
@@ -689,7 +688,7 @@ pub fn fn_00c3e310(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c3e340
-/// Resumes the task threads and fires the callback only when the pause count becomes zero.
+/// Notify the callback when the final pause is lifted.
 pub fn fn_00c3e340(e: &mut Engine, this: Ptr) {
     if typed_call!(FAMILY, 0x00c3_e7d0, fn_00c3e7d0(e, this)) && word(e, this, 0x80) != 0 {
         let target = word(e, this, 0x80);
@@ -714,7 +713,7 @@ pub fn fn_00c3e3a0(_e: &mut Engine, _this: Ptr, low: u32, high: u32) -> i32 {
 }
 
 // Typed from 00c3e3f0
-/// Scalar deleting destructor for the IO manager: destroy, optionally free, return this.
+/// Run I/O manager teardown and honor the deletion flags.
 pub fn fn_00c3e3f0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     typed_call!(FAMILY, 0x00c3_db60, fn_00c3db60(e, this));
     if flags & 1 != 0 {
@@ -724,7 +723,7 @@ pub fn fn_00c3e3f0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 }
 
 // Typed from 00c3e860
-/// Sum queue bucket counts from zero through the supplied inclusive index.
+/// Count queued items through the specified bucket.
 pub fn fn_00c3e860(e: &mut Engine, this: Ptr, last: u32) -> u32 {
     let mut sum = 0u32;
     let mut index = 0u32;
@@ -825,8 +824,8 @@ pub fn lock_free_map_decrement_count(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c3f7a0
-/// `LockFreeQueue<NiPointer<IOTask>>::AllocateInterface` (Xbox PDB).
-/// The game's SEH unwind path is omitted.
+/// Allocate an interface for a queue of managed I/O tasks.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3f7a0 - SEH unwinding is not modeled.
 pub fn lock_free_queue_allocate_interface(e: &mut Engine, this: Ptr, index: u32) -> Ptr {
     let tls = e.tls() + 0x2b4;
@@ -846,8 +845,8 @@ pub fn lock_free_queue_allocate_interface(e: &mut Engine, this: Ptr, index: u32)
 }
 
 // Typed from 00c3f8c0
-/// Destroys a lock-free task map's interface manager and allocated arrays.
-/// The game's SEH unwind path is omitted.
+/// Release the map's thread interfaces and backing arrays.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3f8c0 - SEH unwinding is not modeled.
 pub fn fn_00c3f8c0(e: &mut Engine, this: Ptr) {
     set_word(e, this, 0, 0x010c_16f4);
@@ -864,9 +863,8 @@ pub fn fn_00c3f8c0(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c3f960
-/// Tries a task in each priority queue until one accepts it.
-/// The compiler passes an owning NiPointer by value to the virtual call.
-/// The game's SEH unwind path is omitted.
+/// Offer the task to successive queues until insertion succeeds.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3f960 - SEH unwinding is not modeled.
 pub fn fn_00c3f960(e: &mut Engine, this: Ptr, task: Ptr) -> bool {
     engine_core::typed_call!(
@@ -901,8 +899,8 @@ pub fn fn_00c3f960(e: &mut Engine, this: Ptr, task: Ptr) -> bool {
 }
 
 // Typed from 00c3fa70
-/// Destroys each task thread and the task manager's two arrays.
-/// The game's SEH unwind path is omitted.
+/// Tear down the workers before releasing both manager arrays.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3fa70 - SEH unwinding is not modeled.
 pub fn fn_00c3fa70(e: &mut Engine, this: Ptr) {
     set_word(e, this, 0, 0x010c_167c);
@@ -921,8 +919,8 @@ pub fn fn_00c3fa70(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c3fb50
-/// Runs a task through the manager's virtual key, thread, and insertion methods.
-/// The game's SEH unwind path is omitted.
+/// Dispatch task key selection, thread lookup and insertion virtually.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3fb50 - SEH unwinding is not modeled.
 pub fn fn_00c3fb50(e: &mut Engine, this: Ptr, task: Ptr) -> bool {
     set_word(e, task, 0x0c, 1);
@@ -992,8 +990,8 @@ pub fn fn_00c3fca0(e: &mut Engine, this: Ptr, task: Ptr) {
 }
 
 // Typed from 00c3fce0
-/// Cancels queued tasks until a full pass finds none left.
-/// The game's SEH frame and unreachable cleanup branch are omitted.
+/// Repeat cancellation until a pass finds no tasks to cancel.
+/// Exception handling and unreachable cleanup are omitted.
 // Translation incomplete: 00c3fce0 - SEH unwinding is not modeled.
 pub fn fn_00c3fce0(e: &mut Engine, this: Ptr) {
     let mut found_any = true;
@@ -1067,7 +1065,7 @@ pub fn fn_00c3fe00(
 }
 
 // Typed from 00c3fe80
-/// Gets a task from a marked map node and clears the caller's three hazard pointers.
+/// Extract the task and retire all three hazard references.
 pub fn fn_00c3fe80(
     e: &mut Engine,
     this: Ptr,
@@ -1103,8 +1101,8 @@ pub fn fn_00c3fe80(
 }
 
 // Typed from 00c3ffb0
-/// Inserts a key and task into the lock-free map, or assigns an existing task.
-/// The game's SEH unwind path is omitted.
+/// Publish a new task mapping or assign the existing entry.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c3ffb0 - SEH unwinding is not modeled.
 pub fn fn_00c3ffb0(
     e: &mut Engine,
@@ -1196,7 +1194,7 @@ pub fn fn_00c3ffb0(
 }
 
 // Typed from 00c403d0
-/// Marks an existing map node for removal and unlinks it when the CAS succeeds.
+/// Mark the node and attempt an atomic splice out of the chain.
 pub fn fn_00c403d0(e: &mut Engine, this: Ptr, first: u32, second: u32, third: u32) -> bool {
     let mut result = false;
     loop {
@@ -1389,7 +1387,7 @@ pub fn fn_00c40990(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c409b0
-/// `LockFreePriorityQueue<NiPointer<IOTask>>` scalar deleting destructor (Xbox PDB).
+/// Destroy the priority queue and optionally return its memory.
 pub fn lock_free_priority_queue_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     typed_call!(FAMILY, 0x00c4_09e0, fn_00c409e0(e, this));
     if flags & 1 != 0 {
@@ -1399,7 +1397,7 @@ pub fn lock_free_priority_queue_delete(e: &mut Engine, this: Ptr, flags: u32) ->
 }
 
 // Typed from 00c409e0
-/// Destroys each allocated priority queue interface and its pointer array.
+/// Release the bucket interfaces before freeing their pointer table.
 pub fn fn_00c409e0(e: &mut Engine, this: Ptr) {
     set_word(e, this, 0, 0x010c_16dc);
     let mut index = 0;
@@ -1425,8 +1423,8 @@ pub fn lock_free_queue_delete(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 }
 
 // Typed from 00c40aa0
-/// Destroys a lock-free queue's interface manager and node array.
-/// The game's SEH unwind path is omitted.
+/// Dispose of queue interface state and node storage.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c40aa0 - SEH unwinding is not modeled.
 pub fn fn_00c40aa0(e: &mut Engine, this: Ptr) {
     set_word(e, this, 0, 0x010c_1760);
@@ -1453,8 +1451,8 @@ pub fn lock_free_map_iterator_delete(e: &mut Engine, this: Ptr, flags: u32) -> P
 }
 
 // Typed from 00c40b70
-/// Clears a map's interface manager and all bucket chains, optionally replacing the manager.
-/// The game's SEH unwind path is omitted.
+/// Empty the map buckets and optionally renew thread access.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c40b70 - SEH unwinding is not modeled.
 pub fn fn_00c40b70(e: &mut Engine, this: Ptr, replace_manager: bool) {
     let tls = e.tls() + 0x2b4;
@@ -1603,9 +1601,8 @@ pub fn fn_00c41050(e: &mut Engine, this: Ptr, source: Ptr) -> Ptr {
 }
 
 // Typed from 00c410b0
-/// `BSTaskManagerThread<int64_t>::ThreadUpdate` (Xbox PDB): waits for tasks,
-/// scans the manager map, and runs tasks moved from state 1 to state 3.
-/// The game's SEH unwind path is omitted.
+/// Run tasks claimed by changing their state from 1 to 3.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c410b0 - SEH unwinding is not modeled.
 pub fn bs_task_manager_thread_update(e: &mut Engine, this: Ptr) {
     while e.mem.u8(word(e, this, 0x30) + 0x40) != 1 {
@@ -1676,7 +1673,7 @@ pub fn bs_task_manager_thread_update(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c41610
-/// Allocates a per-thread interface slot and publishes it through Windows TLS.
+/// Publish a newly reserved interface slot in thread-local storage.
 pub fn fn_00c41610(e: &mut Engine, this: Ptr, owner: Ptr) -> Ptr {
     let index = e
         .call(INTERLOCKED_INCREMENT, &args![this.addr() + 0x0c])
@@ -1723,8 +1720,8 @@ pub fn fn_00c420d0(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c41330
-/// Clears a lock-free queue's node chain and optionally rebuilds its interface manager.
-/// The game's SEH unwind path is omitted.
+/// Drain the queue chain and optionally renew the interface manager.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c41330 - SEH unwinding is not modeled.
 pub fn fn_00c41330(e: &mut Engine, this: Ptr, keep_cleared: bool) {
     engine_core::typed_call!(
@@ -1794,8 +1791,8 @@ pub fn fn_00c41330(e: &mut Engine, this: Ptr, keep_cleared: bool) {
 }
 
 // Typed from 00c41ac0
-/// Searches one map bucket while helping unlink marked nodes.
-/// The game's SEH unwind path is omitted.
+/// Help remove marked nodes during the bucket search.
+/// Exception unwinding is omitted.
 // Translation incomplete: 00c41ac0 - SEH unwinding is not modeled.
 pub fn fn_00c41ac0(e: &mut Engine, this: Ptr, bucket: u32, task: Ptr) -> bool {
     // c41aee..c41aff: read once; every restart goes on from this slot.
@@ -1937,7 +1934,7 @@ pub fn fn_00c42380(e: &mut Engine, this: Ptr, bucket: u32, key: Ptr, task: Ptr) 
 }
 
 // Typed from 00c42560
-/// Advances within a bucket using the map search and rejects marked successors.
+/// Skip marked successors while advancing the bucket cursor.
 pub fn fn_00c42560(e: &mut Engine, this: Ptr, bucket: u32, key: Ptr, task: Ptr) -> bool {
     let found = 'search: loop {
         while !e

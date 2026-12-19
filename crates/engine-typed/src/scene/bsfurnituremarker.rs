@@ -12,11 +12,7 @@ use engine_core::typed_call;
 
 
 // Typed from 00c54130
-/// Unnamed in the engine map: the `BSFurnitureMarker` vtable word 010c2ae4, right after
-/// `BSFurnitureMarker::LoadBinary` (010c2ae0). Forwards `this` and the stream to `00a7b3b0`
-/// (`NiExtraData::LinkObject`). Returns nothing: Xbox PDB
-/// `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Use extra data linking for furniture markers.
 pub fn fn_00c54130(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -27,11 +23,7 @@ pub fn fn_00c54130(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 
 // Typed from 00c54150
-/// `BSFurnitureMarker::RegisterStreamables` (engine map vtable name, vtable word 010c2ae8):
-/// forwards `this` and the stream to `00a7b290` (`NiExtraData::RegisterStreamables`). Returns
-/// the `bool` in `AL`: Xbox PDB `?RegisterStreamables@NiObject@@UAA_NAAVNiStream@@@Z` returns
-/// `_N`; `stream` is the `NiStream` reference as an address. Parameter count from the `RET 4`
-/// of both bodies.
+/// Propagate the marker's base registration byte.
 pub fn bs_furniture_marker_register_streamables(e: &mut Engine, this: Ptr, stream: Ptr) -> u8 {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -73,11 +65,7 @@ fn low_signed(value: i32) -> u16 {
 }
 
 // Typed from 00c54550
-/// `FurnitureMark::SetHeading` (Xbox PDB): wraps `heading` into the range
-/// from 0 up to the full circle (adds the circle while the heading is below
-/// `0.0`, subtracts it while the circle is not above the heading; a NaN stays
-/// as it is), and stores the heading times 1000, truncated, as the low 16
-/// bits at `+0xc`.
+/// Wrap the heading into a single revolution.
 pub fn furniture_mark_set_heading(e: &mut Engine, this: Ptr<FurnitureMark>, heading: f32) {
     let circle: f32 = e.global(FULL_CIRCLE);
     let zero: f64 = e.global(ZERO);
@@ -94,7 +82,7 @@ pub fn furniture_mark_set_heading(e: &mut Engine, this: Ptr<FurnitureMark>, head
 }
 
 // Typed from 00c54d60
-/// Answers the constant address 012031c4 without reading the receiver. The map names this body `BSFurnitureMarker::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the furniture marker descriptor at 0x012031c4.
 pub fn fn_00c54d60(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_31c4
 }
@@ -149,9 +137,7 @@ fn default_mark(e: &mut Engine, mark: u32) {
 }
 
 // Typed from 00c54cc0
-/// `FurnitureMark::operator==` (engine map): the three offset floats compare equal
-/// (`FUCOMPP`, parity tested: an unordered pair is not equal), then the numbers (+0xe) and
-/// headings (+0xc) are the same.
+/// Compare the mark offsets and remaining placement fields.
 pub fn furniture_mark_operator_eq(e: &mut Engine, this: Ptr<FurnitureMark>, other: Ptr) -> bool {
     let (a, b) = (this.addr(), other.addr());
     for i in 0..3u32 {
@@ -165,10 +151,7 @@ pub fn furniture_mark_operator_eq(e: &mut Engine, this: Ptr<FurnitureMark>, othe
 }
 
 // Typed from 00c54bc0
-/// The `NiTNewInterface<FurnitureMark>` allocation of `count` marks: `count * 16` bytes
-/// (`0xffffffff` when that overflows) from the memory manager, each mark's heading set to 0
-/// and number to 0xff (the loop counts down while the count stays non-negative as a signed
-/// number). Returns the block, or 0.
+/// Reserve sixteen bytes per furniture mark.
 pub fn fn_00c54bc0(e: &mut Engine, count: u32) -> u32 {
     let bytes = count.saturating_mul(0x10);
     let block = e.call(ALLOCATE, &args![MEMORY_MANAGER, bytes]).u32();
@@ -190,9 +173,7 @@ pub fn fn_00c54bc0(e: &mut Engine, count: u32) -> u32 {
 }
 
 // Typed from 00c54c50
-/// `NiTArray<FurnitureMark, NiTNewInterface<..>>` constructor (class by the vtable's RTTI):
-/// `m_usMaxSize` = `max_size`, `m_usGrowBy` = `grow_by`, the size and count 0, and
-/// `m_pBase` from `00c54bc0` (null when `max_size` is 0). Returns `this`.
+/// Initialize the furniture mark array and its storage.
 pub fn ni_t_array_furniture_mark_constructor(
     e: &mut Engine,
     this: Ptr,
@@ -216,13 +197,7 @@ pub fn ni_t_array_furniture_mark_constructor(
 }
 
 // Typed from 00c54850
-/// `NiTArray<FurnitureMark, ..>::SetSize` (engine map): nothing when `new_size` is the
-/// capacity. Shrinking below `m_usSize` resets each dropped slot that is not empty (not equal
-/// to a default mark, `00c54cc0`) to a default mark and counts one element less; the size
-/// becomes `new_size`. The capacity becomes `new_size`, the elements move into a new block
-/// (`00c54bc0`; none for 0) with the slots after the size filled with default marks, and the
-/// old block goes back to the memory manager. The default marks are stack temporaries:
-/// heading and number 0, the rest whatever the stack slot holds.
+/// Resize the mark array only when its capacity changes.
 pub fn ni_t_array_furniture_mark_set_size(e: &mut Engine, this: Ptr, new_size: u32) {
     let base = this.addr();
     if new_size == u32::from(e.mem.u16(base + 8)) {
@@ -281,11 +256,7 @@ pub fn ni_t_array_furniture_mark_set_size(e: &mut Engine, this: Ptr, new_size: u
 }
 
 // Typed from 00c54a30
-/// `NiTArray<FurnitureMark, ..>::SetAt` (engine map): with the function's static empty mark
-/// (`012031d0`; heading and number cleared on first use, guard bit 0 of `012031e0`): an
-/// index at or past `m_usSize` raises it to index + 1 and counts the element when the new
-/// one is not empty; below it, a non-empty item over an empty slot counts one more, an empty
-/// item over a non-empty slot one less. Then the item's 16 bytes are copied into the slot.
+/// Track occupied entries against the empty mark when replacing a slot.
 pub fn ni_t_array_furniture_mark_set_at(e: &mut Engine, this: Ptr, index: u32, item: Ptr) {
     let base = this.addr();
     let guard = e.global::<u32>(EMPTY_MARK_GUARD);
@@ -335,8 +306,7 @@ pub fn ni_t_array_furniture_mark_set_at(e: &mut Engine, this: Ptr, index: u32, i
 }
 
 // Typed from 00c54b70
-/// `NiTArray<FurnitureMark, ..>::Add` (engine map): at the size index; when that reaches the
-/// capacity, first grows it by `m_usGrowBy` (`SetSize`). Returns the index.
+/// Grow the mark array as needed before appending.
 pub fn ni_t_array_furniture_mark_add(e: &mut Engine, this: Ptr, item: Ptr) -> u32 {
     let base = this.addr();
     let index = u32::from(e.mem.u16(base + 0xa));
@@ -357,11 +327,7 @@ pub fn ni_t_array_furniture_mark_add(e: &mut Engine, this: Ptr, item: Ptr) -> u3
 }
 
 // Typed from 00c545d0
-/// `FurnitureMark::LoadBinary` (engine map): the offset (three floats, `00a59be0`), the
-/// heading as a 16-bit value (`00a30370`), the number byte and one more byte into a local
-/// that is dropped (`00a643b0` twice). A negative stored heading is read as thousandths of a
-/// radian (`FILD`, `FDIV` by the `double` 1000.0 at `01017b70`, stored as a float) and set
-/// through `SetHeading` (`00c54550`).
+/// Read the three offset coordinates and remaining placement data.
 pub fn furniture_mark_load_binary(e: &mut Engine, this: Ptr<FurnitureMark>, stream: Ptr) {
     let base = this.addr();
     engine_core::typed_call!(
@@ -395,8 +361,7 @@ pub fn furniture_mark_load_binary(e: &mut Engine, this: Ptr<FurnitureMark>, stre
 }
 
 // Typed from 00c543e0
-/// Names the marker with `BSFurnitureMarker`'s extra-data name (`00a5b950` with the global
-/// at `012031c0`).
+/// Apply the shared furniture marker name to the extra data.
 pub fn fn_00c543e0(e: &mut Engine, this: Ptr) {
     let name = e.global::<u32>(FURNITURE_MARKER_NAME);
     engine_core::typed_call!(
@@ -408,10 +373,7 @@ pub fn fn_00c543e0(e: &mut Engine, this: Ptr) {
 
 // Typed from 00c53f10
 // Translation incomplete: 00c53f10 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2f553, state variable) is not translated
-/// `BSFurnitureMarker` constructor (vtables by RTTI): the `NiExtraData` default constructor
-/// (`00a7b2e0`), the marker's vtable, the mark array at +0xc constructed empty with growth 1
-/// (`00c54c50`) and given the `NiTObjectArray<FurnitureMark>` vtable, and the marker's name
-/// (`00c543e0`). Returns `this`.
+/// Construct marker extra data with its embedded mark array.
 pub fn bs_furniture_marker_constructor(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
     engine_core::typed_call!(
@@ -432,9 +394,7 @@ pub fn bs_furniture_marker_constructor(e: &mut Engine, this: Ptr) -> Ptr {
 
 // Typed from 00c53fa0
 // Translation incomplete: 00c53fa0 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2f576, state variable) is not translated
-/// `BSFurnitureMarker` destructor: the marker's vtable, the array's `NiTArray` vtable, the
-/// array's block (+0x10) back to the memory manager, then the `NiExtraData` destructor
-/// (`00a7b300`).
+/// Dispose of the mark array before base extra data cleanup.
 pub fn bs_furniture_marker_destructor(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     e.mem.set_u32(base, VTABLE_FURNITURE_MARKER);
@@ -449,8 +409,7 @@ pub fn bs_furniture_marker_destructor(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c547e0
-/// `BSFurnitureMarker`'s scalar deleting destructor (engine map): the destructor
-/// (`00c53fa0`), then, for bit 0 of `flags`, `00aa1460(this, 0x1c)`. Returns `this`.
+/// Destroy the furniture marker and conditionally release its storage.
 pub fn bs_furniture_marker_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr,
@@ -468,10 +427,7 @@ pub fn bs_furniture_marker_scalar_deleting_destructor(
 }
 
 // Typed from 00c540a0
-/// `BSFurnitureMarker::LoadBinary` (engine map): the `NiExtraData` part (`00a7b4a0`), a
-/// 32-bit count (`00a26df0`); for a non-zero count the array is sized to it (`SetSize`) and
-/// that many marks are read into one stack mark (heading 0 and number 0xff set once before
-/// the loop, `FurnitureMark::LoadBinary`) and added (`Add`).
+/// Load the extra data header and rebuild the mark collection.
 pub fn bs_furniture_marker_load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     let base = this.addr();
     engine_core::typed_call!(
@@ -522,9 +478,7 @@ pub fn bs_furniture_marker_load_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 // Typed from 00c54210
 // Translation incomplete: 00c54210 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2f5a0, state variable) is not translated
-/// The `BSFurnitureMarker` factory (no arguments): a 0x1c-byte `NiNew` block constructed
-/// (`00c53f10`), or null when the allocation fails; then `00a5b950` runs on the result (also
-/// when it is null) with `011f49e0`. Returns the result.
+/// Construct a furniture marker in a 28-byte allocation.
 pub fn fn_00c54210(e: &mut Engine) -> u32 {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(0x1cu32)); registers 0x1cu32).u32();
     let object = if block == 0 {
@@ -550,10 +504,7 @@ pub fn fn_00c54210(e: &mut Engine) -> u32 {
 }
 
 // Typed from 00c54400
-/// `BSFurnitureMarker::Find` (engine map): null for a null object; otherwise the extra data
-/// named by the marker name global (`NiObjectNET::GetExtraData`), kept only when its RTTI
-/// chain (the virtual at +8, then each record's parent at +4) reaches the marker's
-/// (`012031c4`).
+/// Find furniture marker data by name on a non-null object.
 pub fn bs_furniture_marker_find(e: &mut Engine, object: Ptr) -> u32 {
     if object.addr() == 0 {
         return 0;
@@ -575,11 +526,7 @@ pub fn bs_furniture_marker_find(e: &mut Engine, object: Ptr) -> u32 {
 
 // Typed from 00c546c0
 // Translation incomplete: 00c546c0 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2f5c6, state variable) is not translated
-/// The start-up initializer of the marker name: a 4-byte `NiFixedString` from the memory
-/// manager set to `"FRN"` (`00a5b690`); the compiler kept a test of the constant text's
-/// address (`MOV EAX,imm; TEST; JNZ`), so the branch that stores the empty string
-/// (`0109b220`) never runs (translated anyway). The string (or null when the allocation
-/// failed) goes to `012031c0`.
+/// Intern the furniture marker name during startup.
 pub fn fn_00c546c0(e: &mut Engine) {
     let block = e.call(ALLOCATE, &args![MEMORY_MANAGER, 4u32]).u32();
     let stored = if block == 0 {
@@ -599,10 +546,7 @@ pub fn fn_00c546c0(e: &mut Engine) {
 }
 
 // Typed from 00c54760
-/// Its `atexit` destructor: when the name exists, releases its handle (unless it is the
-/// empty string `0109b220`: `InterlockedDecrement` of the count 8 bytes before the text),
-/// frees the 4 bytes through the memory manager (behind a folded `1 & 1` test, always true),
-/// and clears the global.
+/// Release the interned marker name at exit.
 pub fn fn_00c54760(e: &mut Engine) {
     let string = e.global::<u32>(FURNITURE_MARKER_NAME);
     if string != 0 {
@@ -636,10 +580,7 @@ const MARK_COUNT: u32 = 0x18;
 const STREAM_OUTPUT: u32 = 0x250;
 
 // Typed from 00a303a0
-/// `NiStreamSaveBinary<unsigned short>` (engine map; `cdecl`, `(stream,
-/// &value)`): two bytes from `value` through the stream's output (the write
-/// function at +0xC, the count word in the stream argument's slot set to
-/// 2), the result added to the output's position.
+/// Send two bytes from the supplied integer to the stream.
 pub fn ni_stream_save_binary_unsigned_short(e: &mut Engine, stream: Ptr, value: Ptr) {
     let output = e.mem.u32(stream.addr() + STREAM_OUTPUT);
     let write = e.mem.u32(output + 0xc);
@@ -654,9 +595,7 @@ pub fn ni_stream_save_binary_unsigned_short(e: &mut Engine, stream: Ptr, value: 
 }
 
 // Typed from 00c54170
-/// `BSFurnitureMarker::SaveBinary` (Xbox PDB): `NiExtraData`'s
-/// (`00a7b2c0`), the mark count (the array's 16-bit count widened, through
-/// `0044adf0` from a local), then each mark's `SaveBinary` (`00c54660`).
+/// Write the widened mark count followed by the mark records.
 pub fn bs_furniture_marker_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -687,8 +626,7 @@ pub fn bs_furniture_marker_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c541e0
-/// `BSFurnitureMarker::IsEqual` (Xbox PDB): answers `NiExtraData::IsEqual`
-/// (`00a7b3d0`): its AL as it is.
+/// Return the extra data equality byte unchanged.
 pub fn bs_furniture_marker_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -699,12 +637,7 @@ pub fn bs_furniture_marker_is_equal(e: &mut Engine, this: Ptr, other: Ptr) -> u8
 }
 
 // Typed from 00c542a0
-/// `BSFurnitureMarker::GetViewerStrings` (Xbox PDB): `NiExtraData`'s
-/// (`00a7b580`), the class name, "iMarks" with the count, then for each
-/// mark "Mark" with its index, " Number" with its number byte, " Pos" with
-/// its offset (`NiPoint3::GetViewerString`) and " Heading" with the heading
-/// (`FILD` of the 16-bit value, `FDIV` by the `double` 1000.0, stored as a
-/// float). Each string is added through `0096a610` with its local's address.
+/// List the mark count and individual placements in the viewer.
 pub fn bs_furniture_marker_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -758,12 +691,7 @@ pub fn bs_furniture_marker_get_viewer_strings(e: &mut Engine, this: Ptr, strings
 }
 
 // Typed from 00c54490
-/// Unnamed in the engine map (`thiscall` on the marker, one word: a mark):
-/// inserts `mark` into the mark array (+0xC) keeping the number bytes in
-/// order: the position is the first mark whose number is above the new
-/// one's; the mark is appended (`Add`, `00c54b70`), and when the position is
-/// inside the old count every mark from it on moves up one (`SetAt`,
-/// `00c54a30`, from the last) and the new one is set at the position.
+/// Insert a placement into the marker's array.
 pub fn fn_00c54490(e: &mut Engine, this: Ptr, mark: Ptr) {
     let t = this.addr();
     let mut count = u32::from(e.mem.u16(t + MARK_COUNT));
@@ -801,9 +729,7 @@ pub fn fn_00c54490(e: &mut Engine, this: Ptr, mark: Ptr) {
 }
 
 // Typed from 00c54660
-/// `FurnitureMark::SaveBinary` (engine map): the offset (`NiColor::SaveBinary`,
-/// three floats), the heading (`00a303a0`), then the number byte twice
-/// (`00a29550` both times with +0xE, as the exe has it).
+/// Serialize the offset vector and placement fields of one mark.
 pub fn furniture_mark_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -820,9 +746,7 @@ pub fn furniture_mark_save_binary(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c54810
-/// Unnamed in the engine map (`thiscall`, no words): the
-/// `NiTArray<FurnitureMark>` destructor body: its vtable (`010c2b2c`), then
-/// the element block (+4) freed through the memory manager (`00aa4060`).
+/// Release the elements owned by the mark array.
 pub fn fn_00c54810(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), VTABLE_TARRAY);
     let block = e.mem.u32(this.addr() + 4);
@@ -830,10 +754,7 @@ pub fn fn_00c54810(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c54d70
-/// `NiTObjectArray<FurnitureMark>::_scalar_deleting_destructor_` (Xbox PDB):
-/// the `NiTArray` vtable, the element block freed through the memory
-/// manager, and with bit 0 of `flags` the array itself freed the same way.
-/// Answers `this`.
+/// Free mark storage and optionally the array object itself.
 pub fn ni_t_object_array_furniture_mark_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr,

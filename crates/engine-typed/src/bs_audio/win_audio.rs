@@ -6,8 +6,7 @@ use engine_core::prelude::*;
 use engine_core::typed_call;
 
 // Typed from 00aea210
-/// Stores the vtable `010a39d8` (RTTI `.?AVBSWin32Audio@@`) at `+0` of `this` (`ECX`), then
-/// hands `this` to `00ad7000`. One word, plain `RET`, returns nothing.
+/// Restore the Windows audio vtable during teardown.
 pub fn fn_00aea210(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), 0x010a_39d8);
     engine_core::typed_call!(
@@ -33,10 +32,7 @@ const TIMER_START: u32 = 600_000;
 
 // Typed from 00aea020
 // Translation incomplete: 00aea020 - the FS:[0] exception frame (C++ unwinding of the static's construction) is not translated
-/// Unnamed in the engine map (`run_00aea020`): the audio singleton's getter set-up (no
-/// arguments). On the first run (bit 0 of `011f7124` clear) it sets the bit, constructs the
-/// `BSWin32Audio` object at `011f7080` (`00aea1b0`) and registers its destructor `00fdbfe0`
-/// with `_atexit`; then `011f6d98` points at the object.
+/// Prepare access to the shared audio instance.
 pub fn fn_00aea020(e: &mut Engine) {
     let guard = e.mem.u32(AUDIO_GUARD);
     if guard & 1 == 0 {
@@ -62,25 +58,20 @@ fn reset_timer(e: &mut Engine, this: u32) {
 }
 
 // Typed from 00aea0a0
-/// Unnamed in the engine map (`run_00aea020`): a timer's constructor (`thiscall`, no stack
-/// words): flags (+8) cleared, the count (+0) set to 600000 and the last tick (+4) to
-/// `GetTickCount`. Answers `this`.
+/// Initialize the audio timer's baseline.
 pub fn fn_00aea0a0(e: &mut Engine, this: Ptr) -> Ptr {
     reset_timer(e, this.addr());
     this
 }
 
 // Typed from 00aea0d0
-/// Unnamed in the engine map (`run_00aea020`): the same timer reset as `00aea0a0`, without a
-/// result (`thiscall`, no stack words).
+/// Restart timing from a fresh sample.
 pub fn fn_00aea0d0(e: &mut Engine, this: Ptr) {
     reset_timer(e, this.addr());
 }
 
 // Typed from 00aea100
-/// Unnamed in the engine map (`run_00aea020`): advances the timer (`thiscall`, no stack
-/// words): unless flag bit 0 (+8) is set, the count (+0) grows by the ticks since the last
-/// tick (+4); the last tick becomes `GetTickCount` either way.
+/// Advance the audio timer by one tick.
 pub fn fn_00aea100(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     let now = e.call(GET_TICK_COUNT, &args![]).u32();
@@ -93,17 +84,13 @@ pub fn fn_00aea100(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aea150
-/// Unnamed in the engine map (`run_00aea020`): the same timer reset as `00aea0d0`
-/// (`thiscall`, no stack words).
+/// Reset the audio timer's measurement state.
 pub fn fn_00aea150(e: &mut Engine, this: Ptr) {
     reset_timer(e, this.addr());
 }
 
 // Typed from 00aea1b0
-/// Unnamed in the engine map (`run_00aea020`): the `BSWin32Audio` constructor (`thiscall`, no
-/// stack words; its virtual table `010a39d8`): the base constructor `00ad6f40`, the virtual
-/// table, +0x38, +0x3c and +0xa0 cleared and the 0x60 bytes from +0x40 cleared (`memset`).
-/// Answers `this`.
+/// Initialize the Windows audio backend.
 pub fn fn_00aea1b0(e: &mut Engine, this: Ptr) -> Ptr {
     let base = this.addr();
     e.call(AUDIO_BASE_CONSTRUCTOR, &args![this]);
@@ -126,11 +113,7 @@ pub fn fn_00aea1b0(e: &mut Engine, this: Ptr) -> Ptr {
 
 
 // Typed from 00aea180
-/// Unnamed in the engine map (cdecl; only data references: the second entry of two
-/// four-function tables at `011acb78` and `011acb88`, beside `fread`, `fclose` (or null) and
-/// `ftell`). It reads four words: a null `stream` answers -1; otherwise
-/// `fseek(stream, offset_low, origin)`. The third word (the high half of a 64-bit offset, by
-/// the gap) is not read.
+/// Adapt a stream seek request to the CRT offset range.
 pub fn fn_00aea180(
     e: &mut Engine,
     stream: Ptr,

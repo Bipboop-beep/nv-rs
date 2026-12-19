@@ -8,8 +8,7 @@ use engine_core::prelude::*;
 const QUERY_PERFORMANCE_COUNTER: u32 = 0x00fd_f0a0;
 
 // Typed from 00aa4d80
-/// `BSPrecisionTimer::GetTimer` (Xbox PDB): no arguments; reads the 64-bit performance counter
-/// into a zero-initialised local and answers it in `EDX:EAX`.
+/// Read the performance counter with a zero fallback.
 pub fn bs_precision_timer_get_timer(e: &mut Engine) -> u64 {
     e.with_stack(8, |e, counter| {
         e.mem.set_u64(counter.addr(), 0);

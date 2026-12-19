@@ -7,11 +7,7 @@ use engine_core::typed_call;
 
 
 // Typed from 00c644b0
-/// Unnamed in the engine map: the `BSDecalPlacementVectorExtraData` vtable word 010c38fc,
-/// right after its `LoadBinary` (010c38f8). Forwards `this` and the stream to `00a9af00`, a
-/// one-instruction jump to `NiExtraData::LinkObject` (`00a7b3b0`). Returns nothing: Xbox PDB
-/// `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Route decal vector linking through the extra data link stub.
 pub fn fn_00c644b0(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::animation::FAMILY,
@@ -25,7 +21,7 @@ pub fn fn_00c644b0(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c64600
-/// Answers the constant address 012043d4 without reading the receiver. The map names this body `BSDecalPlacementVectorExtraData::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the decal vector descriptor at 0x012043d4.
 pub fn fn_00c64600(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_43d4
 }
@@ -74,10 +70,7 @@ fn new_group(e: &mut Engine) -> u32 {
 
 // Typed from 00c63b40
 // Translation incomplete: 00c63b40 - the compiler's exception frame (FS:[0] unwind states) is not translated
-/// `BSDecalPlacementVectorExtraData`'s destructor (unnamed in the engine map; `thiscall`):
-/// stores the class's virtual table, frees every set group pointer of the eight
-/// (`00aa4060`) and clears it, empties the skinned-object list (`00c64710`), then the base
-/// class's virtual table and the `NiExtraData` destructor (`00a7b300`).
+/// Release the placement vector groups during teardown.
 pub fn fn_00c63b40(e: &mut Engine, this: Ptr) {
     let object = this.addr();
     e.mem.set_u32(object, DECAL_PLACEMENT_VECTOR_VTABLE);
@@ -99,9 +92,7 @@ pub fn fn_00c63b40(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00c64610
-/// `BSDecalPlacementVectorExtraData::_scalar_deleting_destructor_` (Xbox PDB; `thiscall`,
-/// `RET 4`): the destructor ([`fn_00c63b40`]) and, when bit 0 of `flags` is set, the sized
-/// delete of 0x40 bytes. Answers `this`.
+/// Destroy the decal data and optionally release the allocation.
 pub fn bs_decal_placement_vector_extra_data_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr,
@@ -120,11 +111,7 @@ pub fn bs_decal_placement_vector_extra_data_scalar_deleting_destructor(
 
 // Typed from 00c640f0
 // Translation incomplete: 00c640f0 - the compiler's exception frame (FS:[0] unwind states) is not translated
-/// `BSDecalPlacementVectorExtraData::CopyMembers` (unnamed in the engine map; `thiscall` on
-/// the source, `RET 8`: clone, cloning process): the base copy (`00a99c40`), the group
-/// count, and for each group a new group (memory manager, `00c64640`) with the source's
-/// 16-bit point count and its points copied from both arrays (`+0x4` and `+0x64`, 12 bytes
-/// each). Every count is read again from memory for each step, as the exe does.
+/// Copy placement vector groups into the destination record.
 pub fn bs_decal_placement_vector_extra_data_copy_members(
     e: &mut Engine,
     this: Ptr<BSDecalPlacementVectorExtraData>,
@@ -171,10 +158,7 @@ pub fn bs_decal_placement_vector_extra_data_copy_members(
 
 // Typed from 00c64060
 // Translation incomplete: 00c64060 - the compiler's exception frame (FS:[0] unwind states) is not translated
-/// `BSDecalPlacementVectorExtraData::CreateClone` (Xbox PDB; `thiscall`, `RET 4`: cloning
-/// process): a new 0x40-byte object built by the constructor (`00c63ab0`, value 0; null
-/// when the allocation fails), filled by
-/// [`bs_decal_placement_vector_extra_data_copy_members`]. Answers the clone.
+/// Initialize a 64-byte decal data clone with zero groups.
 pub fn bs_decal_placement_vector_extra_data_create_clone(
     e: &mut Engine,
     this: Ptr<BSDecalPlacementVectorExtraData>,
@@ -198,10 +182,7 @@ pub fn bs_decal_placement_vector_extra_data_create_clone(
 
 // Typed from 00c64270
 // Translation incomplete: 00c64270 - the compiler's exception frame (FS:[0] unwind states) is not translated
-/// `BSDecalPlacementVectorExtraData::LoadBinary` (Xbox PDB; `thiscall`, `RET 4`: stream):
-/// the base `LoadBinary` (`00a99d30`), the 16-bit group count (`00a30370`), then for each
-/// group a new group (memory manager, `00c64640`), its 16-bit point count and both point
-/// arrays (`00a41770`, three floats per point, at `+0x4` and `+0x64`).
+/// Read a 16-bit group count and load each placement group.
 pub fn bs_decal_placement_vector_extra_data_load_binary(
     e: &mut Engine,
     this: Ptr<BSDecalPlacementVectorExtraData>,
@@ -270,10 +251,7 @@ pub fn bs_decal_placement_vector_extra_data_load_binary(
 
 // Typed from 00c64530
 // Translation incomplete: 00c64530 - the compiler's exception frame (FS:[0] unwind states) is not translated
-/// The class's create function (unnamed in the engine map; plain `RET`): a new 0x40-byte
-/// object built by the constructor (`00c63ab0`, value 0; null when the allocation fails),
-/// then `00a5b950` called on it with the address `011f49e0` (also on a null object).
-/// Answers the object.
+/// Allocate a default placement vector record for the factory.
 pub fn fn_00c64530(e: &mut Engine) -> Ptr {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(0x40u32)); registers 0x40u32).u32();
     let object = if block == 0 {
@@ -297,12 +275,7 @@ pub fn fn_00c64530(e: &mut Engine) -> Ptr {
 const CLASS_NAME_RECORD: u32 = 0x011f_4428;
 
 // Typed from 00c643d0
-/// `BSDecalPlacementVectorExtraData::SaveBinary` (Xbox PDB): the base part
-/// (`00a9a4e0`), the group count (`00a303a0` with +0x10), then for each
-/// group (index below the 16-bit count, signed) its vertex count
-/// (`00a303a0` with the group's first word), its positions (`00a417b0`:
-/// group +4, three floats per vertex) and its normals (group +0x64, the
-/// same count).
+/// Write the group count followed by the placement groups.
 pub fn bs_decal_placement_vector_extra_data_save_binary(
     e: &mut Engine,
     this: Ptr<BSDecalPlacementVectorExtraData>,
@@ -368,8 +341,7 @@ pub fn bs_decal_placement_vector_extra_data_save_binary(
 }
 
 // Typed from 00c644d0
-/// Unnamed in the engine map: the class vtable's `IsEqual` slot (word
-/// `010c3908`). Answers `00a742a0`'s AL as it is.
+/// Preserve the comparison result byte from the shared routine.
 pub fn fn_00c644d0(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -380,10 +352,7 @@ pub fn fn_00c644d0(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
 }
 
 // Typed from 00c64500
-/// Unnamed in the engine map: the class vtable's `RegisterStreamables` slot
-/// (word `010c3900`). The answer in EAX is 0 when `00a89ae0` answered
-/// nonzero in AL and 1 otherwise (`NEG`, `SBB`, `ADD 1`, as the exe
-/// computes it).
+/// Invert the shared registration result for decal vector data.
 pub fn fn_00c64500(e: &mut Engine, this: Ptr, stream: Ptr) -> u32 {
     let registered = engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -399,9 +368,7 @@ pub fn fn_00c64500(e: &mut Engine, this: Ptr, stream: Ptr) -> u32 {
 }
 
 // Typed from 00c645c0
-/// `BSDecalPlacementVectorExtraData::GetViewerStrings` (Xbox PDB): the base
-/// strings (`00a99d70`), then the name in the record at `011f4428` (not
-/// this class's own `012043d4`), added through `0096a610`.
+/// Append the name from the record at 0x011f4428 to the viewer strings.
 pub fn bs_decal_placement_vector_extra_data_get_viewer_strings(
     e: &mut Engine,
     this: Ptr,

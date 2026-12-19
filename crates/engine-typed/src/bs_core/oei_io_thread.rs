@@ -194,12 +194,7 @@ fn queue_request(e: &mut Engine, request: u32) {
 }
 
 // Typed from 00aa7eb0
-/// `OEI::IO::initialize` (Xbox PDB): creates the request semaphore (maximum
-/// 0xffff), the shutdown semaphore (maximum 1), the critical section, the
-/// request and semaphore lists and the array of 32 wait semaphores (each
-/// added to the semaphore list's head), then the IO thread, which it
-/// starts as "Serialized IO Thread" with a 0x4000-byte stack. A failed
-/// allocation leaves its global null.
+/// Create the request and shutdown signals for the I/O worker.
 // Translation incomplete: 00aa7eb0 - SEH exception unwinding is unsupported.
 pub fn oei_io_initialize(e: &mut Engine) {
     let semaphore = allocate(e, 0xc);
@@ -297,11 +292,7 @@ pub fn oei_io_initialize(e: &mut Engine) {
 }
 
 // Typed from 00aa81d0
-/// Shuts the IO thread down: queues a quit request, waits on the shutdown
-/// semaphore, calls `00aa64f0` on the thread, deletes the thread, the
-/// semaphore array, both lists (through their scalar deleting destructors),
-/// the critical section and both semaphores (closing their handles), and
-/// clears each global.
+/// Queue the quit command and wait for worker acknowledgement.
 pub fn fn_00aa81d0(e: &mut Engine) {
     e.with_stack(0x1c, |e, local| {
         let request: Ptr<IoRequest> = local.cast();
@@ -364,8 +355,7 @@ pub fn fn_00aa81d0(e: &mut Engine) {
 }
 
 // Typed from 00aa8410
-/// `IO_Thread`'s constructor: the `BSThread` constructor, then the
-/// `IO_Thread` vtable. Returns `this`.
+/// Install the I/O worker vtable after base thread construction.
 pub fn fn_00aa8410(e: &mut Engine, this: Ptr) -> Ptr {
     engine_core::typed_call!(
         crate::bs_core::FAMILY,
@@ -377,13 +367,7 @@ pub fn fn_00aa8410(e: &mut Engine, this: Ptr) -> Ptr {
 }
 
 // Typed from 00aa8430
-/// `OEI::IO::IO_Thread::ThreadProc` (Xbox PDB): runs on processor 1; for
-/// each signal of the request semaphore takes the first queued request and
-/// runs it (1: `fseek(file, size, whence)`, 2: `fread(memory, 1, size,
-/// file)`, 3: `fwrite(memory, 1, size, file)`, storing the result; other
-/// types do nothing), then signals the request's wait semaphore if it has
-/// one. A type-4 request signals the shutdown semaphore instead and ends
-/// the loop. Returns 0.
+/// Handle a queued request on each semaphore wakeup.
 pub fn oei_io_io_thread_thread_proc(e: &mut Engine, this: Ptr) -> u32 {
     engine_core::typed_call!(
         crate::bs_core::FAMILY,
@@ -475,30 +459,25 @@ fn run_request(
 }
 
 // Typed from 00aa85c0
-/// Seeks `file` on the IO thread (request type 1: offset, whence) and
-/// returns `fseek`'s result.
+/// Submit a seek to the worker and return its CRT result.
 pub fn fn_00aa85c0(e: &mut Engine, file: u32, offset: u32, whence: u32) -> u32 {
     run_request(e, REQUEST_SEEK, file, None, offset, Some(whence))
 }
 
 // Typed from 00aa8610
-/// Reads `size` bytes of `file` into `memory` on the IO thread (request
-/// type 2) and returns `fread`'s result. The second word (in `fread`'s
-/// element-size position) is not read; the thread always passes 1.
+/// Request a worker read into the supplied buffer.
 pub fn fn_00aa8610(e: &mut Engine, memory: u32, _unused_1: u32, size: u32, file: u32) -> u32 {
     run_request(e, REQUEST_READ, file, Some(memory), size, None)
 }
 
 // Typed from 00aa8660
-/// Writes `size` bytes from `memory` to `file` on the IO thread (request
-/// type 3) and returns `fwrite`'s result. The second word is not read.
+/// Send the buffer to the worker for file output.
 pub fn fn_00aa8660(e: &mut Engine, memory: u32, _unused_1: u32, size: u32, file: u32) -> u32 {
     run_request(e, REQUEST_WRITE, file, Some(memory), size, None)
 }
 
 // Typed from 00aa86b0
-/// Queues a request without waiting for it: adds it at the request list's
-/// tail (under the critical section) and signals the request semaphore.
+/// Append the request under lock and return without waiting.
 pub fn fn_00aa86b0(e: &mut Engine, request: Ptr) {
     enter_list_lock(e);
     queue_request(e, request.addr());
@@ -508,10 +487,7 @@ pub fn fn_00aa86b0(e: &mut Engine, request: Ptr) {
 }
 
 // Typed from 00aa8740
-/// Runs a request and waits for it: takes a wait semaphore from the
-/// semaphore list's head into the request and queues the request (under
-/// the critical section), signals the request semaphore, waits on the wait
-/// semaphore, then puts the semaphore back at the list's head.
+/// Borrow a semaphore to wait for this request's completion.
 pub fn fn_00aa8740(e: &mut Engine, request: Ptr) {
     let request: Ptr<IoRequest> = request.cast();
     enter_list_lock(e);
@@ -534,10 +510,7 @@ pub fn fn_00aa8740(e: &mut Engine, request: Ptr) {
 }
 
 // Typed from 00aa8850
-/// `BSSemaphore`'s vector deleting destructor: with flag 2, destroys the
-/// array (`count` in the word before it) through the CRT iterator, frees
-/// the block with flag 1, and returns the block; otherwise closes the one
-/// semaphore's handle, frees it with flag 1, and returns `this`.
+/// Select array or single semaphore teardown from the deletion flags.
 pub fn fn_00aa8850(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     if flags & 2 != 0 {
         let count = e.mem.u32(this.addr().wrapping_sub(4));
@@ -583,10 +556,7 @@ fn pointer_list_destroy(e: &mut Engine, this: Ptr, flags: u32, vtables: [u32; 2]
 }
 
 // Typed from 00aa88d0
-/// `BSPointerListBase<OEI::IO::IO_Request *>::scalar deleting destructor`
-/// (Xbox PDB), the first slot of `BSList<OEI::IO::IO_Request *>`'s vtable:
-/// empties the list, restores the base vtables and frees with flag 1.
-/// Returns `this`.
+/// Destroy the request pointer list and optionally free its storage.
 // Translation incomplete: 00aa88d0 - SEH exception unwinding is unsupported.
 pub fn bs_pointer_list_base_io_request_scalar_deleting_destructor(
     e: &mut Engine,
@@ -602,9 +572,7 @@ pub fn bs_pointer_list_base_io_request_scalar_deleting_destructor(
 }
 
 // Typed from 00aa8950
-/// `BSList<BSSemaphore *>::scalar deleting destructor` (Xbox PDB): empties
-/// the list (through the shared `RemoveAll`), restores the base vtables
-/// and frees with flag 1. Returns `this`.
+/// Empty the semaphore list before optional deallocation.
 // Translation incomplete: 00aa8950 - SEH exception unwinding is unsupported.
 pub fn bs_list_bs_semaphore_scalar_deleting_destructor(
     e: &mut Engine,
@@ -623,8 +591,7 @@ pub fn bs_list_bs_semaphore_scalar_deleting_destructor(
 }
 
 // Typed from 00aa89d0
-/// `IO_Thread`'s scalar deleting destructor: the `BSThread` destructor
-/// body (`00aa63c0`), then frees with flag 1. Returns `this`.
+/// Run base thread cleanup before reclaiming the I/O worker if requested.
 pub fn fn_00aa89d0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     engine_core::typed_call!(
         crate::bs_core::FAMILY,
@@ -659,8 +626,7 @@ pub fn fn_00aa8a40(e: &mut Engine, this: Ptr<BSListBase>, element: Ptr) {
 }
 
 // Typed from 00aa8a80
-/// Removes the list's head item (the list must not be empty), deletes it
-/// (`DeleteItem`, slot +8) and returns its element.
+/// Detach the first item from a nonempty queue and delete its node.
 pub fn fn_00aa8a80(e: &mut Engine, this: Ptr<BSListBase>) -> u32 {
     let item: Ptr<BSListItem> = Ptr::new(e.get(this, BSListBase::m_pkHead));
     let next = e.get(item, BSListItem::m_pkNext);
@@ -684,8 +650,7 @@ pub fn fn_00aa8b00(e: &mut Engine, _this: Ptr) -> u32 {
 }
 
 // Typed from 00aa8b20
-/// `BSListBase<OEI::IO::IO_Request *>::scalar deleting destructor` (Xbox
-/// PDB): restores the vtable and frees with flag 1. Returns `this`.
+/// Restore the request list base before conditional release.
 pub fn bs_list_base_io_request_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr,
@@ -699,8 +664,7 @@ pub fn bs_list_base_io_request_scalar_deleting_destructor(
 }
 
 // Typed from 00aa8b50
-/// `BSListBase<BSSemaphore *>`'s scalar deleting destructor: restores the
-/// vtable and frees with flag 1. Returns `this`.
+/// Reset the semaphore list base and honor the free flag.
 pub fn fn_00aa8b50(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.mem.set_u32(this.addr(), SEMAPHORE_LIST_BASE_VTABLE);
     if flags & 1 != 0 {
@@ -727,9 +691,7 @@ pub fn fn_00aa8b80(e: &mut Engine, this: Ptr<BSListBase>, item: u32) {
 }
 
 // Typed from 00aa8be0
-/// `BSListBase<OEI::IO::IO_Request *>::RemoveAll` (Xbox PDB; both lists
-/// share it): deletes every item (`DeleteItem`, slot +8) from the head and
-/// empties the list.
+/// Delete every queued node from either I/O list.
 pub fn bs_list_base_io_request_remove_all(e: &mut Engine, this: Ptr<BSListBase>) {
     let mut item = e.get(this, BSListBase::m_pkHead);
     while item != 0 {

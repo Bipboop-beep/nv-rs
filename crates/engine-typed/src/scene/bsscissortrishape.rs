@@ -51,9 +51,7 @@ crate::image! {
 type Shape = Ptr<BSScissorTriShape>;
 
 // Typed from 00c5ceb0
-/// The `BSScissorTriShape` constructor without arguments: builds the
-/// `NiTriShape` (`00a744a0`) and sets the vtable; the rectangle is left as
-/// it is. Returns `this`.
+/// Build a default triangle shape with scissor support.
 pub fn fn_00c5ceb0(e: &mut Engine, this: Shape) -> Shape {
     engine_core::typed_call!(
         crate::geometry::FAMILY,
@@ -65,10 +63,7 @@ pub fn fn_00c5ceb0(e: &mut Engine, this: Shape) -> Shape {
 }
 
 // Typed from 00c5cf30
-/// `BSScissorTriShape::BSScissorTriShape` (Xbox PDB): passes its first nine
-/// words unchanged to `NiTriShape::NiTriShape` (the first, sixth and eighth
-/// as 16-bit values), sets the vtable and stores the rectangle. Returns
-/// `this`.
+/// Pass the first nine constructor arguments to the triangle base.
 #[allow(clippy::too_many_arguments)]
 pub fn bs_scissor_tri_shape_bs_scissor_tri_shape(
     e: &mut Engine,
@@ -113,8 +108,7 @@ pub fn bs_scissor_tri_shape_bs_scissor_tri_shape(
 }
 
 // Typed from 00c5cfb0
-/// The `BSScissorTriShape` destructor body: restores the vtable and runs the
-/// `NiTriShape` one (`00a89760`).
+/// Restore scissor shape dispatch before triangle base destruction.
 pub fn fn_00c5cfb0(e: &mut Engine, this: Shape) {
     e.mem.set_u32(this.addr(), BS_SCISSOR_TRI_SHAPE_VTABLE);
     engine_core::typed_call!(
@@ -125,8 +119,7 @@ pub fn fn_00c5cfb0(e: &mut Engine, this: Shape) {
 }
 
 // Typed from 00c5cfd0
-/// Sets the rectangle (left, top, right, bottom). Ghidra's library match
-/// names this body `CPane::SetBorders`; it is the four stores into `kRect`.
+/// Store the four clipping edges in left, top, right, bottom order.
 pub fn fn_00c5cfd0(e: &mut Engine, this: Shape, left: i32, top: i32, right: i32, bottom: i32) {
     e.set(this, BSScissorTriShape::kRect_left, left);
     e.set(this, BSScissorTriShape::kRect_top, top);
@@ -135,10 +128,7 @@ pub fn fn_00c5cfd0(e: &mut Engine, this: Shape, left: i32, top: i32, right: i32,
 }
 
 // Typed from 00c5d010
-/// `BSScissorTriShape::CreateClone` (Xbox PDB): allocates 0xD4 bytes and
-/// constructs a shape in them with `00c5ceb0` (null if the allocation
-/// failed), then copies this shape's members into it (`00c5d0a0`, which
-/// also runs on a null result, as in the game).
+/// Create the scissor clone in a 212-byte allocation.
 // Translation incomplete: 00c5d010 - C++ exception unwinding frame is not translated.
 pub fn bs_scissor_tri_shape_create_clone(e: &mut Engine, this: Shape, clone_process: u32) -> Shape {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(BS_SCISSOR_TRI_SHAPE_SIZE)); registers BS_SCISSOR_TRI_SHAPE_SIZE).u32();
@@ -156,8 +146,7 @@ pub fn bs_scissor_tri_shape_create_clone(e: &mut Engine, this: Shape, clone_proc
 }
 
 // Typed from 00c5d0a0
-/// The `CopyMembers` `CreateClone` calls: copies the rectangle into
-/// `target`, then runs the `NiTriShape` one (`00a744c0`).
+/// Transfer the clipping rectangle before copying triangle members.
 pub fn fn_00c5d0a0(e: &mut Engine, this: Shape, target: Shape, clone_process: u32) {
     for word in 0..4 {
         let value = e.mem.u32(this.addr() + 0xc4 + 4 * word);
@@ -176,8 +165,7 @@ pub fn fn_00c5d0a0(e: &mut Engine, this: Shape, target: Shape, clone_process: u3
 }
 
 // Typed from 00c5d0f0
-/// `BSScissorTriShape::GetViewerStrings` (Xbox PDB): forwards to
-/// `NiTriShape::GetViewerStrings`.
+/// Use the standard triangle shape viewer description.
 pub fn bs_scissor_tri_shape_get_viewer_strings(e: &mut Engine, this: Shape, strings: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -197,13 +185,7 @@ fn renderer_device(e: &Engine, renderer: Ptr) -> u32 {
 }
 
 // Typed from 00c5d110
-/// `BSScissorTriShape::RenderImmediate` (Xbox PDB): draws the shape through
-/// `NiTriShape::RenderImmediate`. Before it, when the rectangle is not all
-/// zero and either both `left` and `right` are negative, both are above 1,
-/// both `top` and `bottom` are negative, or both are above 1 (signed
-/// comparisons), the renderer's device (`renderer + 0x288`) gets state
-/// 0xAE set to 1 (slot 0xE4) and the rectangle's address (slot 0x12C); after
-/// the drawing, state 0xAE goes back to 0.
+/// Apply the clipping rectangle as needed for immediate rendering.
 pub fn bs_scissor_tri_shape_render_immediate(e: &mut Engine, this: Shape, renderer: Ptr) {
     let left = e.get(this, BSScissorTriShape::kRect_left);
     let top = e.get(this, BSScissorTriShape::kRect_top);
@@ -249,9 +231,7 @@ pub fn bs_scissor_tri_shape_render_immediate(e: &mut Engine, this: Shape, render
 }
 
 // Typed from 00c5d260
-/// `BSScissorTriShape::_scalar_deleting_destructor_` (Xbox PDB): runs the
-/// destructor body and, when bit 0 of `flags` is set, frees the 0xD4 bytes.
-/// Returns `this`.
+/// Tear down the scissor shape and optionally release its 212 bytes.
 pub fn bs_scissor_tri_shape_scalar_deleting_destructor(
     e: &mut Engine,
     this: Shape,
@@ -273,8 +253,7 @@ pub fn bs_scissor_tri_shape_scalar_deleting_destructor(
 }
 
 // Typed from 00c5d2a0
-/// `BSScissorTriShape::GetRTTI` (Xbox PDB): the address of the class's
-/// run-time type information.
+/// Return the scissor triangle shape type descriptor.
 pub fn bs_scissor_tri_shape_get_rtti(_e: &mut Engine, _this: Shape) -> u32 {
     BS_SCISSOR_TRI_SHAPE_RTTI
 }

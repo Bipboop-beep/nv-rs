@@ -37,10 +37,7 @@ fn pool_for(e: &Engine, size: u32, round: u32) -> u32 {
 }
 
 // Typed from 00aa4960
-/// The memory pool for blocks of `size` bytes (cdecl), or null: below
-/// 0x12c the pool of the size rounded up to 16; below 0x200 that pool, or
-/// else the one of the size rounded up to 32; below 0x240 the 0x240 pool;
-/// none from 0x240 on.
+/// Select the small allocation pool for the requested byte count.
 pub fn fn_00aa4960(e: &mut Engine, size: u32) -> u32 {
     let mut pool = 0;
     if size < 0x12c {
@@ -63,15 +60,11 @@ pub fn fn_00aa4960(e: &mut Engine, size: u32) -> u32 {
 }
 
 // Typed from 00aa4a50
-/// `BSMapBase<unsigned long, ScrapHeap*>::ClearValue` (slot `+0x10`): does
-/// nothing to the value.
+/// Leave the scrap heap value intact when clearing a map entry.
 pub fn fn_00aa4a50(_e: &mut Engine, _this: Ptr, _unused_1: u32) {}
 
 // Typed from 00aa4a60
-/// `BSMap<unsigned long, ScrapHeap*>::~BSMap`: removes every item
-/// (`00ae91f0`) under the `BSMap` vtable, then, under the `BSMapBase`
-/// vtable, gives the bucket table `m_ppkHashTable` (+8) back to the
-/// `MemoryManager` when there is one.
+/// Remove the scrap heap entries before base cleanup.
 // Translation incomplete: 00aa4a60 - the FS:[0] exception frame (runs the BSMapBase part if the remove-all throws) is not translated
 pub fn fn_00aa4a60(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), SCRAP_HEAP_MAP_VTABLE);
@@ -88,24 +81,21 @@ pub fn fn_00aa4a60(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aa4b20
-/// `BSMap<unsigned long, ScrapHeap*>::DeleteItem` (slot `+0x18`): clears
-/// the item's `m_val` (+8) and gives the item back to the `MemoryManager`.
+/// Clear the scrap heap association and recycle its node.
 pub fn fn_00aa4b20(e: &mut Engine, _this: Ptr, item: Ptr) {
     e.mem.set_u32(item.addr() + 8, 0);
     e.call(MEMORY_MANAGER_DEALLOCATE, &args![MEMORY_MANAGER, item]);
 }
 
 // Typed from 00aa4c60
-/// `BSCoreMessage::BSCoreMessage` (the class by its vtable): installs the
-/// vtable. Returns `this`.
+/// Install the core message dispatch table.
 pub fn bs_core_message_construct(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), CORE_MESSAGE_VTABLE);
     this
 }
 
 // Typed from 00aa4c80
-/// `BSCoreMessage::~BSCoreMessage` (the class by its vtable): restores
-/// the vtable.
+/// Restore core message dispatch during teardown.
 pub fn bs_core_message_destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), CORE_MESSAGE_VTABLE);
 }
@@ -119,9 +109,7 @@ const WARNING_FLAGS: u32 = 0x011f_6370;
 const HANDLER: u32 = 0x011f_6388;
 
 // Typed from 00aa4ae0
-/// Unnamed in the engine map: the `BSMapBase<unsigned long, ScrapHeap*>` destructor body
-/// (`thiscall`, no stack words): the `BSMapBase` vtable (`010a2618`), then the bucket table
-/// `m_ppkHashTable` (+8) given back to the `MemoryManager` when there is one.
+/// Dismantle bucket storage in the scrap heap map base.
 pub fn fn_00aa4ae0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), SCRAP_HEAP_MAP_BASE_VTABLE);
     if e.mem.u32(this.addr() + 8) != 0 {
@@ -131,10 +119,7 @@ pub fn fn_00aa4ae0(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aa4b50
-/// Unnamed in the engine map: slot 0 of the `BSMapBase` vtable (`010a2618`), its scalar
-/// deleting destructor (`thiscall`, one word of flags): the inlined destructor body (as
-/// `00aa4ae0`), then with flag bit 0 the object given back to the `MemoryManager`. Answers
-/// `this`.
+/// Conditionally deallocate the scrap heap map base after cleanup.
 pub fn fn_00aa4b50(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.mem.set_u32(this.addr(), SCRAP_HEAP_MAP_BASE_VTABLE);
     if e.mem.u32(this.addr() + 8) != 0 {
@@ -148,10 +133,7 @@ pub fn fn_00aa4b50(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 }
 
 // Typed from 00aa4bb0
-/// Unnamed in the engine map: slot 0 of the `BSMap<unsigned long, ScrapHeap*>` vtable
-/// (`010a25f8`), its scalar deleting destructor (`thiscall`, one word of flags): the
-/// destructor `00aa4a60`, then with flag bit 0 the object given back to the
-/// `MemoryManager`. Answers `this`.
+/// Destroy the derived scrap heap map and apply the free flag.
 pub fn fn_00aa4bb0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     typed_call!(FAMILY, 0x00aa_4a60, fn_00aa4a60(e, this));
     if flags & 1 != 0 {
@@ -161,42 +143,33 @@ pub fn fn_00aa4bb0(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 }
 
 // Typed from 00aa4be0
-/// Unnamed in the engine map (cdecl, one word): the warning flag byte of `kind`
-/// (`011f6370 + kind`), in `AL`; the rest of `EAX` keeps `kind`'s upper bytes (`MOV EAX,
-/// kind; MOV AL, ..`).
+/// Read the warning byte indexed by message kind.
 pub fn fn_00aa4be0(e: &mut Engine, kind: u32) -> u32 {
     let flag = e.mem.u8(WARNING_FLAGS.wrapping_add(kind));
     (kind & 0xffff_ff00) | u32::from(flag)
 }
 
 // Typed from 00aa4bf0
-/// Unnamed in the engine map (cdecl, two words): stores the low byte of `value` as the
-/// warning flag of `kind` (`011f6370 + kind`). `EAX` is left holding `kind`.
+/// Use the low byte as the new warning setting.
 pub fn fn_00aa4bf0(e: &mut Engine, kind: u32, value: u8) -> u32 {
     e.mem.set_u8(WARNING_FLAGS.wrapping_add(kind), value);
     kind
 }
 
 // Typed from 00aa4c10
-/// Unnamed in the engine map (`thiscall`, one word; `this` not read): `00aa4be0(kind)`,
-/// whose `EAX` it answers.
+/// Query the shared warning table for this kind.
 pub fn fn_00aa4c10(e: &mut Engine, _this: Ptr, kind: u32) -> u32 {
     typed_call!(FAMILY, 0x00aa_4be0, fn_00aa4be0(e, kind))
 }
 
 // Typed from 00aa4c40
-/// Unnamed in the engine map (`thiscall`, one word; `this` not read): sets the warning flag
-/// of `kind` (`00aa4bf0(kind, 1)`), whose `EAX` (`kind`) it answers.
+/// Enable warnings for the supplied kind and return its index.
 pub fn fn_00aa4c40(e: &mut Engine, _this: Ptr, kind: u32) -> u32 {
     typed_call!(FAMILY, 0x00aa_4bf0, fn_00aa4bf0(e, kind, 1))
 }
 
 // Typed from 00aa4ca0
-/// Unnamed in the engine map (no reference but its own call; `thiscall`, five words,
-/// `RET 0x14`, `this` not read): when the object at `011f6388` is set, calls itself on that
-/// object with the same five words (the fourth a float copied through `FLD`/`FSTP`, a
-/// signalling NaN quieted). The global is read again by that call, so with an object set the
-/// recursion does not end (as in the exe).
+/// Repeat the five-argument call on the global object while present.
 pub fn fn_00aa4ca0(
     e: &mut Engine,
     _this: Ptr,
@@ -218,10 +191,7 @@ pub fn fn_00aa4ca0(
 }
 
 // Typed from 00aa4ce0
-/// Unnamed in the engine map (no reference but its own call; `thiscall`, no stack words,
-/// `this` not read): when the object at `011f6388` is set, calls itself on that object; the
-/// global is read again by that call, so with an object set the recursion does not end (as
-/// in the exe).
+/// Recheck the global object on each recursive invocation.
 pub fn fn_00aa4ce0(e: &mut Engine, _this: Ptr) {
     if e.mem.u32(HANDLER) != 0 {
         let handler = e.mem.u32(HANDLER);

@@ -61,14 +61,7 @@ fn read_device(e: &mut Engine, device: u32, state: u32, size: u32) {
 }
 
 // Typed from 00a23010
-/// `Controls::Poll` (engine map; `thiscall`, no stack words, plain `RET`): the pad state is kept
-/// as last frame's (`011f35a8` -> `011f35b8`, four words) and read again
-/// (`XInputGetState(0, 011f35a8)`); the pad counts as connected (`011f35c8` = 1) when that
-/// answers 0 and the byte at `+0` is clear, else 0. Then, for each joystick (the count compared
-/// signed), for the keyboard and for the mouse (when there is one): this frame's state becomes
-/// last frame's (`memcpy`), the device is acquired and, on `DI_OK` / `S_FALSE`, polled and read
-/// (`GetDeviceState`: 0x50, 0x100, 0x14 bytes), else its state is cleared; the mouse also
-/// clears the 8 bytes at `+0x1b58` before and ends with `00a232c0`.
+/// Poll the controller and update the pad snapshot.
 pub fn controls_poll(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     for i in 0..4 {
@@ -143,15 +136,13 @@ pub fn controls_poll(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00a232c0
-/// Unnamed in the engine map (`thiscall`, no stack words, plain `RET`): does nothing (it keeps
-/// `this` in a local and returns).
+/// Leave controller state unchanged.
 pub fn fn_00a232c0(_e: &mut Engine, _this: Ptr) {}
 
 const USER_ACTION_COUNT: i32 = 0x1c;
 
 // Typed from 00a253d0
-/// `Controls::ClearUserActions` (engine map; `thiscall`, no stack words, plain `RET`): `00a25410`
-/// for each action index 0 to 0x1b (the loop compares signed, `JGE`).
+/// Reset the complete set of user actions.
 pub fn controls_clear_user_actions(e: &mut Engine, this: Ptr) {
     let mut i: i32 = 0;
     while i < USER_ACTION_COUNT {
@@ -199,13 +190,7 @@ const STRENGTH_SCALE: u32 = 0x0102_17d0;
 const WAIT_FOR_SINGLE_OBJECT: u32 = 0x00fd_f1c8;
 
 // Typed from 00a25410
-/// The clear of one user action (no label; `thiscall`, one word: the action index, `RET 4`).
-/// For each device 0 to 3 (signed loop) the button bound to the action (the byte at `+0x1b94 +
-/// device * 0x1c + action`) is cleared unless it is 0xff: device 0 the keyboard byte
-/// (`+0x18f8 + button`), device 1 the mouse byte (`+0x1b30 + button`), device 2 the joystick
-/// byte (`+0x64 + button`) for a button below 0x20, else the joystick word at `+0x54 + ((button
-/// >> 16) & 0xffff) * 4` (the byte shifted, so `+0x54`); device 3 nothing. Then the pad's two
-/// trigger bytes and five words (`011f35ac` .. `011f35b7`) are cleared.
+/// Clear the action at the specified index.
 pub fn controls_clear_user_action(e: &mut Engine, this: Ptr, action: u32) {
     let base = this.addr();
     let mut device: i32 = 0;
@@ -274,16 +259,7 @@ fn queue_level(strength: f64, scale: f64) -> u32 {
     u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 // Typed from 00a255b0
-/// `Controls::Rumble` (engine map; `thiscall`, seven words: the left and right strengths as
-/// floats, three words, a byte and a "forced" byte; `RET 0x1c`). Nothing when the rumble byte
-/// (`+0x1b88`) is clear, or when not forced and the queue (`+0x1b80`) has entries (its +0xc
-/// plus its +0x20 not 0). Otherwise a 0x24-byte effect is allocated (`00aa3e40` on the memory
-/// manager) and zeroed (`memset`; a null block is used as address 0, as the code does), its
-/// +8, +0xc, +4 set from the three words, its +0x10 byte from the byte, +0x14 and +0x1c
-/// cleared; its first word is the right strength times `[010217d0]` truncated (`FISTP qword`,
-/// low word) and it is added to the queue on channel 1 (`00a26310`), then the same with the
-/// left strength on channel 0. Last `XInputSetState(0, vibration)` with the two motor speeds
-/// (left, then right; [`motor_speed`]).
+/// Configure the timing and strengths of both rumble motors.
 #[allow(clippy::too_many_arguments)]
 pub fn controls_rumble(
     e: &mut Engine,
@@ -354,10 +330,7 @@ pub fn controls_rumble(
 }
 
 // Typed from 00ec1800
-/// Unnamed in the code (the engine map's `Controls::SetCurrentController` label; `thiscall`,
-/// no stack words, plain `RET`): with a handle at `+8`, the byte at `+0x20` is set, the handle
-/// is waited for (`WaitForSingleObject(handle, INFINITE)`), the handle cleared and the byte
-/// cleared again.
+/// Signal and wait for an existing controller handle.
 pub fn wait_for_handle(e: &mut Engine, this: Ptr) {
     let base = this.addr();
     if e.mem.u32(base + 8) == 0 {
@@ -374,9 +347,7 @@ const PAD_WORD: u32 = PAD_STATE + 4;
 const PAD_LAST_WORD: u32 = PAD_LAST + 4;
 
 // Typed from 00a25560
-/// Unnamed in the engine map (`xcontrols.obj`; `thiscall`, one word, `RET 4`): the mask
-/// `00a24080(word)` answers picks which bits of last frame's pad word (`011f35bc`) take the
-/// current pad word's (`011f35ac`): `last = (last & !mask) | (current & mask)`, in 16 bits.
+/// Refresh selected bits of the previous pad sample.
 pub fn fn_00a25560(e: &mut Engine, this: Ptr, word: u32) {
     let mask = engine_core::typed_call!(crate::game_update::FAMILY, 0x00a2_4080, crate::game_update::controls::button_mask(e,crate::word_as(this),crate::word_as(word)); registers this, word).u32();
     let kept = u32::from(e.mem.u16(PAD_LAST_WORD)) & !mask;

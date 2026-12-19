@@ -14,10 +14,7 @@ const HEAP: u32 = 0x011f_6238;
 const HEAP_FREE: u32 = 0x00aa_4060;
 
 // Typed from 00ad8790
-/// Unnamed in the engine map: slot 0 of the `BSAudio` virtual table (`010a323c`, RTTI
-/// `.?AVBSAudio@@`), the scalar deleting destructor (`thiscall`, one word of flags): the
-/// destructor body `00ad7000`, then with flag bit 0 the block freed into the heap at
-/// `011f6238` (`00aa4060`). Answers `this`.
+/// Destroy the base audio object and optionally release its storage.
 pub fn fn_00ad8790(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     engine_core::typed_call!(
         crate::dispatch::FAMILY,

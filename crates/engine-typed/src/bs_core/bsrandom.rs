@@ -47,8 +47,7 @@ fn twist(e: &Engine, this: Ptr<BSRandom>, index: u32, next: u32, other: u32) -> 
 }
 
 // Typed from 00aa5140
-/// `BSRandom::BSRandom` (Xbox PDB): `rseed` 1, `rseed_sp` 0 and the index
-/// `0x271` (not seeded: the first draw seeds from `GetTickCount`).
+/// Mark the random generator for seeding on first use.
 pub fn bs_random_bs_random(e: &mut Engine, this: Ptr<BSRandom>) -> Ptr<BSRandom> {
     e.set(this, BSRandom::rseed, 1);
     e.set(this, BSRandom::rseed_sp, 0);
@@ -57,10 +56,7 @@ pub fn bs_random_bs_random(e: &mut Engine, this: Ptr<BSRandom>) -> Ptr<BSRandom>
 }
 
 // Typed from 00aa51a0
-/// Unnamed in the engine map (`thiscall`, `RET 4`, one `uint`): seeds the state.
-/// `mt[0]` is the seed; each following word, up to the index `0x270`, is the
-/// previous word times `0x10dcd` (69069, 32-bit wrapping). Leaves `mti` at `0x270`
-/// (a full state, regenerated on the next draw). Returns nothing.
+/// Expand the seed into the random state array.
 pub fn fn_00aa51a0(e: &mut Engine, this: Ptr<BSRandom>, seed: u32) {
     e.mem.set_u32(state_word(this, 0), seed);
     e.set(this, BSRandom::mti, 1);
@@ -76,11 +72,7 @@ pub fn fn_00aa51a0(e: &mut Engine, this: Ptr<BSRandom>, seed: u32) {
 }
 
 // Typed from 00aa5230
-/// `BSRandom::UnsignedInt` (Xbox PDB): the next state word (untempered),
-/// reduced to `maximum` (0 answers 0). Once all 624 words are used (index
-/// `>= 0x270`) the state is regenerated first, seeding from `GetTickCount`
-/// through `00aa51a0` when the index is `0x271`. A maximum of `0xffffffff` or
-/// `0x7fff` masks the word with it; any other maximum takes the remainder.
+/// Reduce the next raw state word to the requested range.
 pub fn bs_random_unsigned_int(e: &mut Engine, this: Ptr<BSRandom>, maximum: u32) -> u32 {
     if maximum == 0 {
         return 0;
@@ -121,10 +113,7 @@ pub fn bs_random_unsigned_int(e: &mut Engine, this: Ptr<BSRandom>, maximum: u32)
 }
 
 // Typed from 00aa5170
-/// Unnamed in the engine map (no code references it; `thiscall`, one word, `RET 4`): a
-/// `BSRandom` constructor with a seed: `rseed_sp` 0, `mti` 0x271, then the seeding
-/// `00aa51a0` with `seed`. Answers `this`: the exe ends on that call and leaves its `EAX`,
-/// which `00aa51a0` last loads with `this` before its loop test.
+/// Initialize the generator with an explicit seed.
 pub fn fn_00aa5170(e: &mut Engine, this: Ptr<BSRandom>, seed: u32) -> Ptr<BSRandom> {
     e.set(this, BSRandom::rseed_sp, 0);
     e.set(this, BSRandom::mti, NOT_SEEDED);
@@ -133,8 +122,7 @@ pub fn fn_00aa5170(e: &mut Engine, this: Ptr<BSRandom>, seed: u32) -> Ptr<BSRand
 }
 
 // Typed from 00aa5220
-/// Unnamed in the engine map (no code references it; `thiscall`, no stack words): does
-/// nothing.
+/// Leave the random state untouched.
 pub fn fn_00aa5220(_e: &mut Engine, _this: Ptr<BSRandom>) {}
 
 pub(super) fn registrations() -> Vec<(u32, AbiFn)> {

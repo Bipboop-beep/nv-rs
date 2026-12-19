@@ -41,15 +41,11 @@ const OWN_FLAG: u32 = 0x20f0;
 const DESTROYED: u32 = 0x20f1;
 
 // Typed from 00aa7830
-/// An empty `IMemoryHeap` member (`thiscall`, no arguments; slot `+0x2c` of
-/// the `IMemoryHeap` vtable).
+/// Leave the heap untouched in virtual slot 0x2c.
 pub fn fn_00aa7830(_e: &mut Engine, _this: Ptr) {}
 
 // Typed from 00aa78a0
-/// `MemoryHeap::MemoryHeap(size, initial_size, name, flag)` (the class by
-/// its vtable): the `AbstractHeap` constructor with page size 0x10000, the
-/// `MemoryHeap` vtable, `flag` at +0x20f0, 0 at +0x20f1, then the heap
-/// set-up `00aa8dd0`. Returns `this`.
+/// Construct a memory heap with the requested initial capacity.
 // Translation incomplete: 00aa78a0 - the FS:[0] exception frame (runs the AbstractHeap destructor if the set-up throws) is not translated
 pub fn memory_heap_construct(
     e: &mut Engine,
@@ -83,9 +79,7 @@ pub fn memory_heap_construct(
 }
 
 // Typed from 00aa7930
-/// `MemoryHeap::~MemoryHeap` (the class by its vtable): the `MemoryHeap`
-/// vtable, the heap tear-down `00aa8ea0`, the byte at +0x20f1 set, then the
-/// `AbstractHeap` destructor.
+/// Shut down the heap before base destruction.
 // Translation incomplete: 00aa7930 - the FS:[0] exception frame (runs the AbstractHeap destructor if the tear-down throws) is not translated
 pub fn memory_heap_destruct(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), MEMORY_HEAP_VTABLE);
@@ -103,12 +97,7 @@ pub fn memory_heap_destruct(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aa79a0
-/// Vtable slot `+0x30`: reserves `reserve` bytes anywhere
-/// (`VirtualAlloc(0, reserve, MEM_RESERVE, PAGE_READWRITE)`) and commits
-/// the first `commit` bytes of it; when the commit fails the reservation
-/// is released and the answer is null. Before that the code reads
-/// `iPageSize` (+0x10) and the byte at +0x20f0 into locals it never uses;
-/// the reads are kept.
+/// Reserve a virtual address range for heap storage.
 pub fn fn_00aa79a0(e: &mut Engine, this: Ptr, reserve: u32, commit: u32) -> u32 {
     let _page_size = e.mem.u32(this.addr() + PAGE_SIZE);
     let _flag = e.mem.u8(this.addr() + OWN_FLAG);
@@ -134,18 +123,14 @@ pub fn fn_00aa79a0(e: &mut Engine, this: Ptr, reserve: u32, commit: u32) -> u32 
 }
 
 // Typed from 00aa7a30
-/// Vtable slot `+0x34`: releases the heap's memory
-/// (`VirtualFree(memory, 0, MEM_RELEASE)`), answering its result.
+/// Release the complete virtual allocation.
 pub fn fn_00aa7a30(e: &mut Engine, _this: Ptr, memory: u32) -> u32 {
     e.call(VIRTUAL_FREE, &args![memory, 0u32, MEM_RELEASE])
         .u32()
 }
 
 // Typed from 00aa7a50
-/// Vtable slot `+0x38`: commits `size` bytes at `base + offset`, the size
-/// first raised by one page and rounded down to a page
-/// (`(size + iPageSize) & !(iPageSize - 1)`); answers that size, or 0 when
-/// `VirtualAlloc` fails.
+/// Commit page-aligned storage at the requested heap offset.
 pub fn fn_00aa7a50(e: &mut Engine, this: Ptr, base: u32, offset: u32, size: u32) -> u32 {
     let at = base.wrapping_add(offset);
     let page = e.mem.u32(this.addr() + PAGE_SIZE);
@@ -160,10 +145,7 @@ pub fn fn_00aa7a50(e: &mut Engine, this: Ptr, base: u32, offset: u32, size: u32)
 }
 
 // Typed from 00aa7ab0
-/// Vtable slot `+0x3c`: rounds `size` down to a page; below one page it
-/// answers 0, otherwise decommits that many bytes ending at `base +
-/// offset` (`VirtualFree(.., MEM_DECOMMIT)`) and answers the size, or 0
-/// when `VirtualFree` does not answer exactly 1.
+/// Decommit only the whole pages covered by the size.
 pub fn fn_00aa7ab0(e: &mut Engine, this: Ptr, base: u32, offset: u32, size: u32) -> u32 {
     let page = e.mem.u32(this.addr() + PAGE_SIZE);
     let mut size = !page.wrapping_sub(1) & size;
@@ -182,15 +164,13 @@ pub fn fn_00aa7ab0(e: &mut Engine, this: Ptr, base: u32, offset: u32, size: u32)
 }
 
 // Typed from 00aa7b20
-/// Vtable slot `+0x08` (allocate; two words, the second not read): the
-/// heap's block allocation `00aa8f50(size)`, answering the block.
+/// Allocate a heap block using the size argument alone.
 pub fn fn_00aa7b20(e: &mut Engine, this: Ptr, size: u32, _unused_2: u32) -> u32 {
     engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_8f50, crate::bs_core::abstractheap::abstract_heap_base_allocate(e,crate::word_as(this),crate::word_as(size)); registers this, size).u32()
 }
 
 // Typed from 00aa7b40
-/// Vtable slot `+0x0c` (free; two words, the second not read): frees a
-/// non-null block through `00aa98f0`.
+/// Skip null pointers when returning blocks to the heap.
 pub fn fn_00aa7b40(e: &mut Engine, this: Ptr, block: u32, _unused_2: u32) {
     if block != 0 {
         engine_core::typed_call!(
@@ -206,16 +186,13 @@ pub fn fn_00aa7b40(e: &mut Engine, this: Ptr, block: u32, _unused_2: u32) {
 }
 
 // Typed from 00aa7be0
-/// Vtable slot `+0x24` (two words, the second not read): a block's size,
-/// the low 28 bits of the header word just before it.
+/// Mask the header flags out of the block size.
 pub fn fn_00aa7be0(e: &mut Engine, _this: Ptr, block: u32, _unused_2: u32) -> u32 {
     e.mem.u32(block.wrapping_sub(4)) & 0x0fff_ffff
 }
 
 // Typed from 00aa7e20
-/// `MemoryHeap`'s scalar deleting destructor (vtable slot `+0`): the
-/// destructor, then, with bit 0 of `flags`, the block goes back to the
-/// `MemoryManager` singleton (`00aa4060`). Returns `this`.
+/// Optionally free the memory heap object after teardown.
 pub fn fn_00aa7e20(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     typed_call!(FAMILY, 0x00aa_7930, memory_heap_destruct(e, this));
     if flags & 1 != 0 {
@@ -225,8 +202,7 @@ pub fn fn_00aa7e20(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 }
 
 // Typed from 00aa7e70
-/// Vtable slot `+0x10`: whether `pointer` lies in `[pMemHeap, pMemHeap +
-/// MemHeapSize)`.
+/// Check the address against the half-open heap range.
 pub fn fn_00aa7e70(e: &mut Engine, this: Ptr, pointer: u32) -> bool {
     let start = e.mem.u32(this.addr() + MEM_HEAP);
     if pointer < start {
@@ -257,16 +233,13 @@ fn write_zero_word(e: &mut Engine, stream: u32) -> u32 {
 }
 
 // Typed from 00aa7810
-/// Unnamed in the engine map (no code references it): the `IMemoryHeap` destructor body
-/// (`thiscall`, no stack words): stores its vtable (`010a28c8`).
+/// Restore the interface vtable during heap destruction.
 pub fn fn_00aa7810(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr(), I_MEMORY_HEAP_VTABLE);
 }
 
 // Typed from 00aa7840
-/// Unnamed in the engine map: slot 0 of the `IMemoryHeap` vtable, its scalar deleting
-/// destructor (`thiscall`, one word of flags): the vtable `010a28c8`, then with flag bit 0
-/// the object given back to the `MemoryManager` (`00aa4060`). Answers `this`.
+/// Finish interface teardown and conditionally release storage.
 pub fn fn_00aa7840(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
     e.mem.set_u32(this.addr(), I_MEMORY_HEAP_VTABLE);
     if flags & 1 != 0 {
@@ -276,27 +249,19 @@ pub fn fn_00aa7840(e: &mut Engine, this: Ptr, flags: u32) -> Ptr {
 }
 
 // Typed from 00aa7870
-/// Unnamed in the engine map: slot +4 of the `ZeroOverheadHeap` vtable (`010a2884`;
-/// `GetName` in the Xbox PDB's `IMemoryHeap` order) (`thiscall`, no stack words): the word at
-/// +8 (`ZeroOverheadHeap::pName`).
+/// Read the zero-overhead heap's name pointer.
 pub fn fn_00aa7870(e: &mut Engine, this: Ptr) -> u32 {
     e.mem.u32(this.addr() + 8)
 }
 
 // Typed from 00aa7890
-/// Unnamed in the engine map (`thiscall`, one stack word it does not read; a shared body in
-/// several vtables, among them `BSCoreMessage`'s at +8 and +0x10 and `ZeroOverheadHeap`'s at
-/// +0x30 and +0x38): answers 0.
+/// Ignore the argument and return zero to the virtual caller.
 pub fn fn_00aa7890(_e: &mut Engine, _this: Ptr, _unused_1: u32) -> u32 {
     0
 }
 
 // Typed from 00aa7b70
-/// Unnamed in the engine map (no code references it; `thiscall`, one word: a block): true
-/// when the heap's own slot +0x10 (pointer in heap) answers true (`AL`) for the block and
-/// bit 0x4000_0000 of the block header's size word (`block - 8 + 4`) is clear. A further
-/// test of the constant 1 the compiler kept always passes; its false arm never runs and is
-/// left out.
+/// Check heap membership before inspecting the block header flag.
 pub fn fn_00aa7b70(e: &mut Engine, this: Ptr, block: u32) -> bool {
     let header = block.wrapping_sub(8);
     if !e.vcall(this.addr(), 0x10, &args![block]).bool() {
@@ -306,30 +271,25 @@ pub fn fn_00aa7b70(e: &mut Engine, this: Ptr, block: u32) -> bool {
 }
 
 // Typed from 00aa7c00
-/// Unnamed in the engine map: slot +0x28 of the `MemoryHeap` vtable (`TotalSize` in the Xbox
-/// PDB's `IMemoryHeap` order) (`thiscall`, one word): the low 28 bits of the header word
-/// before the block, plus 8.
+/// Include the eight header bytes in the allocation footprint.
 pub fn fn_00aa7c00(e: &mut Engine, _this: Ptr, block: u32) -> u32 {
     (e.mem.u32(block.wrapping_sub(4)) & 0x0fff_ffff).wrapping_add(8)
 }
 
 // Typed from 00aa7c30
-/// Unnamed in the engine map (no code references it; `thiscall`, no stack words): answers 0
-/// (through a local).
+/// Return a zero result through the local slot.
 pub fn fn_00aa7c30(_e: &mut Engine, _this: Ptr) -> u32 {
     0
 }
 
 // Typed from 00aa7c50
-/// Unnamed in the engine map (no code references it; `thiscall`, no stack words): answers 0.
+/// Report zero without consulting heap state.
 pub fn fn_00aa7c50(_e: &mut Engine, _this: Ptr) -> u32 {
     0
 }
 
 // Typed from 00aa7c60
-/// Unnamed in the engine map: slot +0x18 of the `MemoryHeap` vtable (`GetHeapStats` in the
-/// Xbox PDB's order) (`thiscall`, two words): `00aaa0e0(stats, flag)` with the flag's low
-/// byte kept only while the byte at +0x20f0 is 0; answers what it answers.
+/// Gate the detailed statistics flag on the heap mode.
 pub fn fn_00aa7c60(e: &mut Engine, this: Ptr, stats: u32, flag: u8) -> u32 {
     let keep = if e.mem.u8(this.addr() + OWN_FLAG) != 0 {
         0
@@ -342,10 +302,7 @@ pub fn fn_00aa7c60(e: &mut Engine, this: Ptr, stats: u32, flag: u8) -> u32 {
 }
 
 // Typed from 00aa7ca0
-/// Unnamed in the engine map: slot +0x1c of the `MemoryHeap` vtable (`OutputBucketInfo` in
-/// the Xbox PDB's order) (`thiscall`, one word: a stream): with the byte at +0x20f0 clear,
-/// `00aaa310(stream)`; else one zero word written through the stream's slot +8. Answers
-/// what that call answers.
+/// Write bucket details or an empty record according to heap mode.
 pub fn fn_00aa7ca0(e: &mut Engine, this: Ptr, stream: u32) -> u32 {
     if e.mem.u8(this.addr() + OWN_FLAG) == 0 {
         e.call(ABSTRACT_HEAP_BUCKETS, &args![this, stream]).u32()
@@ -355,10 +312,7 @@ pub fn fn_00aa7ca0(e: &mut Engine, this: Ptr, stream: u32) -> u32 {
 }
 
 // Typed from 00aa7d00
-/// Unnamed in the engine map: slot +0x20 of the `MemoryHeap` vtable (`OutputBlockInfo` in
-/// the Xbox PDB's order) (`thiscall`, two words: a stream and a flag byte): with the byte at
-/// +0x20f0 clear, `00aaa430(stream, flag)`; else one zero word written through the stream's
-/// slot +8. Answers what that call answers.
+/// Select block diagnostics according to the heap mode.
 pub fn fn_00aa7d00(e: &mut Engine, this: Ptr, stream: u32, flag: u8) -> u32 {
     if e.mem.u8(this.addr() + OWN_FLAG) == 0 {
         engine_core::typed_call!(crate::dispatch::FAMILY, 0x00aa_a430, crate::dispatch::object_callbacks::abstract_heap_update_in_order_2(e,crate::word_as(this),crate::word_as(stream),crate::word_as(u32::from(flag))); registers this, stream, u32::from(flag))
@@ -369,13 +323,7 @@ pub fn fn_00aa7d00(e: &mut Engine, this: Ptr, stream: u32, flag: u8) -> u32 {
 }
 
 // Typed from 00aa7d60
-/// Unnamed in the engine map: slot +0x40 of the `MemoryHeap` vtable (`thiscall`, one word: a
-/// free block's header). When the block's size (low 28 bits of the word at +4) is at least a
-/// page (`iPageSize`, +0x10), the whole pages inside its data (from header + 8, rounded up
-/// to a page; the rest of the size rounded down) are decommitted (`VirtualFree(..,
-/// MEM_DECOMMIT)`) if they make at least a page, and bit 0x2000_0000 of the size word is set.
-/// The compiler kept a test of the constant 1 before that; its clearing arm never runs and
-/// is left out.
+/// Check whether the free block spans at least one heap page.
 pub fn fn_00aa7d60(e: &mut Engine, this: Ptr, header: u32) {
     let mut size = e.mem.u32(header.wrapping_add(4)) & 0x0fff_ffff;
     if size < e.mem.u32(this.addr() + PAGE_SIZE) {
@@ -396,9 +344,7 @@ pub fn fn_00aa7d60(e: &mut Engine, this: Ptr, header: u32) {
 }
 
 // Typed from 00aa7e50
-/// Unnamed in the engine map: slot +4 of the `MemoryHeap` vtable (`GetName` in the Xbox
-/// PDB's order; also in the `AbstractHeap` vtable `010a2bbc`) (`thiscall`, no stack words):
-/// `pName` (+4).
+/// Expose the name stored in the abstract heap.
 pub fn fn_00aa7e50(e: &mut Engine, this: Ptr) -> u32 {
     e.mem.u32(this.addr() + NAME)
 }

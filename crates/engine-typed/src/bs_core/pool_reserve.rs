@@ -10,9 +10,7 @@ const MEM_RESERVE: u32 = 0x2000;
 const PAGE_READWRITE: u32 = 4;
 
 // Typed from 00aa65b0
-/// Reserves the pool's range (`thiscall`): until `pHeap` is set, tries
-/// `VirtualAlloc(n << 24, iPoolSize, MEM_RESERVE, PAGE_READWRITE)` at the
-/// 16 MiB boundaries n = 1, 2, ... 0xff, and stops after the last.
+/// Try candidate base addresses until the pool reservation succeeds.
 pub fn fn_00aa65b0(e: &mut Engine, this: Ptr<MemoryPool>) {
     let mut slot: u32 = 1;
     while e.get(this, MemoryPool::pHeap) == 0 {
@@ -35,9 +33,7 @@ pub fn fn_00aa65b0(e: &mut Engine, this: Ptr<MemoryPool>) {
 const EXIT_THREAD: u32 = 0x00fd_f148;
 
 // Typed from 00aa6590
-/// Unnamed in the engine map: a thread's stop step (`thiscall`, two stack words, `RET 8`;
-/// `this` and the second word are not read): `ExitThread(exit_code)`. The exe's code after
-/// the call only returns.
+/// Exit the calling thread with the supplied status.
 pub fn fn_00aa6590(e: &mut Engine, _this: Ptr, exit_code: u32, _unused_2: u32) {
     e.call(EXIT_THREAD, &args![exit_code]);
 }

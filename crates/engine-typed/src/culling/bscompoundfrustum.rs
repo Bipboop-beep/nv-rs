@@ -348,12 +348,7 @@ fn walk_ops(
 // BSCompoundFrustum
 
 // Typed from 00c47b50
-/// Appends an `OP_PORTAL` test for an occlusion `plane` (the portal): the
-/// operation, the index of a new plane set filled by
-/// `BSOcclusionPlane::GetFrustumPlanes`, and, when the plane through the
-/// portal's first three vertices lies more than 5.0 (a global) from the view
-/// position, all six planes of the new set active (otherwise none). The
-/// second stack word is never read.
+/// Record a portal operation for the occluding plane.
 pub fn fn_00c47b50(e: &mut Engine, this: Frustum, plane: Ptr, _unused_1: u32) {
     ensure_op_room(e, this, 2, 10);
     ensure_plane_room(e, this, 1, 4);
@@ -394,19 +389,7 @@ pub fn fn_00c47b50(e: &mut Engine, this: Frustum, plane: Ptr, _unused_1: u32) {
 }
 
 // Typed from 00c47d20
-/// `BSCompoundFrustum::AddOcclusionPlane` (Xbox PDB): appends the tests for
-/// an occlusion `plane`. `GetJoinedPlaneType` and the plane's joined plane
-/// (a pointer in the slots at +0xEC, +0xF0, +0xF4, +0xF8 that the type and
-/// the slots' contents select) decide the form:
-///
-/// - the joined plane's +0x40 is not 1, or the view position is on a
-///   different side of the planes through the two planes' vertices, or there
-///   is no joined plane: one `OP_OCCLUSION` test with a new plane set;
-/// - otherwise, for type 0: the same single test; for type 1: an
-///   intersection group with a test of the plane, a union of the joined
-///   plane's and the plane's second tests, and the joined plane's test
-///   (four new plane sets and 12 operations in all), the planes shared by
-///   neighbouring tests made inactive.
+/// Choose occlusion tests according to the plane's join type.
 pub fn bs_compound_frustum_add_occlusion_plane(e: &mut Engine, this: Frustum, plane: Ptr) {
     let plane_start = plane.addr();
     let joined_type = e.call(OCCLUSION_GET_JOINED_PLANE_TYPE, &args![plane]).i32();
@@ -553,16 +536,7 @@ fn add_single_occlusion_test(e: &mut Engine, this: Frustum, plane: Ptr) {
 }
 
 // Typed from 00c48db0
-/// `BSCompoundFrustum::BuildForPortal` (Xbox PDB): builds this frustum from
-/// `source` for the occlusion plane `portal`. Operations are copied one by
-/// one; for every test operation (`OP_PORTAL` or `OP_OCCLUSION`) the plane
-/// set is copied too, its operation entry records `iFreePlane`, and, when
-/// `portal` passes `WithinFrustumFullTest` on the set and `00b5aa00(portal)`
-/// is 0xF, the copied set has no active planes. Ends with the operation
-/// count of `source` and `RemoveEmptyGroups`.
-///
-/// The copied plane set lands at the same index it had in `source` (the
-/// code subtracts two locals that are always zero).
+/// Derive a portal-specific frustum from the source operations.
 pub fn bs_compound_frustum_build_for_portal(
     e: &mut Engine,
     this: Frustum,
@@ -618,10 +592,7 @@ pub fn bs_compound_frustum_build_for_portal(
 }
 
 // Typed from 00c493a0
-/// Like `Process`, for a `target` object whose pointer at +0xC is an object
-/// with two virtual tests taking a plane set (slot +0x9C for the view
-/// frustum and for `OP_PORTAL`; slot +0xA0, inverted, for `OP_OCCLUSION`).
-/// True when the walk ends in an end-of-list pass.
+/// Evaluate the operations against the target's nested object.
 pub fn fn_00c493a0(e: &mut Engine, this: Frustum, target: Ptr) -> bool {
     let tester = e.mem.u32(target.addr() + 0xc);
     let mut result = true;
@@ -642,11 +613,7 @@ pub fn fn_00c493a0(e: &mut Engine, this: Frustum, target: Ptr) -> bool {
 }
 
 // Typed from 00c49560
-/// Like `Process`, testing an occlusion `plane` instead of a bound: against
-/// the view frustum with `00c344c0(plane; view frustum, view position)`,
-/// `OP_PORTAL` with `WithinFrustum(planes, 0, camera position globals)` and
-/// `OP_OCCLUSION` with the inverse of `00c347d0`. True when the walk ends in
-/// an end-of-list pass.
+/// Walk the frustum tests with a plane as input.
 pub fn fn_00c49560(e: &mut Engine, this: Frustum, plane: Ptr) -> bool {
     let mut result = true;
     if !e.get(this, BSCompoundFrustum::bSkipViewFrustum) {
@@ -677,23 +644,7 @@ pub fn fn_00c49560(e: &mut Engine, this: Frustum, plane: Ptr) -> bool {
 }
 
 // Typed from 00c49850
-/// `BSCompoundFrustum::PrethreadOpList` (Xbox PDB): fills in the `jp` and
-/// `jf` jump targets of the operation list so the walkers can follow them.
-/// Does nothing but set `bPrethreaded` when it already is or the list is
-/// empty.
-///
-/// Three operation words are appended past `iFreeOp` (`OP_END_OF_LIST`,
-/// pass, fail; `iFreeOp` is not advanced, so they are the targets the
-/// jumps use). Three scrap-heap word arrays of `iFreeOp / 2` entries track
-/// the groups: the kind of each open group, the end of each closed group,
-/// and a running group id. Pass one finds where every group ends and stops
-/// (with `iFreeOp` set to 0 and `bPrethreaded` still clear) if an
-/// `OP_END_OF_LIST` shows up inside a group; pass two writes the targets,
-/// remembering the first test operation as `iFirstOp`; with no test
-/// operation at all it reports through the debug message routine and
-/// stores `iFirstOp = iFreeOp + 1`; pass three shortens every test
-/// operation's jumps over operations that are not tests or ends. Those two
-/// early exits leave the scrap arrays allocated, as the game does.
+/// Resolve each operation's pass and fail branches.
 pub fn bs_compound_frustum_prethread_op_list(e: &mut Engine, this: Frustum) {
     if e.get(this, BSCompoundFrustum::bPrethreaded) || e.get(this, BSCompoundFrustum::iFreeOp) <= 0
     {
@@ -868,9 +819,7 @@ pub fn bs_compound_frustum_prethread_op_list(e: &mut Engine, this: Frustum) {
 // BSSimpleArray<NiFrustumPlanes, 1024> and BSSimpleArray<FunctionOp, 1024>
 
 // Typed from 00c4a960
-/// `BSSimpleArray<NiFrustumPlanes, 1024>::_scalar_deleting_destructor_`
-/// (Xbox PDB): runs the destructor and, when bit 0 of `flags` is set, gives
-/// the object itself back to the memory manager. Returns `this`.
+/// Clean up the frustum plane array and apply the free flag.
 pub fn bs_simple_array_ni_frustum_planes_scalar_deleting_destructor(
     e: &mut Engine,
     this: Array,
@@ -884,9 +833,7 @@ pub fn bs_simple_array_ni_frustum_planes_scalar_deleting_destructor(
 }
 
 // Typed from 00c4a990
-/// `BSSimpleArray<BSCompoundFrustum::FunctionOp, 1024>::_scalar_deleting_destructor_`
-/// (Xbox PDB): runs the destructor and, when bit 0 of `flags` is set, gives
-/// the object itself back to the memory manager. Returns `this`.
+/// Destroy the operation array with optional deallocation.
 pub fn bs_simple_array_function_op_scalar_deleting_destructor(
     e: &mut Engine,
     this: Array,

@@ -7,7 +7,7 @@ use engine_core::typed_call;
 use engine_core::types::NiTArray;
 
 // Typed from 00c5ec90
-/// Answers the constant address 0120436c without reading the receiver. The map names this body `BSMasterParticleSystem::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the master particle system descriptor at 0x0120436c.
 pub fn fn_00c5ec90(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_436c
 }
@@ -53,9 +53,8 @@ fn stream_version(e: &Engine, stream: Ptr) -> u32 {
 
 // Typed from 00c5e5a0
 // Translation incomplete: 00c5e5a0 - the C++ exception unwinding frame (FS:[0], handler 00f2fe48) is not translated
-/// The class's `CreateObject` (`cdecl`, no words; no Xbox PDB name): a
-/// 0xE0-byte block (`00aa13e0`) constructed by `00c5da70`, or null when the
-/// allocation fails. The exception-unwinding frame is not translated.
+/// Allocate a 224-byte master particle system for the factory.
+/// Exception unwinding is omitted.
 pub fn fn_00c5e5a0(e: &mut Engine) -> Ptr {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(0xe0u32)); registers 0xe0u32).u32();
     if block != 0 {
@@ -66,10 +65,7 @@ pub fn fn_00c5e5a0(e: &mut Engine) -> Ptr {
 }
 
 // Typed from 00c5e620
-/// `BSMasterParticleSystem::LoadBinary` (Xbox PDB, matched by the engine
-/// map; `thiscall`, one word: the stream): `NiNode::LoadBinary`, the maximum
-/// emitter count (+0xBA) and, for file versions above 0xF, the link ids
-/// (`NiStream::ReadMultipleLinkIDs`).
+/// Load emitter capacity and version-dependent child data.
 pub fn bs_master_particle_system_load_binary(
     e: &mut Engine,
     this: Ptr<BSMasterParticleSystem>,
@@ -95,10 +91,7 @@ pub fn bs_master_particle_system_load_binary(
 }
 
 // Typed from 00c5e660
-/// `BSMasterParticleSystem::LinkObject` (Xbox PDB, matched by the engine
-/// map; `thiscall`, one word: the stream): `NiNode::LinkObject`, then for
-/// file versions above 0xF sizes the child array (+0xCC) to the stream's
-/// link id count and stores each linked object at its index.
+/// Resolve child links for stream versions above 15.
 pub fn bs_master_particle_system_link_object(
     e: &mut Engine,
     this: Ptr<BSMasterParticleSystem>,
@@ -139,10 +132,7 @@ pub fn bs_master_particle_system_link_object(
 }
 
 // Typed from 00c5e6f0
-/// `BSMasterParticleSystem::PostLinkObject` (Xbox PDB, matched by the
-/// engine map; `thiscall`, one word: the stream):
-/// `NiObjectNET::PostLinkObject`, then for file versions below 0x10
-/// `BSMasterParticleSystem::UpdateParticleSystemList`.
+/// Finish linking older systems with the legacy child setup.
 pub fn bs_master_particle_system_post_link_object(
     e: &mut Engine,
     this: Ptr<BSMasterParticleSystem>,
@@ -211,10 +201,7 @@ fn add_viewer_string(e: &mut Engine, strings: Ptr, string: u32) {
 
 // Typed from 00c5e4d0
 // Translation incomplete: 00c5e4d0 - the C++ exception frame (FS:[0] chain, unwind state 0) is not translated.
-/// `BSMasterParticleSystem::CreateClone` (Xbox PDB; `RET 4`): a new system
-/// (`operator new(0xe0)`, `00c5da70`; null when the allocation fails), then this system's
-/// members copied into it ([`fn_00c5e560`], which runs on a null clone too). Returns the
-/// clone.
+/// Construct and populate a clone of the master system.
 pub fn bs_master_particle_system_create_clone(
     e: &mut Engine,
     this: Ptr<BSMasterParticleSystem>,
@@ -235,8 +222,7 @@ pub fn bs_master_particle_system_create_clone(
 }
 
 // Typed from 00c5e560
-/// Unnamed in the engine map (`RET 8`): the system's `CopyMembers` as `CreateClone` calls
-/// it: the `NiNode` part (`00a5dc80`), then `usMaxEmitterObj` (+0xBA).
+/// Copy emitter and node state into the cloned system.
 pub fn fn_00c5e560(e: &mut Engine, this: Ptr<BSMasterParticleSystem>, clone: Ptr, cloning: Ptr) {
     engine_core::typed_call!(
         crate::nimain::FAMILY,
@@ -257,9 +243,7 @@ pub fn fn_00c5e560(e: &mut Engine, this: Ptr<BSMasterParticleSystem>, clone: Ptr
 }
 
 // Typed from 00c5e720
-/// `BSMasterParticleSystem::RegisterStreamables` (Xbox PDB): `NiNode::RegisterStreamables`
-/// (false when it fails), then each non-null child of the array (its size read for each
-/// step) gets its slot 0x54 with the stream. True.
+/// Register non-null children after the node succeeds.
 pub fn bs_master_particle_system_register_streamables(
     e: &mut Engine,
     this: Ptr<BSMasterParticleSystem>,
@@ -286,10 +270,7 @@ pub fn bs_master_particle_system_register_streamables(
 }
 
 // Typed from 00c5e7a0
-/// `BSMasterParticleSystem::SaveBinary` (Xbox PDB): `NiNode::SaveBinary`, `usMaxEmitterObj`
-/// (`NiStreamSaveBinary<unsigned short>`), the child array's size as a word
-/// (`NiStreamSaveBinary<unsigned int>` from a local), then each child (null ones too) through
-/// the stream's slot 0x30.
+/// Write emitter capacity and child references after the node.
 pub fn bs_master_particle_system_save_binary(
     e: &mut Engine,
     this: Ptr<BSMasterParticleSystem>,
@@ -329,12 +310,7 @@ pub fn bs_master_particle_system_save_binary(
 }
 
 // Typed from 00c5e830
-/// `BSMasterParticleSystem::IsEqual` (Xbox PDB): `NiNode::IsEqual`; then the active and
-/// maximum emitter counts (+0xB8, +0xBA), the index (+0xC4) and the particles per frame
-/// (+0xBC) must match; the two emitter lists (+0xAC; next at +0, item at +8) must hold the
-/// same items while both last; the child arrays must have the same size, null in the
-/// same places, and each non-null child's slot 0x5c (`IsEqual`) must hold with the other's;
-/// and both lists must have ended together.
+/// Compare node state and emitter bookkeeping.
 pub fn bs_master_particle_system_is_equal(
     e: &mut Engine,
     this: Ptr<BSMasterParticleSystem>,
@@ -388,11 +364,7 @@ pub fn bs_master_particle_system_is_equal(
 }
 
 // Typed from 00c5e9f0
-/// `BSMasterParticleSystem::GetViewerStrings` (Xbox PDB): `NiNode::GetViewerStrings`, then
-/// strings for the class name (the first word of the `NiRTTI` record `0120436c`),
-/// `"Index"` with `+0xc4`, `"Max Emitter Objs"` with `usMaxEmitterObj`, the label
-/// `"Emitter Objs"`, and one per emitter of the list (+0xAC) with its name (its word at +8,
-/// `"No Name"` when null) and the emitter itself, each added through `0096a610`.
+/// Add system and emitter details to the node's viewer strings.
 pub fn bs_master_particle_system_get_viewer_strings(
     e: &mut Engine,
     this: Ptr<BSMasterParticleSystem>,

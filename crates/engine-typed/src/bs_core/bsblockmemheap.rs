@@ -4,12 +4,7 @@
 use engine_core::prelude::*;
 
 // Typed from 00aa4860
-/// `BSMapBase<void *,BlockMemPage *>::SetAt` (Xbox PDB), `RET 8`. The bucket is the map's
-/// vtable slot `0x4` (hash) of `key`; a node of the bucket's chain (bucket table at `+8`, each
-/// node's next at `+0` and key at `+4`) whose key the slot `0x8` (equality) matches is cleared
-/// (slot `0x10`) and set again (slot `0xc` with the node, `key`, `value`). Without one, a new
-/// node from slot `0x14` is set (slot `0xc`), linked at the head of the bucket, and the count
-/// (`+0xc`) grows.
+/// Bind an allocation address to its memory page.
 pub fn bs_map_base_block_mem_page_set_at(e: &mut Engine, this: Ptr, key: u32, value: u32) {
     let base = this.addr();
     let bucket = e.vcall(base, 0x4, &args![key]).u32();

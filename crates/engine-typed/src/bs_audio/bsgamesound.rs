@@ -93,14 +93,7 @@ crate::image! {
 const FILENAME: u32 = 0x36;
 
 // Typed from 00ae9460
-/// `BSGameSound::SetFilename` (Xbox PDB): copies `filename` into the sound
-/// (unless it already is the sound's own buffer), lets the `BSAudio`
-/// instance's slot +0x18 process it, and sets the hashes. A name ending in
-/// `\` or `/` is a directory: its hash goes to `iDirectoryHash` (once), and
-/// with `pick_random` set and a random-file callback present the callback
-/// picks a file in it (the slot runs again on the result). The sound hash
-/// is the name's hash, or 0 for a directory without `pick_random`, which
-/// also makes the result false. Null `filename`: false, nothing changes.
+/// Update the filename without copying the buffer onto itself.
 pub fn bs_game_sound_set_filename(
     e: &mut Engine,
     this: Ptr<BSGameSound>,
@@ -164,12 +157,7 @@ pub fn bs_game_sound_set_filename(
 }
 
 // Typed from 00ae95e0
-/// Resets a `BSGameSound`'s fields to their defaults (called by the
-/// constructor `00ae9360`): ids, flags (state flag 0x100 set), attenuations,
-/// time window, hashes and callbacks zero, volume 1.0, distances from the
-/// exe's constants (1500.0, 50.0, `FLT_MAX` to the listener). The last step
-/// is a compiler-folded `flag ? (state | 0x8000) : (state & !0x8000)` whose
-/// flag is the constant 0, so state flag 0x8000 ends clear.
+/// Restore the sound's initial playback settings.
 pub fn fn_00ae95e0(e: &mut Engine, this: Ptr<BSGameSound>) {
     e.set(this, BSGameSound::iSoundID, 0);
     e.set(this, BSGameSound::iSoundTypeFlags, 0);
@@ -219,12 +207,7 @@ pub fn fn_00ae95e0(e: &mut Engine, this: Ptr<BSGameSound>) {
 }
 
 // Typed from 00ae97a0
-/// `BSGameSound::Copy` (Xbox PDB): copies `source`'s hashes, file name
-/// (through `SetFilename` without picking a random file), flags, duration,
-/// attenuations (not the fader's), volume, time window, weather flags,
-/// sample rates, maximum distance, size, loop points and callbacks, and
-/// gives the copy a new id from the audio manager's counter. The second
-/// stack word (`RET 8`) is not read.
+/// Transfer the source hashes and retain its chosen filename.
 pub fn bs_game_sound_copy(
     e: &mut Engine,
     this: Ptr<BSGameSound>,
@@ -299,9 +282,7 @@ pub fn bs_game_sound_copy(
 }
 
 // Typed from 00ae9af0
-/// Runs the played callback once: when `fnPlayedCallback` is set it is
-/// called (cdecl) with `pSoundPlayContext` and `iDurationInMS`, then both
-/// the callback and its context are cleared.
+/// Invoke the played callback once and clear the registration.
 pub fn fn_00ae9af0(e: &mut Engine, this: Ptr<BSGameSound>) {
     if e.get(this, BSGameSound::fnPlayedCallback) != 0 {
         let duration = e.get(this, BSGameSound::iDurationInMS);
@@ -314,13 +295,7 @@ pub fn fn_00ae9af0(e: &mut Engine, this: Ptr<BSGameSound>) {
 }
 
 // Typed from 00ae9b50
-/// Whether the sound may play for weather `mask` at time `time`: false when
-/// the sound has weather flags, `mask` is not zero and they share no bit.
-/// Otherwise true when the window `|fEndTime - fBeginTime|` is shorter than
-/// 0.09375 (or NaN); else, for a window with end after begin, true when
-/// `time` is inside it, and for a window wrapping past midnight (end before
-/// begin), true when `time` is not between end and begin. Each test is the
-/// exe's x87 flag test, NaN included.
+/// Test the weather and time restrictions for playback.
 pub fn fn_00ae9b50(e: &mut Engine, this: Ptr<BSGameSound>, mask: u32, time: f32) -> bool {
     let weather = e.get(this, BSGameSound::iWeatherFlags);
     if weather & mask == 0 && weather != 0 && mask != 0 {
@@ -370,9 +345,7 @@ pub fn fn_00ae9b50(e: &mut Engine, this: Ptr<BSGameSound>, mask: u32, time: f32)
 }
 
 // Typed from 00ae9c50
-/// Sets the state flags for a start: with `flag` set, state flags 0x1 and
-/// 0x100 are set and 0x1000 cleared; without, 0x100 and 0x1000 are cleared,
-/// 0x1 and 0x10 set and `iDurationInMS` becomes 1. Returns `flag`.
+/// Adjust the start flags according to the requested mode.
 pub fn fn_00ae9c50(e: &mut Engine, this: Ptr<BSGameSound>, flag: u8) -> u8 {
     if flag != 0 {
         let s = e.get(this, BSGameSound::iStateFlags) | 0x1;
@@ -396,9 +369,7 @@ pub fn fn_00ae9c50(e: &mut Engine, this: Ptr<BSGameSound>, flag: u8) -> u8 {
 }
 
 // Typed from 00ae9cf0
-/// Whether bit 0x2 of the word at +0x08 (`iSoundTypeFlags` for a
-/// `BSGameSound`) is set: 1 or 0 in the whole of `EAX`. (Ghidra matches the
-/// body to a library function of the same code.)
+/// Test sound type bit 1.
 pub fn fn_00ae9cf0(e: &mut Engine, this: Ptr<BSGameSound>) -> u32 {
     u32::from(e.get(this, BSGameSound::iSoundTypeFlags) & 0x2 != 0)
 }
@@ -411,9 +382,7 @@ pub fn fn_00ae9d10(e: &mut Engine, this: Ptr<BSGameSound>) -> bool {
 }
 
 // Typed from 00ae9d50
-/// `BSGameSound::CalculateHashes` (Xbox PDB): `SetFilename` on the sound's
-/// own name buffer with `pick_random`; false when that buffer's address is
-/// null (`this` is `-0x36`).
+/// Reprocess the current filename if the buffer contains a name.
 pub fn bs_game_sound_calculate_hashes(
     e: &mut Engine,
     this: Ptr<BSGameSound>,
@@ -430,9 +399,7 @@ pub fn bs_game_sound_calculate_hashes(
 }
 
 // Typed from 00ae9d80
-/// `BSGameSound::GetNameHash` (Xbox PDB, cdecl): `hash = hash * 0x1003F +
-/// c` over the signed characters of `name` after the first one; 0 for a
-/// null `name`.
+/// Fold signed filename bytes into the rolling hash.
 pub fn bs_game_sound_get_name_hash(e: &mut Engine, name: Ptr) -> u32 {
     let mut hash = 0u32;
     if name.is_null() {
@@ -453,11 +420,7 @@ pub fn bs_game_sound_get_name_hash(e: &mut Engine, name: Ptr) -> u32 {
 }
 
 // Typed from 00ae9de0
-/// `BSGameSound::Prepare` (Xbox PDB): for a sound with modifier flag 0x2
-/// seeks (virtual `Seek`, +0x6C) to a random point below `iDurationInMS`,
-/// drawn from the function's static `BSRandom` (constructed on first use),
-/// then sets state flag 0x800 (a compiler-folded constant-true branch; the
-/// clearing arm never runs) and returns true.
+/// Randomize the playback offset for sounds with modifier bit 1.
 // Translation incomplete: 00ae9de0 - SEH exception frame (FS:[0]) around the static BSRandom's construction is not modelled.
 pub fn bs_game_sound_prepare(e: &mut Engine, this: Ptr<BSGameSound>) -> bool {
     if e.get(this, BSGameSound::iModifierFlags) & 0x2 != 0 {
@@ -525,14 +488,7 @@ const PRIORITY: u32 = 0x188;
 const STATE_INAUDIBLE: u32 = 0x2_0000;
 
 // Typed from 00ae9960
-/// `BSGameSound::Update` (Xbox PDB; `thiscall`, one stack word it does not read). When the
-/// sound has bit 0x2 of `iSoundTypeFlags` (`00ae9cf0`) or both 0x1 and 0x0800_0000
-/// (`00ae9d10`), lacks bit 0x100 there and is audible (`iStateFlags` bit 0x20000 clear), its
-/// virtual slot +4 answers true (`AL`), it has one of 0x10, 0x0400_0000, 0x0200_0000 but not
-/// 0x0200_0000, and `fDistanceToListener` is above `fMaxDist` (x87 `FCOMPP`, false for
-/// NaN): slot +0x38, then slot +0x14 with 1, and it answers. Otherwise, when it is inaudible,
-/// slot +0xc answers false (`AL`) and `fMaxDist` is above `fDistanceToListener`: slot +0x14
-/// with 0, then slot +0x30 with 1. Always answers true.
+/// Update audibility through the sound's virtual controls.
 pub fn bs_game_sound_update(e: &mut Engine, this: Ptr<BSGameSound>, _unused_1: u32) -> bool {
     let object = this.addr();
     let applies = typed_call!(FAMILY, 0x00ae_9cf0, fn_00ae9cf0(e, this)) != 0
@@ -568,9 +524,7 @@ pub fn bs_game_sound_update(e: &mut Engine, this: Ptr<BSGameSound>, _unused_1: u
 }
 
 // Typed from 00ae9ec0
-/// `BSGameSound::_scalar_deleting_destructor_` (Xbox PDB; `thiscall`, one word of flags):
-/// the destructor body `00ae93f0`, then with flag bit 0 the block freed into the heap at
-/// `011f6238` (`00aa4060`). Answers `this`.
+/// Destroy the sound and return its memory when requested.
 pub fn bs_game_sound_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<BSGameSound>,
@@ -588,8 +542,7 @@ pub fn bs_game_sound_scalar_deleting_destructor(
 }
 
 // Typed from 00ae9f70
-/// `BSGameSound::SetInaudible` (Xbox PDB; `thiscall`, one word, its low byte read): sets bit
-/// 0x20000 of `iStateFlags` for a nonzero `inaudible`, clears it otherwise.
+/// Mirror inaudibility in state bit 0x20000.
 pub fn bs_game_sound_set_inaudible(e: &mut Engine, this: Ptr<BSGameSound>, inaudible: u8) {
     let flags = e.get(this, BSGameSound::iStateFlags);
     let flags = if inaudible != 0 {
@@ -601,9 +554,7 @@ pub fn bs_game_sound_set_inaudible(e: &mut Engine, this: Ptr<BSGameSound>, inaud
 }
 
 // Typed from 00ae9fd0
-/// `BSGameSound::PriorityTest` (Xbox PDB; `thiscall`, one word: another sound): 1 when this
-/// sound's `iPriority` (+0x188) is below the other's (unsigned), else 0, in the whole of
-/// `EAX`.
+/// Compare the unsigned priorities of two sounds.
 pub fn bs_game_sound_priority_test(
     e: &mut Engine,
     this: Ptr<BSGameSound>,
@@ -615,9 +566,7 @@ pub fn bs_game_sound_priority_test(
 }
 
 // Typed from 00aea000
-/// `BSGameSound::PriorityTest` (Xbox PDB, the overload taking a priority; `thiscall`, one
-/// word): 1 when `iPriority` (+0x188) is below `priority` (unsigned), else 0, in the whole of
-/// `EAX`.
+/// Test whether the sound falls below the supplied priority.
 pub fn bs_game_sound_priority_test_ov2(
     e: &mut Engine,
     this: Ptr<BSGameSound>,

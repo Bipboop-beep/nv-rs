@@ -7,10 +7,7 @@ use engine_core::typed_call;
 
 
 // Typed from 00c4b000
-/// Unnamed in the engine map: vtable word 010c2120 of the class in unit `bsdamagestage1.obj`.
-/// Forwards `this` and the stream to `00c45220` (`BSRangeNode::LoadBinary`). Returns nothing:
-/// Xbox PDB `?LoadBinary@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream`
-/// reference as an address. Parameter count from the `RET 4` of both bodies.
+/// Read damage stage data using the range node loader.
 pub fn fn_00c4b000(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -25,11 +22,7 @@ pub fn fn_00c4b000(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 
 // Typed from 00c4b020
-/// Unnamed in the engine map: vtable word 010c2124 of the `bsdamagestage1.obj` class, the slot
-/// after the `LoadBinary` word 010c2120. Forwards `this` and the stream to `00c452a0`
-/// (`bsrangenode.obj`, unnamed; its body calls `NiNode::LinkObject` `00a5e9d0`). Returns
-/// nothing: Xbox PDB `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the
-/// `NiStream` reference as an address. Parameter count from the `RET 4` of both bodies.
+/// Use the range node linker for damage stage references.
 pub fn fn_00c4b020(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -40,11 +33,7 @@ pub fn fn_00c4b020(e: &mut Engine, this: Ptr, stream: Ptr) {
 
 
 // Typed from 00c4b070
-/// Unnamed in the engine map: vtable word 010c212c of the `bsdamagestage1.obj` class, three
-/// words after the `LoadBinary` word 010c2120. Forwards `this` and the stream to `00c452f0`
-/// (`BSRangeNode::SaveBinary`). Returns nothing: Xbox PDB
-/// `?SaveBinary@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the `NiStream` reference
-/// as an address. Parameter count from the `RET 4` of both bodies.
+/// Serialize the damage stage through its range node base.
 pub fn fn_00c4b070(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -58,7 +47,7 @@ pub fn fn_00c4b070(e: &mut Engine, this: Ptr, stream: Ptr) {
 }
 
 // Typed from 00c4b210
-/// Answers the constant address 01202e8c without reading the receiver. The map names this body `BSDamageStage::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the damage stage descriptor at 0x01202e8c.
 pub fn fn_00c4b210(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_2e8c
 }
@@ -87,16 +76,14 @@ fn new_damage_stage(e: &mut Engine) -> Ptr {
 }
 
 // Typed from 00c4b0c0
-/// The `BSDamageStage` factory (unnamed in the map): a 0xB0-byte block constructed as a
-/// `BSRangeNode` with `BSDamageStage`'s vtable, or null when the allocation fails.
+/// Allocate and initialize a 176-byte damage stage.
 // Translation incomplete: 00c4b0c0 - SEH exception unwinding is unsupported.
 pub fn fn_00c4b0c0(e: &mut Engine) -> Ptr {
     new_damage_stage(e)
 }
 
 // Typed from 00c4afa0
-/// `BSDamageStage`'s `CopyMembers` (unnamed in the map), `(destination, cloning)`:
-/// `BSRangeNode::CopyMembers` with the same arguments.
+/// Copy range node members into the target damage stage.
 pub fn fn_00c4afa0(e: &mut Engine, this: Ptr, destination: Ptr, cloning: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -111,9 +98,7 @@ pub fn fn_00c4afa0(e: &mut Engine, this: Ptr, destination: Ptr, cloning: Ptr) {
 }
 
 // Typed from 00c4af00
-/// `BSDamageStage::CreateClone` (Xbox PDB), `(cloning)`: a new damage stage (as the factory
-/// makes it) and this node's members copied into it (`fn_00c4afa0`, also with a null
-/// destination when the allocation failed). Answers the clone.
+/// Construct a damage stage clone and transfer its members.
 // Translation incomplete: 00c4af00 - SEH exception unwinding is unsupported.
 pub fn bs_damage_stage_create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> Ptr {
     let clone = new_damage_stage(e);
@@ -122,8 +107,7 @@ pub fn bs_damage_stage_create_clone(e: &mut Engine, this: Ptr, cloning: Ptr) -> 
 }
 
 // Typed from 00c4b150
-/// `BSDamageStage::UpdateDownwardPass` (Xbox PDB): `NiNode::UpdateDownwardPass` with the
-/// same two words unless bit 0 of the flags (`NiAVObject::m_uFlags`, +0x30) is set.
+/// Skip the downward node update when flag bit 0 is set.
 pub fn bs_damage_stage_update_downward_pass(e: &mut Engine, this: Ptr, first: u32, second: u32) {
     if e.mem.u32(this.addr() + 0x30) & 1 == 0 {
         engine_core::typed_call!(
@@ -140,8 +124,7 @@ pub fn bs_damage_stage_update_downward_pass(e: &mut Engine, this: Ptr, first: u3
 }
 
 // Typed from 00c4b190
-/// `BSDamageStage::UpdateSelectedDownwardPass` (Xbox PDB): `NiNode::UpdateSelectedDownwardPass`
-/// with the same two words unless bit 0 of the flags (+0x30) is set.
+/// Gate the selected downward update on the first flag bit.
 pub fn bs_damage_stage_update_selected_downward_pass(
     e: &mut Engine,
     this: Ptr,
@@ -166,9 +149,7 @@ pub fn bs_damage_stage_update_selected_downward_pass(
 const BS_DAMAGE_STAGE_RTTI: u32 = 0x0120_2e8c;
 
 // Typed from 00c4afc0
-/// `BSDamageStage::GetViewerStrings` (Xbox PDB): the range-node strings
-/// (`00c454c0`), then the class name added through `0096a610` with the
-/// address of the local holding it.
+/// Append the damage stage name to the range description.
 pub fn bs_damage_stage_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Ptr) {
     engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -196,9 +177,7 @@ pub fn bs_damage_stage_get_viewer_strings(e: &mut Engine, this: Ptr, strings: Pt
 }
 
 // Typed from 00c4b040
-/// Unnamed in the engine map: the `BSDamageStage` vtable's
-/// `RegisterStreamables` slot (word `010c2128`). Answers whether `00c452c0`
-/// (the range node's, `thiscall`, the stream) answered nonzero in AL.
+/// Register damage stage data through the range node base.
 pub fn fn_00c4b040(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -210,8 +189,7 @@ pub fn fn_00c4b040(e: &mut Engine, this: Ptr, stream: Ptr) -> bool {
 }
 
 // Typed from 00c4b090
-/// Unnamed in the engine map: the `BSDamageStage` vtable's `IsEqual` slot
-/// (word `010c2130`). Answers `BSRangeNode::IsEqual` (`00c45380`): its AL as it is.
+/// Use the range node comparison for damage stages.
 pub fn fn_00c4b090(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
     engine_core::abi::RetVal::into_ret(engine_core::typed_call!(
         crate::scene::FAMILY,
@@ -226,9 +204,7 @@ pub fn fn_00c4b090(e: &mut Engine, this: Ptr, other: Ptr) -> u8 {
 }
 
 // Typed from 00c4b1d0
-/// `BSDamageStage::UpdateRigidDownwardPass` (Xbox PDB):
-/// `NiNode::UpdateRigidDownwardPass` with the same two words unless bit 0
-/// of the flags (`NiAVObject::m_uFlags`, +0x30) is set.
+/// Suppress the rigid downward pass when flag bit 0 is set.
 pub fn bs_damage_stage_update_rigid_downward_pass(
     e: &mut Engine,
     this: Ptr,

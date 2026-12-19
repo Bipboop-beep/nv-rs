@@ -29,8 +29,7 @@ crate::image! {
 }
 
 // Typed from 00c4f270
-/// Pushes the current culling mode on the mode stack and makes `mode`
-/// current.
+/// Save the previous culling mode before switching modes.
 pub fn fn_00c4f270(e: &mut Engine, this: Ptr<BSCullingProcess>, mode: u32) {
     let current = e.get(this, BSCullingProcess::kCullMode);
     let index = e.get(this, BSCullingProcess::iCTStackIndex);

@@ -7,10 +7,7 @@ use engine_core::typed_call;
 
 
 // Typed from 00c5cc90
-/// `BSPSysMultiTargetEmitterCtlr::LinkObject` (engine map vtable name, vtable word 010c2da4):
-/// forwards `this` and the stream to `00c1c0e0` (`NiPSysEmitterCtlr::LinkObject`). Returns
-/// nothing: Xbox PDB `?LinkObject@NiObject@@UAAXAAVNiStream@@@Z` is void; `stream` is the
-/// `NiStream` reference as an address. Parameter count from the `RET 4` of both bodies.
+/// Resolve links for the multi-target emitter controller.
 pub fn bs_psys_multi_target_emitter_ctlr_link_object(e: &mut Engine, this: Ptr, stream: Ptr) {
     engine_core::typed_call!(
         crate::particles::FAMILY,
@@ -24,7 +21,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_link_object(e: &mut Engine, this: Ptr, 
 }
 
 // Typed from 00c5cea0
-/// Answers the constant address 01203340 without reading the receiver. The map names this body `BSPSysMultiTargetEmitterCtlr::GetRTTI`; it takes only `this` (plain `RET`).
+/// Return the emitter controller descriptor at 0x01203340.
 pub fn fn_00c5cea0(_e: &mut Engine, _this: Ptr) -> u32 {
     0x0120_3340
 }
@@ -75,9 +72,7 @@ const DOUBLE_ZERO: u32 = 0x0101_2060;
 const MAX_PER_TARGET: u32 = 0x011a_fa9c;
 
 // Typed from 00c5c400
-/// The `BSPSysMultiTargetEmitterCtlr` constructor (`thiscall`; no Xbox PDB
-/// name): the base constructor `00c1c390`, the vtable, no master system and
-/// no maximum. Returns `this`.
+/// Initialize the base emitter controller and multi-target fields.
 pub fn fn_00c5c400(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -94,9 +89,7 @@ pub fn fn_00c5c400(
 }
 
 // Typed from 00c5c440
-/// The `BSPSysMultiTargetEmitterCtlr` destructor (`thiscall`; no Xbox PDB
-/// name): stores the vtable, clears the master system pointer and runs the
-/// base destructor `00c1c300`.
+/// Tear down the multi-target controller's owned state.
 pub fn fn_00c5c440(e: &mut Engine, this: Ptr<BSPSysMultiTargetEmitterCtlr>) {
     e.mem.set_u32(this.addr(), VTABLE);
     e.set(this, BSPSysMultiTargetEmitterCtlr::pMasterParticleSystem, 0);
@@ -118,19 +111,7 @@ fn unset_time(e: &Engine) -> f64 {
 }
 
 // Typed from 00c5c470
-/// `BSPSysMultiTargetEmitterCtlr::Update` (Xbox PDB, matched by the engine
-/// map; `thiscall`, one word: the address of the time). Without active
-/// emitters in the master system only `m_fLastTime` follows the time.
-/// Otherwise, with a target and an emitter, active (flag 0x8) and either a
-/// new time or flag 0x80: the start and last times are set up (the negated
-/// `FLT_MAX` marks them unset), `m_fWeightedLastTime` advances by the
-/// elapsed time times the frequency, `m_fScaledTime` is it plus the phase,
-/// wrapped by `m_fHiKeyTime` (`00ec9130`, made non-negative; 0 without a
-/// span). A first update only records the scaled time (or 0). Then, when the
-/// birth rate interpolator gives a rate (vtable +0x9C), the particles since
-/// the last scaled time (across the wrap when the time went round) are
-/// emitted ([`bs_psys_multi_target_emitter_ctlr_emit_particles`]), and the
-/// last scaled time becomes the scaled time.
+/// Update active emitters at the supplied time.
 pub fn bs_psys_multi_target_emitter_ctlr_update(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -256,21 +237,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_update(
 }
 
 // Typed from 00c5c790
-/// `BSPSysMultiTargetEmitterCtlr::EmitParticles` (Xbox PDB, matched by the
-/// engine map; `thiscall`, six `float` words: the current age, the end,
-/// last and low times, the span and the birth rate). With a master system,
-/// a positive rate and `low < end`, `last < span`, `low < span`: the number
-/// to emit is `rate * (min(end, span) - low)` less `rate * (last - low)`
-/// (when `low <= last`), both truncated (`FISTP` toward zero) to 16 bits;
-/// it is spread over the master system's active emitters (`min(count *
-/// usMaxFullEmitters, count * active)` divided by the active count, capped
-/// by the word at `011afa9c`; at least 1, then over all of them). Each
-/// particle's age (`end - n / rate`) goes into `m_kParticleAges`
-/// (`00c1c240`), then each emitter system from the master system's iterator
-/// ([`fn_00c5ce40`]) that lacks bit 0 of +0x30 gets the emitter (vtable
-/// +0xAC: set the system; +0x50 takes the system's `float` at +0x64) and
-/// emits (vtable +0xA4 with the age, the per-emitter count and the ages);
-/// the emitter's system and +0x50 value are put back at the end.
+/// Dispatch particle emission across the controller's targets.
 #[allow(clippy::too_many_arguments)]
 pub fn bs_psys_multi_target_emitter_ctlr_emit_particles(
     e: &mut Engine,
@@ -386,10 +353,8 @@ pub fn bs_psys_multi_target_emitter_ctlr_emit_particles(
 
 // Typed from 00c5cbb0
 // Translation incomplete: 00c5cbb0 - the C++ exception unwinding frame (FS:[0], handler 00f2fd09) is not translated
-/// The class's `CreateObject` (`cdecl`, no words; no Xbox PDB name): a
-/// 0x64-byte block (`00aa13e0`) constructed by [`fn_00c5c400`], or null
-/// when the allocation fails. The exception-unwinding frame is not
-/// translated.
+/// Create a 100-byte multi-target controller for the factory.
+/// Exception unwinding is omitted.
 pub fn fn_00c5cbb0(e: &mut Engine) -> Ptr<BSPSysMultiTargetEmitterCtlr> {
     let block = engine_core::typed_call!(crate::crt::FAMILY, 0x00aa_13e0, crate::crt::ni_file::allocate(e,crate::word_as(0x64u32)); registers 0x64u32).u32();
     if block != 0 {
@@ -400,10 +365,7 @@ pub fn fn_00c5cbb0(e: &mut Engine) -> Ptr<BSPSysMultiTargetEmitterCtlr> {
 }
 
 // Typed from 00c5cc30
-/// `BSPSysMultiTargetEmitterCtlr::LoadBinary` (Xbox PDB, matched by the
-/// engine map; `thiscall`, one word: the stream):
-/// `NiPSysEmitterCtlr::LoadBinary`, `usMaxFullEmitters` (at least 1) and the
-/// master system's link id (`NiStream::ResolveLinkID`).
+/// Load the master link and enforce a minimum emitter limit of one.
 pub fn bs_psys_multi_target_emitter_ctlr_load_binary(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -439,10 +401,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_load_binary(
 }
 
 // Typed from 00c5ce10
-/// `BSPSysMultiTargetEmitterCtlr::_scalar_deleting_destructor_` (Xbox PDB,
-/// matched by the engine map; `thiscall`, one word: flags): the destructor
-/// ([`fn_00c5c440`]), then with flag bit 0 the 0x64-byte block is freed
-/// (`00aa1460`). Returns `this`.
+/// Destroy the controller before the optional 100-byte release.
 pub fn bs_psys_multi_target_emitter_ctlr_scalar_deleting_destructor(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -460,10 +419,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_scalar_deleting_destructor(
 }
 
 // Typed from 00c5ce40
-/// The master particle system's next emitter object (`thiscall` on the
-/// `BSMasterParticleSystem`; no Xbox PDB name): the item (+8) of the node at
-/// `FirstEmitterObjIter` (+0xC0), which moves to the next node, back to the
-/// list's head (+0xAC) at the end.
+/// Select the next emitter object from the master system.
 pub fn fn_00c5ce40(e: &mut Engine, master: Ptr) -> u32 {
     let iterator = master.addr() + 0xc0;
     let node = e.mem.u32(iterator);
@@ -479,12 +435,7 @@ pub fn fn_00c5ce40(e: &mut Engine, master: Ptr) -> u32 {
 }
 
 // Typed from 00c1beb0
-/// Resizes an `NiTSet<float, NiTMallocInterface<float>>` (`thiscall`, one
-/// word: the new allocated count; the engine map's name for this body,
-/// `NiTSet<..>::Add`, does not match it): unless the count is unchanged,
-/// allocates `count` `float`s (none for 0; `00aa1070`), copies the used
-/// ones (through the x87 stack), frees the old block (`00aa10f0`) and stores
-/// the block (+0) and the count (+4).
+/// Resize the float set's backing allocation.
 pub fn fn_00c1beb0(e: &mut Engine, this: Ptr, count: u32) {
     let set = this.addr();
     if count == e.mem.u32(set + 4) {
@@ -531,9 +482,7 @@ const MAX_FULL_EMITTERS_LABEL: u32 = 0x010c_2e48;
 
 // Typed from 00c5ca90
 // Translation incomplete: 00c5ca90 - the C++ exception-unwinding frame (FS:[0] chain, handler at 00f2fcdf, state variable) is not translated
-/// `BSPSysMultiTargetEmitterCtlr::CreateClone` (Xbox PDB, engine map): allocates 0x64
-/// bytes, constructs a controller in it when that succeeds (`00c5c400`), copies the
-/// members into it (`00c5cb20`; into address 0 when the allocation failed) and returns it.
+/// Build a multi-target controller clone in fresh storage.
 pub fn bs_psys_multi_target_emitter_ctlr_create_clone(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -550,9 +499,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_create_clone(
 }
 
 // Typed from 00c5cb20
-/// Unnamed in the engine map (`thiscall`, `(destination, cloning)`, the member copy
-/// `CreateClone` uses): `NiPSysEmitterCtlr`'s member copy (`00c1bd30`), then
-/// `usMaxFullEmitters` copied (the master system is not).
+/// Transfer emitter controller fields into the clone destination.
 pub fn fn_00c5cb20(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -578,11 +525,7 @@ pub fn fn_00c5cb20(
 }
 
 // Typed from 00c5cb50
-/// `BSPSysMultiTargetEmitterCtlr::ProcessClone` (Xbox PDB, engine map):
-/// `NiPSysEmitterCtlr::ProcessClone`, then through the cloning process's object map
-/// (`00a53c30`, one local starting at 0) the clone of this controller and, into the same
-/// local, the clone of the master system, which the controller's clone takes as its
-/// master. A master without a clone leaves the local holding the controller's clone.
+/// Remap the master system through the cloning context.
 pub fn bs_psys_multi_target_emitter_ctlr_process_clone(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -633,8 +576,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_process_clone(
 }
 
 // Typed from 00c5ccb0
-/// `BSPSysMultiTargetEmitterCtlr::RegisterStreamables` (Xbox PDB, engine map): whether
-/// `NiPSysEmitterCtlr::RegisterStreamables` succeeded.
+/// Propagate the base emitter controller's registration status.
 pub fn bs_psys_multi_target_emitter_ctlr_register_streamables(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -654,9 +596,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_register_streamables(
 }
 
 // Typed from 00c5cce0
-/// `BSPSysMultiTargetEmitterCtlr::SaveBinary` (Xbox PDB, engine map):
-/// `NiPSysEmitterCtlr::SaveBinary`, `usMaxFullEmitters` (`00a303a0`), then the master
-/// system's link (the stream's vtable slot 0x30).
+/// Save the emitter limit and master link after base data.
 pub fn bs_psys_multi_target_emitter_ctlr_save_binary(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -685,9 +625,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_save_binary(
 }
 
 // Typed from 00c5cd20
-/// `BSPSysMultiTargetEmitterCtlr::IsEqual` (Xbox PDB, engine map):
-/// `NiPSysEmitterCtlr::IsEqual`, and when that holds, whether the master systems and
-/// `usMaxFullEmitters` are equal.
+/// Compare the master system and emitter limit after base equality.
 pub fn bs_psys_multi_target_emitter_ctlr_is_equal(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,
@@ -714,10 +652,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_is_equal(
 }
 
 // Typed from 00c5cd80
-/// `BSPSysMultiTargetEmitterCtlr::GetViewerStrings` (Xbox PDB, engine map):
-/// `NiPSysEmitterCtlr::GetViewerStrings`, then the class name, `"Master Particle System"`
-/// with the master system and `"Max Full Emitters"` with `usMaxFullEmitters`, each added to
-/// the list.
+/// Include the master system in the controller's viewer output.
 pub fn bs_psys_multi_target_emitter_ctlr_get_viewer_strings(
     e: &mut Engine,
     this: Ptr<BSPSysMultiTargetEmitterCtlr>,

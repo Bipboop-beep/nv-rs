@@ -36,17 +36,7 @@ fn whole_ticks(value: f32) -> u32 {
     u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 // Typed from 00aa4ee0
-/// `BSTimer` step (the engine map gives no name; the body is the timer's
-/// per-frame update, `now` being the current millisecond tick): computes
-/// `fDelta` from the time since `iLastTime`.
-///
-/// Disabled timer: `fDelta` is 0. With `fClamp` 0 (real time) the elapsed
-/// milliseconds (1 and `bZeroDelta` set when none passed, otherwise at most
-/// 166) are lifted to at least 10 by sleeping the difference. With a
-/// non-zero `fClamp` the clamp is added to the remainder, whole milliseconds
-/// move `iLastTime` and the fraction stays in `fClampRemainder`. The step in
-/// seconds goes to `fDeltaUnmodified`, and `fDelta` is that times
-/// `fGlobalTimeMultiplier`.
+/// Advance the frame timer and update elapsed time.
 pub fn fn_00aa4ee0(e: &mut Engine, this: Ptr<BSTimer>, now: u32) {
     if e.get(this, BSTimer::cDisableCounter) != 0 {
         e.set(this, BSTimer::fDelta, 0.0);
@@ -109,9 +99,7 @@ pub fn fn_00aa4ee0(e: &mut Engine, this: Ptr<BSTimer>, now: u32) {
 }
 
 // Typed from 00aa50a0
-/// `BSTimer::Disable` (engine map; `ECX` only): counts the disable counter up (a byte,
-/// wrapping); when it was zero, `iLastTime` and `iFirstTime` become `GetTickCount()` minus
-/// themselves (saving the times relative to now, which `Enable` turns back).
+/// Increment the byte tracking nested timer disables.
 pub fn bs_timer_disable(e: &mut Engine, this: Ptr<BSTimer>) {
     let counter = e.get(this, BSTimer::cDisableCounter);
     e.set(this, BSTimer::cDisableCounter, counter.wrapping_add(1));
@@ -137,13 +125,7 @@ const GET_TICK_COUNT_IMPORT: u32 = 0x00fd_f060;
 const USE_TARGET: u32 = 0x1c;
 
 // Typed from 00aa4db0
-/// `BSTimer::SetGlobalTimeMultiplier` (Xbox PDB; `thiscall`, `RET 8`: the float `value`
-/// as its bits and a byte `immediate`): the target (`011ac3a4`) becomes `value`. With
-/// `bUseGlobalTimeMultiplierTarget` set, `fGlobalTimeMultiplier` follows only when
-/// `immediate` is set. Without it, when the multiplier differs from `value` (`FUCOMPP`,
-/// unordered counts as different) `fDelta` is divided by the old multiplier, the
-/// multiplier becomes `value` and `fDelta` is multiplied by it. Every copy goes through the
-/// x87 stack.
+/// Set the global time scale target and apply the configured transition policy.
 pub fn bs_timer_set_global_time_multiplier(
     e: &mut Engine,
     this: Ptr<BSTimer>,
@@ -210,9 +192,7 @@ pub fn fn_00aa4e40(e: &mut Engine) {
 }
 
 // Typed from 00aa5040
-/// `BSTimer::Enable` (Xbox PDB; `ECX` only): with a non-zero disable counter, counts it
-/// down; when it reaches zero, `iLastTime` and `iFirstTime` become `GetTickCount()` minus
-/// themselves (turning the times saved by `Disable` back into tick values).
+/// Refresh the time baseline when the last disable is lifted.
 pub fn bs_timer_enable(e: &mut Engine, this: Ptr<BSTimer>) {
     let counter = e.get(this, BSTimer::cDisableCounter);
     if counter == 0 {

@@ -11,10 +11,7 @@ const DIVISOR: u32 = 0x0101_7b70;
 const RESULT: u32 = 0x011a_c39c;
 
 // Typed from 00aa4d50
-/// Unnamed in the engine map: no parameters. Reads the performance-counter frequency into a
-/// 64-bit local, converts it as a signed integer to floating point, divides by the `double` at
-/// `01017b70` and stores the quotient as a `float` at `011ac39c`. Computed in `f64`, rounded
-/// to `f32` at the store.
+/// Read the system performance counter frequency.
 pub fn fn_00aa4d50(e: &mut Engine) {
     let frequency = e.with_stack(8, |e, local| {
         e.call(QUERY_PERFORMANCE_FREQUENCY, &args![local]);
@@ -39,9 +36,7 @@ pub fn fn_00aa4d40(
 }
 
 // Typed from 00aa4d30
-/// Unnamed in the engine map: slot +0xc of `BSCoreMessage`'s virtual table (`010a2708`;
-/// `Assert` in the Xbox PDB's order, not confirmed); no stack words, `this` not read:
-/// answers 0.
+/// Return zero from the core message hook at offset 0xc.
 pub fn fn_00aa4d30(_e: &mut Engine, _this: Ptr) -> u32 {
     0
 }

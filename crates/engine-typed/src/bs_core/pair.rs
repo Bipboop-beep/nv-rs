@@ -4,9 +4,7 @@
 use engine_core::prelude::*;
 
 // Typed from 00aa5fc0
-/// Unnamed in the engine map: clears the two words at `this` and returns
-/// `this` (a two-word constructor; `CombatCoverMap`'s constructor builds its
-/// +0x14 member with it).
+/// Initialize both lock words to zero.
 pub fn fn_00aa5fc0(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), 0);
     e.mem.set_u32(this.addr() + 4, 0);
@@ -20,11 +18,7 @@ const INTERLOCKED_COMPARE_EXCHANGE: u32 = 0x00fd_f1bc;
 const SLEEP: u32 = 0x00fd_f104;
 
 // Typed from 00aa5ff0
-/// Unnamed in the engine map: a lock's enter on the two words `00aa5fc0` clears
-/// (`thiscall`, no stack words): when the second word is the calling thread's id the count
-/// (first word) goes up by one; otherwise it raises the count's low 28 bits by one with
-/// `InterlockedCompareExchange`, calling `Sleep(0)` and reading the count again until the
-/// exchange finds the value it expected. The owner word is not written here.
+/// Acquire the two-word lock for the calling thread.
 pub fn fn_00aa5ff0(e: &mut Engine, this: Ptr) {
     let lock = this.addr();
     let thread = e.call(GET_CURRENT_THREAD_ID, &args![]).u32();

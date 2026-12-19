@@ -37,13 +37,7 @@ const SUB_BUCKETS: u32 = 0x2058; // pSubBuckets: 16 of 8 bytes
 const CRITICAL_SECTION: u32 = 0x20d8; // CriticalSectionO
 
 // Typed from 00aa8ca0
-/// `AbstractHeap::AbstractHeap(size, initial_size, name, page_size)` (the
-/// class by its vtable): the `IMemoryHeap` then the `AbstractHeap` vtable;
-/// `pName`, `iDefaultAlignment` = 4, `iPageSize`, `MemHeapSize`,
-/// `iInitialSize` and `iCurrentSize` (both `initial_size`); the nine words
-/// +0x20..+0x40 cleared; the critical section initialized;
-/// `MinFreeBlockSize` = 0x10 (8 + 8); the delayed-free fields cleared.
-/// Returns `this`.
+/// Initialize heap sizing, name and synchronization state.
 pub fn abstract_heap_construct(
     e: &mut Engine,
     this: Ptr,
@@ -72,9 +66,7 @@ pub fn abstract_heap_construct(
 }
 
 // Typed from 00aa8da0
-/// `AbstractHeap::~AbstractHeap` (the class by its vtable): deletes the
-/// critical section between restoring the `AbstractHeap` and the
-/// `IMemoryHeap` vtables.
+/// Delete the heap lock during destruction.
 pub fn abstract_heap_destruct(e: &mut Engine, this: Ptr) {
     let at = this.addr();
     e.mem.set_u32(at, ABSTRACT_HEAP_VTABLE);
@@ -83,12 +75,7 @@ pub fn abstract_heap_destruct(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aa8dd0
-/// The heap set-up (`thiscall`): gets the heap's memory from its vtable
-/// slot `+0x30` (given `MemHeapSize` and `iCurrentSize`) into `pMemHeap`,
-/// exiting the process (`_exit(0)`) when there is none; points
-/// `pLastSmallList` at the last small list (+0x203c); gives each of the 16
-/// sub-buckets a zero count and the address of its first small list (64
-/// lists apart); clears the 0x400 small lists and the large list.
+/// Request backing memory from the heap implementation.
 pub fn fn_00aa8dd0(e: &mut Engine, this: Ptr) {
     let at = this.addr();
     let size = e.mem.u32(at + MEM_HEAP_SIZE);
@@ -133,10 +120,7 @@ pub fn fn_00aa8dd0(e: &mut Engine, this: Ptr) {
 }
 
 // Typed from 00aa8ea0
-/// The heap tear-down (`thiscall`): empties each of the 0x400 small free
-/// lists and then the large one by removing their second word's block
-/// (`00aa9e50(list, block)`) until it is null, hands `pMemHeap` to the
-/// heap's vtable slot `+0x34`, and clears `pMemHeap` and `MemHeapSize`.
+/// Drain all 1024 small free lists during heap shutdown.
 pub fn fn_00aa8ea0(e: &mut Engine, this: Ptr) {
     let at = this.addr();
     for index in 0..0x400u32 {
