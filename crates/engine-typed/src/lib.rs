@@ -21,6 +21,8 @@ pub mod anim_keys;
 pub mod animation;
 pub mod archives;
 pub mod audio;
+pub mod bs_audio;
+pub mod bs_core;
 pub mod cell_refs;
 pub mod collision;
 pub mod crt;
@@ -39,6 +41,7 @@ pub mod game_update;
 pub mod garbage;
 pub mod geometry;
 pub mod havok;
+pub mod io_tasks;
 pub mod hud;
 pub mod interface;
 pub mod lights;
@@ -136,7 +139,7 @@ macro_rules! image {
 /// its tests read (a family left out here is never registered; the repository hygiene test
 /// `every_declared_family_is_provided` finds a `pub static .. : Family` of any crate that no list
 /// or `provide` call names).
-pub static FAMILIES: [&engine_core::typed::Family; 50] = [
+pub static FAMILIES: [&engine_core::typed::Family; 53] = [
     &crate::lockfree::LOCKFREE,
     &crate::culling::CULLING,
     &crate::pathing::PATHING,
@@ -187,6 +190,9 @@ pub static FAMILIES: [&engine_core::typed::Family; 50] = [
     &crate::sky::SKY,
     &crate::wrapped::WRAPPED,
     &crate::refr_3d::REFR_3D,
+    &crate::io_tasks::IO_TASKS,
+    &crate::bs_core::BS_CORE,
+    &crate::bs_audio::BS_AUDIO,
 ];
 
 /// This crate's part in `Engine::new`, as the `engine` facade takes each engine crate's: it
@@ -212,7 +218,7 @@ mod tests {
     use engine_core::typed::{parse_switch, Family, Mode};
 
     /// This crate's families, in the order `units::funcs` provides them.
-    fn families() -> [&'static Family; 50] {
+    fn families() -> [&'static Family; 53] {
         crate::FAMILIES
     }
 
@@ -290,7 +296,10 @@ mod tests {
                 "door_lock",
                 "sky",
                 "wrapped",
-                "refr_3d"
+                "refr_3d",
+                "io_tasks",
+                "bs_core",
+                "bs_audio"
             ]
         );
         let defaults = parse_switch(None, &families).unwrap();

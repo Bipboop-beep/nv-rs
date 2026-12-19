@@ -204,8 +204,19 @@ pub static SCENE: Family = Family {
 
 /// The family's functions, by exe address.
 #[rustfmt::skip]
+pub mod bsblastnode;
+pub mod bsbound;
+pub mod bsdamagestage1;
+pub mod bsdebrisnode;
+pub mod bsdecalpvextradata;
+pub mod bsfurnituremarker;
+pub mod bsrangenode;
+pub mod bsreference;
+pub mod bsscenegraph;
+pub mod bsscissortrishape;
+
 fn funcs() -> Vec<(u32, AbiFn)> {
-    vec![
+    let mut functions = vec![
         entry!(0x00a5_9f90, walk::object_update_downward(Ptr<NiAVObject>, Ptr, u32)),
         entry!(0x00b4_ded0, walk::fade_update_downward(Ptr<NiNode>, u32, u32)),
         entry!(0x00c1_ad90, walk::particles_update_downward(Ptr<NiAVObject>, Ptr, u32)),
@@ -575,5 +586,16 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x004a_99d0, string_maps::cell_map_base_destruct(Ptr)),
         entry!(0x004b_0910, clone_pool::make_clones(Ptr, Ptr, u32)),
         entry!(0x004b_0c80, clone_pool::construct(Ptr) -> Ptr),
-    ]
+    ];
+    functions.extend(bsblastnode::registrations());
+    functions.extend(bsbound::registrations());
+    functions.extend(bsdamagestage1::registrations());
+    functions.extend(bsdebrisnode::registrations());
+    functions.extend(bsdecalpvextradata::registrations());
+    functions.extend(bsfurnituremarker::registrations());
+    functions.extend(bsrangenode::registrations());
+    functions.extend(bsreference::registrations());
+    functions.extend(bsscenegraph::registrations());
+    functions.extend(bsscissortrishape::registrations());
+    functions
 }

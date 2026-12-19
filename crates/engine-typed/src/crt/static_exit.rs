@@ -75,11 +75,10 @@ fn drop_pref_setting(e: &mut Engine, setting: u32) {
 }
 
 fn drop_map(e: &mut Engine, map: u32, derived: u32, base: u32) {
-    const DESTROY_MAP: u32 = 0x00ae_91f0;
     const BUCKETS: u32 = 8;
     for vtable in [derived, base] {
         e.mem.set_u32(map, vtable);
-        e.call(DESTROY_MAP, &args![map]);
+        engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ae_91f0, crate::bs_audio::audio_maps::fn_00ae91f0(e,crate::word_as(map)));
     }
     let buckets = e.mem.u32(map + BUCKETS);
     engine_core::typed_call!(

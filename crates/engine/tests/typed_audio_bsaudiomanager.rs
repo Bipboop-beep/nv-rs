@@ -844,6 +844,7 @@ fn bsaudiomanager_00ad9060() {
             e.mem.set_u32(MANAGER_GUARD, guard);
             vec![]
         })
+        .goes_by_address(&[0x00ae_7510, 0x00ae_7b40, 0x00ae_7bc0, 0x00ae_7c40])
         .run()
         .assert_same();
     }
@@ -861,6 +862,7 @@ fn bsaudiomanager_00ad90e0() {
         let this = e.new_object::<BSAudioManager>();
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_7510, 0x00ae_7b40, 0x00ae_7bc0, 0x00ae_7c40])
     .run()
     .assert_same();
 }
@@ -890,6 +892,7 @@ fn bsaudiomanager_00ad93f0() {
         vec![this.addr()]
     })
     .goes_by_address(&[0x00aa_10f0])
+    .goes_by_address(&[0x00ae_8370, 0x00ae_91f0, 0x00ae_7550])
     .run()
     .assert_same();
 }
@@ -908,6 +911,7 @@ fn bsaudiomanager_00ad9640() {
         e.mem.set_u8(AUDIO_ENABLED_SETTING, c.word(0) as u8);
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_8650, 0x00ae_75f0, 0x00ae_77d0])
     .run()
     .assert_same();
 }
@@ -952,6 +956,7 @@ fn bsaudiomanager_00ad9870() {
         e.set(this, BSAudioManager::pPauseEntries, block);
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_91f0, 0x00ae_a100, 0x00ae_76b0, 0x00ae_89f0, 0x00ae_8770, 0x00ae_8a40, 0x00ae_8830, 0x00ae_8af0])
     .run()
     .assert_same();
 }
@@ -1020,6 +1025,7 @@ fn bsaudiomanager_00adad60() {
         e.mem.set_u8(this.addr() + 0x24 + 4, c.word(0) as u8);
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_76b0])
     .run()
     .assert_same();
 }
@@ -1050,6 +1056,7 @@ fn bsaudiomanager_00adad80() {
         e.mem.set_u32(message + 0x10, object);
         vec![this.addr(), message]
     })
+    .goes_by_address(&[0x00ae_75f0])
     .run()
     .assert_same();
 }
@@ -1069,6 +1076,7 @@ fn bsaudiomanager_00adaf80() {
         e.mem.set_u8(this.addr() + 0x34 + 4, c.word(0) as u8);
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_76b0])
     .run()
     .assert_same();
 }
@@ -1099,6 +1107,7 @@ fn bsaudiomanager_00adafa0() {
         e.mem.set_u32(message + 0x10, object);
         vec![this.addr(), message]
     })
+    .goes_by_address(&[0x00ae_75f0])
     .run()
     .assert_same();
 }
@@ -1157,6 +1166,7 @@ fn bsaudiomanager_00adb1a0() {
             c.f32(7).to_bits(),
         ]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -1180,6 +1190,7 @@ fn bsaudiomanager_00adb3e0() {
         }
         vec![this.addr(), c.word(0), c.word(1)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -1205,6 +1216,7 @@ fn bsaudiomanager_00adb4e0() {
         }
         vec![this.addr(), c.word(0), c.word(1), 0xdead]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -1225,6 +1237,7 @@ fn bsaudiomanager_00adc670() {
         }
         vec![this.addr(), c.word(0), c.word(1)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -1374,6 +1387,7 @@ fn bsaudiomanager_00ad9f30() {
         }
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00aa_6430, 0x00aa_6550, 0x00aa_6540])
     .run()
     .assert_same();
 }
@@ -1397,6 +1411,7 @@ fn bsaudiomanager_00ada020() {
         }
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -1420,6 +1435,7 @@ fn bsaudiomanager_00ada0f0() {
         }
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0, 0x00aa_64f0])
     .run()
     .assert_same();
 }
@@ -1441,6 +1457,7 @@ fn bsaudiomanager_00ada1d0() {
         e.mem.set_u8(AUDIO_OBJECT + 4, 0);
         vec![this.addr(), 0xdead]
     })
+    .goes_by_address(&[0x00ae_a100, 0x00ae_76b0])
     .run()
     .assert_same();
 }
@@ -1473,6 +1490,7 @@ fn bsaudiomanager_00ada330() {
         }
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_91f0])
     .run()
     .assert_same();
 }
@@ -1568,6 +1586,7 @@ fn bsaudiomanager_00ada5d0() {
         e.mem.set_f32(0x0101_2054, -1.0);
         vec![this.addr(), id, sound]
     })
+    .goes_by_address(&[0x00ae_89f0, 0x00ae_8770, 0x00ae_7920, 0x00ae_8af0, 0x00ae_9cf0, 0x00ae_9d10, 0x00ae_88c0, 0x00ae_8830, 0x00ae_8a40])
     .run()
     .assert_same();
 }
@@ -1595,6 +1614,7 @@ fn bsaudiomanager_00add570() {
         precache_audio(e, this.addr(), callback_answers);
         vec![this.addr(), name, flags]
     })
+    .goes_by_address(&[0x00ae_9d80, 0x00ae_9d50])
     .run()
     .assert_same();
 }
@@ -1617,6 +1637,7 @@ fn bsaudiomanager_00add630() {
         precache_audio(e, this.addr(), callback_answers);
         vec![this.addr(), 0x1234, flags]
     })
+    .goes_by_address(&[0x00ae_9d80, 0x00ae_9d50])
     .run()
     .assert_same();
 }
@@ -1650,6 +1671,7 @@ fn bsaudiomanager_00add6f0() {
         };
         vec![this.addr(), name, c.word(1), c.word(2)]
     })
+    .goes_by_address(&[0x00ae_9d80, 0x00ae_9d50])
     .run()
     .assert_same();
 }
@@ -1881,6 +1903,7 @@ fn bsaudiomanager_00addc00() {
         e.register(0x00ff_2300, |_, _| Ret::default());
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_a100, 0x00ae_76b0])
     .run()
     .assert_same();
 }
@@ -1893,7 +1916,6 @@ fn bsaudiomanager_00addc70() {
     ))
     .manager_world()
     // ProcessMessage is a translation: it runs on both sides.
-    .translation_calls_plainly(&[0x00ad_f080])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6, 7])])
     .setup(|e, c| {
         world(e);
@@ -1934,7 +1956,6 @@ fn bsaudiomanager_00adddd0() {
     ))
     .manager_world()
     // The moving-reference getter and the moving sounds are translations: both sides run them.
-    .translation_calls_plainly(&[0x00ae_7ee0, 0x00ae_7e60])
     .inputs(&[
         Input::Of(&[0, 1, 2, 3, 4, 5, 6]),
         Input::Of(&[0, 0x901, 0x10001, 0x2010, 0x2810, 0x10, 0x800]),
@@ -1999,7 +2020,6 @@ fn bsaudiomanager_00adea90() {
     ))
     .manager_world()
     // The moving-reference getter is a translation: both sides run it.
-    .translation_calls_plainly(&[0x00ae_7ee0])
     .inputs(&[Input::Of(&[0, 1, 2, 3, 4, 5, 6])])
     .setup(|e, c| {
         let this = queue_world(e);
@@ -2051,6 +2071,7 @@ fn bsaudiomanager_00adb590() {
         let this = queued(e, c.word(1));
         vec![this.addr(), c.word(0)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2067,6 +2088,7 @@ fn bsaudiomanager_00adb610() {
         let this = queued(e, c.word(1));
         vec![this.addr(), c.word(0)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2098,6 +2120,7 @@ fn bsaudiomanager_00adb690() {
         };
         vec![this.addr(), object, c.f32(1).to_bits(), c.word(2)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2122,6 +2145,7 @@ fn bsaudiomanager_00adb720() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1) & 0xffff]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2139,6 +2163,7 @@ fn bsaudiomanager_00adb7c0() {
         e.mem.set_f64(0x0101_7b70, 1000.0);
         vec![this.addr(), c.word(0), c.f32(1).to_bits()]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2160,6 +2185,7 @@ fn bsaudiomanager_00adb850() {
         e.mem.set_f64(0x0101_7b70, 1000.0);
         vec![this.addr(), c.word(0), c.f32(1).to_bits()]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2176,6 +2202,7 @@ fn bsaudiomanager_00adb8e0() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1) & 0xff]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2221,6 +2248,7 @@ fn bsaudiomanager_00adb970() {
             c.f32(3).to_bits(),
         ]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2243,6 +2271,7 @@ fn bsaudiomanager_00adb9f0() {
             c.f32(3).to_bits(),
         ]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2265,6 +2294,7 @@ fn bsaudiomanager_00adba70() {
             c.f32(2).to_bits(),
         ]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2294,6 +2324,7 @@ fn bsaudiomanager_00adbb30() {
             value.wrapping_add(4) & 0xffff,
         ]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_7990, 0x00ae_86d0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2310,6 +2341,7 @@ fn bsaudiomanager_00adbec0() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1) & 0xffff]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2343,6 +2375,7 @@ fn bsaudiomanager_00adbf50() {
         let this = queued(e, c.word(1));
         vec![this.addr(), c.word(0)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2364,6 +2397,7 @@ fn bsaudiomanager_00adbfd0() {
         let this = queued(e, c.word(3));
         vec![this.addr(), c.word(0), c.word(1), c.word(2)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2380,6 +2414,7 @@ fn bsaudiomanager_00adc050() {
         let this = queued(e, c.word(3));
         vec![this.addr(), c.word(0), c.word(1), c.word(2)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2397,6 +2432,7 @@ fn bsaudiomanager_00adc0d0() {
         e.mem.set_f64(0x0101_7b70, 1000.0);
         vec![this.addr(), c.word(0), c.f32(1).to_bits()]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2421,6 +2457,7 @@ fn volume_change_reaches_the_audio_managers_queue() {
             .set_u8(AUDIO_OBJECT + ENABLED, u8::from(case.word(0) != 0));
         vec![AUDIO_OBJECT]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2437,6 +2474,7 @@ fn bsaudiomanager_00adc160() {
         let this = queued(e, c.word(0));
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2462,6 +2500,7 @@ fn bsaudiomanager_00adc1e0() {
         };
         vec![this.addr(), c.word(0), object]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2478,6 +2517,7 @@ fn bsaudiomanager_00adc260() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2494,6 +2534,7 @@ fn bsaudiomanager_00adc2e0() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1) & 0xff]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2510,6 +2551,7 @@ fn bsaudiomanager_00adc360() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2526,6 +2568,7 @@ fn bsaudiomanager_00adc3e0() {
         let this = queued(e, c.word(1));
         vec![this.addr(), c.word(0)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2542,6 +2585,7 @@ fn bsaudiomanager_00adc460() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2563,6 +2607,7 @@ fn bsaudiomanager_00adc4e0() {
         let this = queued(e, c.word(3));
         vec![this.addr(), c.word(0), c.word(1) & 0xff, c.word(2) & 0xff]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2579,6 +2624,7 @@ fn bsaudiomanager_00adc560() {
         let this = queued(e, c.word(3));
         vec![this.addr(), c.word(0), c.word(1), c.word(2)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2595,6 +2641,7 @@ fn bsaudiomanager_00adc5f0() {
         let this = queued(e, c.word(3));
         vec![this.addr(), c.word(0), c.word(1), c.word(2)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2619,6 +2666,7 @@ fn bsaudiomanager_00adca20() {
         let this = queued(e, c.word(3));
         vec![this.addr(), c.word(0), c.word(1), c.word(2)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2635,6 +2683,7 @@ fn bsaudiomanager_00adcaa0() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2651,6 +2700,7 @@ fn bsaudiomanager_00adcb20() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1) & 0xff]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2667,6 +2717,7 @@ fn bsaudiomanager_00adcc10() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1) & 0xff]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2683,6 +2734,7 @@ fn bsaudiomanager_00adcd00() {
         let this = queued(e, c.word(2));
         vec![this.addr(), c.word(0), c.word(1)]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2712,6 +2764,7 @@ fn bsaudiomanager_00adef80() {
             c.f32(2).to_bits(),
         ]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }
@@ -2730,6 +2783,7 @@ fn bsaudiomanager_00adeff0() {
         e.mem.set_u8(this.addr() + 0x175, c.word(1) as u8);
         vec![this.addr(), c.word(0) & 0xff]
     })
+    .goes_by_address(&[0x00ae_76b0])
     .run()
     .assert_same();
 }

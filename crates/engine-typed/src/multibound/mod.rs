@@ -96,8 +96,12 @@ image! {
 
 /// The family's functions, by exe address.
 #[rustfmt::skip]
+pub mod bsmultibound;
+pub mod bsmultiboundaabb;
+pub mod bsmultiboundcapsule;
+
 fn funcs() -> Vec<(u32, AbiFn)> {
-    vec![
+    let mut functions = vec![
         entry!(0x0045_b070, pass::add(Ptr<TES>, u32)),
         entry!(0x0045_bc80, pass::remove(Ptr<TES>, u8, u8)),
         entry!(0x00b5_bbe0, occlusion::add_object(Ptr<ShadowSceneNode>, u32, u32, u32, u32, u32)),
@@ -212,5 +216,9 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00c3_a610, room::get_rtti(Ptr) -> u32),
         entry!(0x00c3_a640, room::allocate(Ptr, u32) -> u32),
         entry!(0x00c3_a670, room::reallocate(Ptr, u32, u32) -> u32),
-    ]
+    ];
+    functions.extend(bsmultibound::registrations());
+    functions.extend(bsmultiboundaabb::registrations());
+    functions.extend(bsmultiboundcapsule::registrations());
+    functions
 }

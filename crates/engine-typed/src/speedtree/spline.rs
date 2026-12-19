@@ -54,7 +54,6 @@ const VECTOR_FLOAT_PUSH_BACK: u32 = 0x0065_78e0;
 const VECTOR_LENGTH_ERROR: u32 = 0x00b0_fb80;
 /// `CVec`'s destructor (`thiscall`, `00aa7830`): does nothing; the linker
 /// shares it with other empty destructors.
-const TRIVIAL_DESTRUCTOR: u32 = 0x00aa_7830;
 
 /// The static `CIdvRandom` of `Evaluate`, its init flag and its atexit
 /// destructor.
@@ -740,8 +739,8 @@ fn add_point_in_frame(
             0x00b3_9100,
             cvec_vector_push_back(e, Ptr::new(spline_points), Ptr::new(handle))
         );
-        e.call(TRIVIAL_DESTRUCTOR, &args![handle]);
-        e.call(TRIVIAL_DESTRUCTOR, &args![scaled]);
+        engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(handle)));
+        engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(scaled)));
 
         let scaled = frame + 0x1fc;
         let scaled = typed_call!(
@@ -767,8 +766,8 @@ fn add_point_in_frame(
             0x00b3_9100,
             cvec_vector_push_back(e, Ptr::new(spline_points), Ptr::new(handle))
         );
-        e.call(TRIVIAL_DESTRUCTOR, &args![handle]);
-        e.call(TRIVIAL_DESTRUCTOR, &args![scaled]);
+        engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(handle)));
+        engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(scaled)));
     }
     typed_call!(
         FAMILY,
@@ -787,8 +786,8 @@ fn add_point_in_frame(
     );
     let length_slot = frame + 0x294;
     e.call(VECTOR_FLOAT_PUSH_BACK, &args![lengths, length_slot]);
-    e.call(TRIVIAL_DESTRUCTOR, &args![new_tangent]);
-    e.call(TRIVIAL_DESTRUCTOR, &args![new_point]);
+    engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(new_tangent)));
+    engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(new_point)));
 }
 
 /// Builds the table of `count` evenly spaced samples (identified from the
@@ -829,7 +828,7 @@ fn resample_in_frame(e: &mut Engine, this: Ptr<CIdvBezierSpline>, count: u32, fr
         0x00b3_9490,
         cvec_vector_resize(e, Ptr::new(local), count, blank_value)
     );
-    e.call(TRIVIAL_DESTRUCTOR, &args![blank]);
+    engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(blank)));
 
     let mut i = 0u32;
     while i < count {
@@ -844,7 +843,7 @@ fn resample_in_frame(e: &mut Engine, this: Ptr<CIdvBezierSpline>, count: u32, fr
         check_index(e, i, element_count(e, local, 0x18));
         let destination = cvec_element(e, local, i);
         copy_cvec(e, point, destination);
-        e.call(TRIVIAL_DESTRUCTOR, &args![result]);
+        engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(result)));
         i = i.wrapping_add(1);
     }
 
@@ -866,7 +865,7 @@ fn resample_in_frame(e: &mut Engine, this: Ptr<CIdvBezierSpline>, count: u32, fr
         0x00b3_9490,
         cvec_vector_resize(e, Ptr::new(samples), count, blank_value)
     );
-    e.call(TRIVIAL_DESTRUCTOR, &args![second_blank]);
+    engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(second_blank)));
 
     let mut start = 0u32;
     let controls = this.addr() + 0x0c;
@@ -937,7 +936,7 @@ fn resample_in_frame(e: &mut Engine, this: Ptr<CIdvBezierSpline>, count: u32, fr
         check_index(e, k, element_count(e, samples, 0x18));
         let destination = cvec_element(e, samples, k);
         copy_cvec(e, sample, destination);
-        e.call(TRIVIAL_DESTRUCTOR, &args![sample]);
+        engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(sample)));
         k = k.wrapping_add(1);
     }
 
@@ -1032,14 +1031,14 @@ fn point_at_in_frame(
                 )
                 .addr();
                 copy_cvec(e, point, result);
-                e.call(TRIVIAL_DESTRUCTOR, &args![temporary]);
+                engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(temporary)));
                 found = true;
             }
             i = i.wrapping_add(1);
         }
     }
     copy_cvec(e, result, out.addr());
-    e.call(TRIVIAL_DESTRUCTOR, &args![result]);
+    engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(result)));
     out
 }
 
@@ -1192,7 +1191,7 @@ fn combine_into(
         i = i.wrapping_add(1);
     }
     copy_cvec(e, local, out.addr());
-    e.call(TRIVIAL_DESTRUCTOR, &args![local]);
+    engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(local)));
     out
 }
 
@@ -1405,7 +1404,7 @@ pub fn cvec_vector_tidy(e: &mut Engine, this: Ptr<StdVector>) {
         let last = e.mem.u32(vector + 0x10);
         let mut element = e.mem.u32(vector + 0x0c);
         while element != last {
-            e.call(TRIVIAL_DESTRUCTOR, &args![element]);
+            engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(element)));
             element = element.wrapping_add(0x18);
         }
         let buffer = e.mem.u32(vector + 0x0c);
@@ -1491,7 +1490,7 @@ fn resize_in_frame(
             )
         );
     }
-    e.call(TRIVIAL_DESTRUCTOR, &args![copy]);
+    engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(copy)));
 }
 
 /// `std::vector<CVec>::_Insert_n(where, count, value)` (identified from the
@@ -1572,7 +1571,7 @@ pub fn cvec_vector_insert_n(
             let last = e.mem.u32(vector + 0x10);
             let mut element = e.mem.u32(vector + 0x0c);
             while element != last {
-                e.call(TRIVIAL_DESTRUCTOR, &args![element]);
+                engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(element)));
                 element = element.wrapping_add(0x18);
             }
             let old_buffer = e.mem.u32(vector + 0x0c);
@@ -1649,7 +1648,7 @@ pub fn cvec_vector_insert_n(
                 element = element.wrapping_add(0x18);
             }
         }
-        e.call(TRIVIAL_DESTRUCTOR, &args![local]);
+        engine_core::typed_call!(crate::bs_core::FAMILY, 0x00aa_7830, crate::bs_core::memory_heap::fn_00aa7830(e,crate::word_as(local)));
     });
 }
 

@@ -108,8 +108,6 @@ const ROTATION_ABOUT_Z: u32 = 0x004a_0c90;
 const NAVMESH_OBSTACLE_TEST: u32 = 0x0062_c3c0;
 const AFTER_ANIMATION: u32 = 0x0056_a4a0;
 const SET_FLAG_RECURSE: u32 = 0x00ba_91a0;
-const SOUND_TEST: u32 = 0x00ad_8ce0;
-const SOUND_SET_NODE: u32 = 0x00ad_8f20;
 const LIGHT_SET_ADD: u32 = 0x004e_d8c0;
 const FORMAT: u32 = 0x0040_6d00;
 /// Overridable: called by address.
@@ -1170,9 +1168,9 @@ fn light_off_lit_water(e: &mut Engine, this: u32, frame: Ptr) {
         0x0041_8890,
         extra_data::access::sound(e, list, sound)
     );
-    if e.call(SOUND_TEST, &args![sound]).bool() {
+    if engine_core::abi::RetVal::into_ret(engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8ce0, crate::bs_audio::handle::is_valid(e,crate::word_as(sound)))).bool() {
         let node = held(e, local(frame, ROOT));
-        e.call(SOUND_SET_NODE, &args![sound, node]);
+        engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8f20, crate::bs_audio::handle::set_object_to_follow(e,crate::word_as(sound),crate::word_as(node)));
     }
     let list = extra_list(e, this);
     let mut lit = typed_call!(

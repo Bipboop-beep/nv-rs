@@ -62,7 +62,6 @@ const TILE_GET_MENU_BY_CLASS: u32 = 0x00a0_9030;
 /// `005ae3d0` (`this`, address of a card slot): adds the card to a list.
 const CARD_LIST_ADD: u32 = 0x005a_e3d0;
 /// `Controls::ClearUserActions` (`this` only).
-const CONTROLS_CLEAR_USER_ACTIONS: u32 = 0x00a2_53d0;
 /// Sets an object's local translation (`this`, x, y, z): `004bc1f0`.
 const SET_LOCAL_TRANSLATE: u32 = 0x004b_c1f0;
 /// The lift of a selected track's cards (`float` 3.0 at `01017718`).
@@ -96,7 +95,6 @@ const ANTE: u32 = 0xae8;
 /// `BSAudio::GetSoundHandleByName` (`this`, handle slot, name, flags).
 const SOUND_HANDLE_BY_NAME: u32 = 0x00ad_7550;
 /// `BSSoundHandle::Play` (`this`, one word): `00ad8830`.
-const SOUND_PLAY: u32 = 0x00ad_8830;
 /// The win and lose sounds.
 const WIN_SOUND: u32 = 0x0107_16a4;
 const LOSE_SOUND: u32 = 0x0107_1694;
@@ -364,7 +362,7 @@ fn play_sound(e: &mut Engine, name: u32) {
         let sound = e
             .call(SOUND_HANDLE_BY_NAME, &args![audio, handle, name, 0x121u32])
             .u32();
-        e.call(SOUND_PLAY, &args![sound, 0u32]);
+        engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8830, crate::bs_audio::handle::play(e,crate::word_as(sound),crate::word_as(0u32)));
         engine_core::typed_call!(
             crate::dispatch::FAMILY,
             0x0048_3710,
@@ -968,7 +966,7 @@ pub fn caravan_menu_cancel_confirm_func(e: &mut Engine) {
             0x0087_7720,
             game_update::readers::controls(e, owner)
         );
-        e.call(CONTROLS_CLEAR_USER_ACTIONS, &args![controls]);
+        engine_core::typed_call!(crate::bs_core::FAMILY, 0x00a2_53d0, crate::bs_core::xcontrols::controls_clear_user_actions(e,crate::word_as(controls)));
     } else {
         typed_call!(
             super::FAMILY,
@@ -3140,7 +3138,7 @@ fn clear_user_actions(e: &mut Engine) {
         0x0087_7720,
         game_update::readers::controls(e, owner)
     );
-    e.call(CONTROLS_CLEAR_USER_ACTIONS, &args![controls]);
+    engine_core::typed_call!(crate::bs_core::FAMILY, 0x00a2_53d0, crate::bs_core::xcontrols::controls_clear_user_actions(e,crate::word_as(controls)));
 }
 
 // Typed from 007490e0
@@ -4606,8 +4604,6 @@ const AVAILABLE_SHADOW_FORMAT: u32 = 0x0107_19dc;
 const DECK_SHADOW_WIDE_FORMAT: u32 = 0x0107_19c8;
 const AVAILABLE_SHADOW_WIDE_FORMAT: u32 = 0x0107_19b0;
 
-const SCENE_BEGIN: u32 = 0x00c4_f270;
-const SCENE_RESET: u32 = 0x00c4_f2d0;
 const RENDER_FLOAT: u32 = 0x0103_0ff4;
 const ACCUMULATE_SCENE: u32 = 0x00b6_bee0;
 
@@ -5592,7 +5588,7 @@ fn caravan_menu_render_scene_in(e: &mut Engine) {
         )
     )
     .addr();
-    e.call(SCENE_BEGIN, &args![scene, 1u32]);
+    engine_core::typed_call!(crate::culling::FAMILY, 0x00c4_f270, crate::culling::bscullingprocess::fn_00c4f270(e,crate::word_as(scene),crate::word_as(1u32)));
     let caravan_camera = typed_call!(
         leaf::FAMILY,
         0x0055_9450,
@@ -5650,7 +5646,7 @@ fn caravan_menu_render_scene_in(e: &mut Engine) {
             0x0066_b0d0,
             scene::helpers::pointer_assign(e, node, Ptr::new(0))
         );
-        e.call(SCENE_RESET, &args![scene]);
+        engine_core::typed_call!(crate::culling::FAMILY, 0x00c4_f2d0, crate::culling::bscullingprocess::fn_00c4f2d0(e,crate::word_as(scene)));
         typed_call!(
             dispatch::FAMILY,
             0x0045_cec0,

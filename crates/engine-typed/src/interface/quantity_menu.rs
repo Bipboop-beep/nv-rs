@@ -62,7 +62,6 @@ const PRINT_MESSAGE: u32 = 0x005b_5e40;
 const TILE_GET_MAXIMUM_DEPTH: u32 = 0x00a0_1530;
 const MENU_PREP_FOR_VISIBILITY: u32 = 0x00a1_dc20;
 const AUDIO_GET_SOUND_HANDLE_BY_NAME: u32 = 0x00ad_7550;
-const SOUND_HANDLE_PLAY: u32 = 0x00ad_8830;
 /// The audio object (`BSAudio::GetInstance`: the word at `011f6d98`) and the sound handle's
 /// empty destructor (`00483710`, done in place).
 const AUDIO: u32 = 0x011f_6d98;
@@ -182,7 +181,7 @@ pub fn quantity_menu_create(e: &mut Engine, count: i32, callback: u32, maximum: 
                         &args![audio, handle, POP_UP_SOUND_TEXT, 0x121u32],
                     )
                     .u32();
-                e.call(SOUND_HANDLE_PLAY, &args![found, 0u32]);
+                engine_core::typed_call!(crate::bs_audio::FAMILY, 0x00ad_8830, crate::bs_audio::handle::play(e,crate::word_as(found),crate::word_as(0u32)));
             });
             // `FCOMP double; TEST AH,0x44`: equal (and ordered) to either stacking type.
             let kind = get_float64(e, root, 0xfa7);

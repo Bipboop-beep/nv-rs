@@ -1455,7 +1455,6 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Flag])
         .setup(|e, _| {
-            e.register(0x00c3_7ec0, |_, _| Ret::default());
             vec![block(e, 0x48, &[])]
         })
         .goes_by_address(&[0x00a7_d330])
@@ -1467,8 +1466,6 @@ fn multibound_obb_members() {
         .inputs(&[Input::Of(&[0, 0x77])])
         .setup(|e, case| {
             e.register(0x00aa_13e0, |e, a| ret(e.mem.alloc(a[0])));
-            e.register(0x00c3_7ec0, |_, _| Ret::default());
-            e.register(0x00c3_7f70, |_, _| Ret::default());
             let this = obb_at(e, [1.0; 3], [2.0; 3], IDENTITY_AXIS);
             vec![this, case.word(0)]
         })
@@ -1481,7 +1478,6 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
-            e.register(0x00c3_7f70, |_, _| Ret::default());
             let this = obb_at(
                 e,
                 [1.0; 3],
@@ -1509,7 +1505,7 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Of(&[0, 0x100])])
         .setup(|e, case| {
-            for callee in [0x00c3_7fc0, 0x00c3_8050, 0x00a5_9a30, 0x00a5_9a90] {
+            for callee in [0x00a5_9a30, 0x00a5_9a90] {
                 e.register(callee, |_, _| Ret::default());
             }
             vec![block(e, 0x48, &[]), case.word(0)]
@@ -1522,7 +1518,7 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Of(&[0, 0x100])])
         .setup(|e, case| {
-            for callee in [0x00c3_7fc0, 0x00c3_8050, 0x00a5_9a30, 0x00a5_9a90] {
+            for callee in [0x00a5_9a30, 0x00a5_9a90] {
                 e.register(callee, |_, _| Ret::default());
             }
             vec![block(e, 0x48, &[]), case.word(0)]
@@ -1550,18 +1546,16 @@ fn multibound_obb_members() {
         .inputs(&[Input::Of(&[0, 1, 2])])
         .setup(|e, case| {
             let box_equal = case.word(0) != 0;
-            e.register_double(0x00c3_8090, move |_, _| u32::from(box_equal).into_ret());
-            e.register_double(0x004d_9ae0, |_, a| u32::from(a[1] == 0x224).into_ret());
             let a = obb_at(e, [0.0; 3], [0.0; 3], IDENTITY_AXIS);
-            let _b = obb_at(e, [0.0; 3], [0.0; 3], IDENTITY_AXIS);
-            vec![
-                a,
-                if case.word(0) == 2 {
-                    0x200
-                } else {
-                    0x200 + 0x24
-                },
-            ]
+            let b = obb_at(e, [if box_equal { 0.0 } else { 1.0 }; 3], [0.0; 3], IDENTITY_AXIS);
+            let rtti = e.mem.alloc(8);
+            e.mem.set_u32(rtti, rtti + 4);
+            e.mem.set_u32(rtti + 4, 0x0042);
+            e.mem.set_u32(0x0101_e9a4 + 8, VT_FN + 8);
+            e.register_double(VT_FN + 8, move |_, _| ret(rtti));
+            let matrix_equal = case.word(0) == 2;
+            e.register_double(0x004d_9ae0, move |_, _| u32::from(matrix_equal).into_ret());
+            vec![a, b]
         })
         .goes_by_address(&[0x004d_9ae0])
         .goes_by_address(&[0x00a7_d330])
@@ -1572,7 +1566,6 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
-            e.register(0x00c3_7ec0, |_, _| Ret::default());
             let fails = case.word(0) == 0;
             e.register_double(0x00aa_13e0, move |e, a| {
                 if fails {
@@ -1595,7 +1588,7 @@ fn multibound_obb_members() {
         .setup(|e, _| {
             e.map(0x0120_2000, 0x1000);
             e.mem.set_u32(0x0120_2818, 0x4440);
-            for callee in [0x00c3_8220, 0x00a7_d330, 0x00a5_98f0, 0x0096_a610] {
+            for callee in [0x00a7_d330, 0x00a5_98f0, 0x0096_a610] {
                 e.register(callee, |_, _| Ret::default());
             }
             vec![block(e, 0x48, &[]), 0x9000]
@@ -2485,6 +2478,7 @@ fn multibound_room_members() {
         })
         .local_at(0x00a5_9e00, 1, 0x100)
         .goes_by_address(&[0x00a7_d330, 0x00a7_d5e0])
+        .goes_by_address(&[0x00c4_9850])
         .run()
         .assert_same();
     // The occluder list's add and remove.
@@ -2890,13 +2884,8 @@ fn room_world(e: &mut Engine, angles: [u32; 3], fails: bool) -> u32 {
         }
         ret(at)
     });
-    for ctor in [0x00c3_7ec0, 0x00c3_5e00] {
-        e.register(ctor, |e, a| {
-            let vt = e.mem.alloc(0xc0);
-            e.mem.set_u32(vt + 0xb8, VT_FN + 0xb8);
-            e.mem.set_u32(a[0], vt);
-            ret(a[0])
-        });
+    for vt in [0x0101_e8e4, 0x0101_e9a4] {
+        e.mem.set_u32(vt + 0xb8, VT_FN + 0xb8);
     }
     e.register(0x0056_fa00, |e, a| {
         for i in 0..9 {
@@ -2942,6 +2931,7 @@ fn multibound_make_room() {
         })
         .expect_stops(|c| c.word(1) == 2)
         .goes_by_address(&[0x0056_9880])
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
 }

@@ -4875,6 +4875,7 @@ fn misc_018_calendar() {
         .inputs(inputs)
         .max_cases(16)
         .setup(world)
+        .goes_by_address(&[0x0052_6ac0])
         .run()
         .assert_same();
     Diff::new(entry!(0x0086_7e30, misc_018::fn_00867e30(Ptr<_>) -> u32))
@@ -5143,7 +5144,6 @@ fn misc_018_scene_graph() {
     .inputs(&[Input::Word, Input::Word, Input::Word])
     .max_cases(16)
     .setup(|e, c| {
-        e.register_double(0x00c5_17b0, |_, _| Ret::default());
         vec![e.mem.alloc(0xc0), c.word(0), c.word(1), c.word(2)]
     })
     .run()
@@ -5166,7 +5166,6 @@ fn misc_018_scene_graph() {
     .inputs(&[Input::Word, Input::Word])
     .max_cases(16)
     .setup(|e, c| {
-        e.register_double(0x00c5_1df0, |_, _| Ret::default());
         e.register_double(0x00aa_1460, |_, _| Ret::default());
         vec![e.mem.alloc(0xc0), c.word(0)]
     })
@@ -5176,7 +5175,6 @@ fn misc_018_scene_graph() {
         .family(&dispatch::DISPATCH)
         .inputs(&[Input::Word])
         .setup(|e, _| {
-            e.register_double(0x00c5_1df0, |_, _| Ret::default());
             vec![e.mem.alloc(0xc0)]
         })
         .run()

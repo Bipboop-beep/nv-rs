@@ -254,21 +254,7 @@ fn emission_stand_ins(e: &mut Engine, rands: &[u32]) {
         e.mem.set_u32(a[4], found);
         ret(u32::from(e.mem.u8(keys + found * size + 4)))
     });
-    // The age set's growth: a new buffer of the capacity asked for, the old ages copied.
-    e.register(0x00c1_beb0, |e, a| {
-        log(e, 0xbeb0, a[1]);
-        let set = a[0];
-        let size = e.mem.u32(set + 8);
-        let old = e.mem.u32(set);
-        let new = e.mem.alloc(4 * a[1].max(1));
-        for k in 0..size {
-            let w = e.mem.u32(old + 4 * k);
-            e.mem.set_u32(new + 4 * k, w);
-        }
-        e.mem.set_u32(set, new);
-        e.mem.set_u32(set + 4, a[1]);
-        ret(0)
-    });
+
     // `NiNew` (`00aa13e0`: a block, logged) and the interlocked count changes the `NiPointer`
     // assignment makes (`00fdf1c0`, `00fdf1c4`: the word changed, the new count answered).
     e.register(0x00aa_13e0, |e, a| {
@@ -1938,7 +1924,63 @@ const DIRECT_BODIES: [(u32, u32); 28] = [
 
 /// Every member of the family with its size in bytes (Ghidra): a wrap or a site inside any of them
 /// shows.
-const MEMBER_BODIES: [(u32, u32); 729] = [
+const MEMBER_BODIES: [(u32, u32); 785] = [
+    (0x00c1beb0, 0x56),
+    (0x00c5c400, 0x32),
+    (0x00c5c440, 0x28),
+    (0x00c5c470, 0x307),
+    (0x00c5c790, 0x2fa),
+    (0x00c5ca90, 0x8d),
+    (0x00c5cb20, 0x2b),
+    (0x00c5cb50, 0x5e),
+    (0x00c5cbb0, 0x78),
+    (0x00c5cc30, 0x52),
+    (0x00c5cc90, 0x19),
+    (0x00c5ccb0, 0x26),
+    (0x00c5cce0, 0x40),
+    (0x00c5cd20, 0x52),
+    (0x00c5cd80, 0x86),
+    (0x00c5ce10, 0x2e),
+    (0x00c5ce40, 0x5e),
+    (0x00c5cea0, 0x10),
+    (0x00c5e4d0, 0x90),
+    (0x00c5e560, 0x31),
+    (0x00c5e5a0, 0x7b),
+    (0x00c5e620, 0x40),
+    (0x00c5e660, 0x84),
+    (0x00c5e6f0, 0x2a),
+    (0x00c5e720, 0x74),
+    (0x00c5e7a0, 0x8d),
+    (0x00c5e830, 0x1be),
+    (0x00c5e9f0, 0x121),
+    (0x00c5ec90, 0x10),
+    (0x00c5fd30, 0x1f),
+    (0x00c5fd50, 0x1c),
+    (0x00c5fd70, 0x22),
+    (0x00c5fda0, 0x8d),
+    (0x00c5fe30, 0x8d),
+    (0x00c5fec0, 0x1d),
+    (0x00c5fee0, 0x78),
+    (0x00c5ff60, 0x2c),
+    (0x00c5ff90, 0x19),
+    (0x00c5ffb0, 0x19),
+    (0x00c5ffd0, 0x2c),
+    (0x00c60000, 0x47),
+    (0x00c60050, 0x65),
+    (0x00c600c0, 0x2e),
+    (0x00c600f0, 0x10),
+    (0x00c60240, 0x99),
+    (0x00c60670, 0x8d),
+    (0x00c60700, 0xcb),
+    (0x00c607d0, 0x78),
+    (0x00c60850, 0xb8),
+    (0x00c60910, 0x19),
+    (0x00c60930, 0x19),
+    (0x00c60950, 0xb8),
+    (0x00c60a10, 0x10a),
+    (0x00c60b20, 0x1e9),
+    (0x00c60d10, 0x2e),
+    (0x00c60d40, 0x10),
     (0x00639b60, 0x81),
     (0x00a2f8b0, 0x5),
     (0x00a38ef0, 0x5c),

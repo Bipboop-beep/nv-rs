@@ -330,8 +330,13 @@ image! {
 
 /// The family's functions, by exe address.
 #[rustfmt::skip]
+pub mod bsmasterparticlesystem;
+pub mod bspsysmultitargetemitterctlr;
+pub mod bspsyssimplecolormodifier;
+pub mod bspsysstripupdatemodifier;
+
 fn funcs() -> Vec<(u32, AbiFn)> {
-    vec![
+    let mut functions = vec![
         entry!(0x00c6_1b10, array_emitter::construct(Ptr) -> Ptr),
         entry!(0x00c6_1ba0, array_emitter::compute_volume_initial_position_and_velocity(Ptr, u32, u32, u32)),
         entry!(0x00c6_1bc0, array_emitter::create_clone(Ptr, u32) -> Ptr),
@@ -1105,5 +1110,10 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00c1_f8f0, mesh_emitter_ops::process_clone(Ptr, Ptr)),
         entry!(0x00c1_f970, mesh_emitter_ops::factory() -> Ptr),
         entry!(0x00c1_f990, mesh_emitter_ops::link_object(Ptr, Ptr)),
-    ]
+    ];
+    functions.extend(bsmasterparticlesystem::registrations());
+    functions.extend(bspsysmultitargetemitterctlr::registrations());
+    functions.extend(bspsyssimplecolormodifier::registrations());
+    functions.extend(bspsysstripupdatemodifier::registrations());
+    functions
 }
