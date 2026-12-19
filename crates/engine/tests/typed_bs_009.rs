@@ -450,6 +450,7 @@ args![this, 1u32].to_vec()
                 e.register(EXTRA_DATA_IS_EQUAL, |_, a| word(a[1] & 0xff));
                 args![0x1000u32, 0x2002u32].to_vec()
             })
+            .goes_by_address(&[0x00a7_b3d0])
             .run()
             .assert_same();
         }
@@ -1045,12 +1046,12 @@ mod bsmultibound_cases {
 mod bsmultiboundaabb_cases {
     use super::*;
     use engine_typed::multibound::{bsmultiboundaabb, MULTIBOUND};
-    const SHAPE_CONSTRUCT: u32 = 0x00c4_f980;
-    const SHAPE_COPY_MEMBERS: u32 = 0x00c4_f9b0;
-    const SHAPE_LOAD_BINARY: u32 = 0x00c4_f9f0;
-    const SHAPE_SAVE_BINARY: u32 = 0x00c4_fa60;
-    const SHAPE_IS_EQUAL: u32 = 0x00c4_fa80;
-    const SHAPE_GET_VIEWER_STRINGS: u32 = 0x00c4_fab0;
+    const NI_OBJECT_CONSTRUCT: u32 = 0x00a5_d3a0;
+    const NI_OBJECT_COPY_MEMBERS: u32 = 0x00a5_d450;
+    const NI_OBJECT_LOAD_BINARY: u32 = 0x00a5_d610;
+    const NI_OBJECT_SAVE_BINARY: u32 = 0x00a8_9af0;
+    const NI_OBJECT_IS_EQUAL: u32 = 0x00a5_d470;
+    const NI_OBJECT_GET_VIEWER_STRINGS: u32 = 0x00a5_d6e0;
     const POINT_LOAD_BINARY: u32 = 0x00a5_9be0;
     const POINT_SAVE_BINARY: u32 = 0x00a6_9780;
     const POINT_GET_VIEWER_STRING: u32 = 0x00a5_9af0;
@@ -1121,8 +1122,8 @@ mod bsmultiboundaabb_cases {
                 ret(a[1])
             });
             e.register(OPERATOR_NEW, |e, a| ret(e.mem.alloc(a[0])));
-            e.register(SHAPE_CONSTRUCT, |_, _| ret(0));
-            e.register(SHAPE_COPY_MEMBERS, |_, _| ret(0));
+            e.register(NI_OBJECT_CONSTRUCT, |_, _| ret(0));
+            e.register(NI_OBJECT_COPY_MEMBERS, |_, _| ret(0));
         }
         fn aabb(e: &mut Engine, center: [f32; 3], half: [f32; 3]) -> Ptr<BSMultiBoundAABB> {
             let this: Ptr<BSMultiBoundAABB> = e.new_object();
@@ -1196,13 +1197,14 @@ mod bsmultiboundaabb_cases {
                 )
                     -> Ptr<BSMultiBoundAABB>
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let this: Ptr<BSMultiBoundAABB> = e.new_object();
 
                 args![this].to_vec()
             })
+            .goes_by_address(&[0x00a5_d3a0])
             .run()
             .assert_same();
         }
@@ -1210,13 +1212,14 @@ mod bsmultiboundaabb_cases {
         #[test]
         fn fn_00c381a0_matches() {
             Diff::new(entry!(0x00c3_81a0,bsmultiboundaabb::fn_00c381a0() -> Ptr<BSMultiBoundAABB>))
-                .family_with_doubles(&MULTIBOUND)
+                .family(&MULTIBOUND)
                 .setup(|e, _| {
                     engine(e);
 
                     args![].to_vec()
                 })
                 .goes_by_address(&[0x00aa_13e0])
+                .goes_by_address(&[0x00a5_d3a0])
                 .run()
                 .assert_same();
         }
@@ -1231,7 +1234,7 @@ mod bsmultiboundaabb_cases {
                 )
                     -> Ptr<BSMultiBoundAABB>
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let centers = Rc::new(RefCell::new(vec![]));
@@ -1249,6 +1252,7 @@ mod bsmultiboundaabb_cases {
                 args![this, 0x55u32].to_vec()
             })
             .goes_by_address(&[0x00aa_13e0])
+            .goes_by_address(&[0x00a5_d3a0, 0x00a5_d450])
             .run()
             .assert_same();
         }
@@ -1263,12 +1267,12 @@ mod bsmultiboundaabb_cases {
                     u32,
                 )
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let seen = Rc::new(RefCell::new(vec![]));
                 let log = seen.clone();
-                e.register_double(SHAPE_COPY_MEMBERS, move |_, a| {
+                e.register_double(NI_OBJECT_COPY_MEMBERS, move |_, a| {
                     log.borrow_mut().push(a.to_vec());
                     ret(0)
                 });
@@ -1284,6 +1288,7 @@ mod bsmultiboundaabb_cases {
                 test_vtable(e, &[(SLOT_SET_CENTER, SET_CENTER_DOUBLE)]);
                 args![this, target, 0x77u32].to_vec()
             })
+            .goes_by_address(&[0x00a5_d450])
             .run()
             .assert_same();
         }
@@ -1294,12 +1299,12 @@ mod bsmultiboundaabb_cases {
                 0x00c3_7fc0,
                 bsmultiboundaabb::bs_multi_bound_aabb_load_binary(Ptr<BSMultiBoundAABB>, Ptr)
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 for address in [
-                    SHAPE_LOAD_BINARY,
-                    SHAPE_SAVE_BINARY,
+                    NI_OBJECT_LOAD_BINARY,
+                    NI_OBJECT_SAVE_BINARY,
                     POINT_LOAD_BINARY,
                     POINT_SAVE_BINARY,
                 ] {
@@ -1310,6 +1315,7 @@ mod bsmultiboundaabb_cases {
                 args![this, Ptr::<()>::new(0x99)].to_vec()
             })
             .goes_by_address(&[0x00a5_9be0])
+            .goes_by_address(&[0x00a5_d610])
             .run()
             .assert_same();
         }
@@ -1320,12 +1326,12 @@ mod bsmultiboundaabb_cases {
                 0x00c3_8050,
                 bsmultiboundaabb::bs_multi_bound_aabb_save_binary(Ptr<BSMultiBoundAABB>, Ptr)
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 for address in [
-                    SHAPE_LOAD_BINARY,
-                    SHAPE_SAVE_BINARY,
+                    NI_OBJECT_LOAD_BINARY,
+                    NI_OBJECT_SAVE_BINARY,
                     POINT_LOAD_BINARY,
                     POINT_SAVE_BINARY,
                 ] {
@@ -1338,6 +1344,7 @@ mod bsmultiboundaabb_cases {
                 args![this, Ptr::<()>::new(0x98)].to_vec()
             })
             .goes_by_address(&[0x00a6_9780])
+            .goes_by_address(&[0x00a8_9af0])
             .run()
             .assert_same();
         }
@@ -1351,16 +1358,17 @@ mod bsmultiboundaabb_cases {
                     Ptr<BSMultiBoundAABB>,
                 ) -> bool
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let base = Rc::new(RefCell::new(true));
                 let answer = base.clone();
-                e.register_double(SHAPE_IS_EQUAL, move |_, _| ret(*answer.borrow() as u32));
+                e.register_double(NI_OBJECT_IS_EQUAL, move |_, _| ret(*answer.borrow() as u32));
                 let a = aabb(e, [1.0, 2.0, 3.0], [4.0, 5.0, 6.0]);
                 let b = aabb(e, [1.0, 2.0, 3.0], [4.0, 5.0, 6.0]);
                 args![a, b].to_vec()
             })
+            .goes_by_address(&[0x00a5_d470])
             .run()
             .assert_same();
         }
@@ -1374,12 +1382,12 @@ mod bsmultiboundaabb_cases {
                     Ptr,
                 )
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 e.map(TYPE_NAME_WORD, 4);
                 e.mem.set_u32(TYPE_NAME_WORD, 0xaaaa);
-                e.register(SHAPE_GET_VIEWER_STRINGS, |_, _| ret(0));
+                e.register(NI_OBJECT_GET_VIEWER_STRINGS, |_, _| ret(0));
                 e.register(GET_VIEWER_STRING, |_, a| ret(a[0] + 1));
                 e.register(POINT_GET_VIEWER_STRING, |_, a| ret(a[1]));
                 let added = Rc::new(RefCell::new(vec![]));
@@ -1393,6 +1401,7 @@ mod bsmultiboundaabb_cases {
                 args![this, Ptr::<()>::new(0x500)].to_vec()
             })
             .goes_by_address(&[0x00a7_d330, 0x0096_a610, 0x00a5_9af0])
+            .goes_by_address(&[0x00a5_d6e0])
             .run()
             .assert_same();
         }
@@ -1403,7 +1412,7 @@ mod bsmultiboundaabb_cases {
                 0x00c3_82a0,
                 bsmultiboundaabb::bs_multi_bound_aabb_q_type(Ptr<BSMultiBoundAABB>) -> bool
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let this = aabb(e, [0.0; 3], [0.0; 3]);
@@ -1422,7 +1431,7 @@ mod bsmultiboundaabb_cases {
                     Ptr,
                 ) -> u32
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let this = aabb(e, [0.0; 3], [1.0, 1.0, 1.0]);
@@ -1443,7 +1452,7 @@ mod bsmultiboundaabb_cases {
                     Ptr,
                 ) -> u32
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let this = aabb(e, [0.0; 3], [1.0, 1.0, 1.0]);
@@ -1461,7 +1470,7 @@ mod bsmultiboundaabb_cases {
                 0x00c3_89e0,
                 bsmultiboundaabb::bs_multi_bound_aabb_get_ni_bound(Ptr<BSMultiBoundAABB>, Ptr)
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 e.register(POINT_LENGTH, |_, _a| Ret {
@@ -1486,7 +1495,7 @@ mod bsmultiboundaabb_cases {
                     Ptr,
                 ) -> bool
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let this = aabb(e, [1.0, 1.0, 1.0], [1.0, 1.0, 1.0]);
@@ -1516,7 +1525,7 @@ mod bsmultiboundaabb_cases {
                     f32,
                 ) -> bool
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let this = aabb(e, [0.0; 3], [1.0, 1.0, 1.0]);
@@ -1541,7 +1550,7 @@ mod bsmultiboundaabb_cases {
                     u32,
                 )
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 engine(e);
                 let this = aabb(e, [10.0, 20.0, 30.0], [1.0, 2.0, 3.0]);
@@ -1565,18 +1574,17 @@ mod bsmultiboundaabb_cases {
 mod bsmultiboundcapsule_cases {
     use super::*;
     use engine_typed::multibound::{bsmultiboundcapsule, MULTIBOUND};
-    const LINK_OBJECT_TARGET_00C4FA10: u32 = 0x00c4_fa10;
     const POINT_A: u32 = 0x0c;
     const POINT_B: u32 = 0x18;
     const RADIUS: u32 = 0x24;
     const CAPSULE_SIZE: u32 = 0x28;
-    const SHAPE_CONSTRUCT: u32 = 0x00c4_f980;
-    const SHAPE_COPY_MEMBERS: u32 = 0x00c4_f9b0;
-    const SHAPE_LOAD_BINARY: u32 = 0x00c4_f9f0;
-    const SHAPE_REGISTER_STREAMABLES: u32 = 0x00c4_fa30;
-    const SHAPE_SAVE_BINARY: u32 = 0x00c4_fa60;
-    const SHAPE_IS_EQUAL: u32 = 0x00c4_fa80;
-    const SHAPE_GET_VIEWER_STRINGS: u32 = 0x00c4_fab0;
+    const NI_OBJECT_CONSTRUCT: u32 = 0x00a5_d3a0;
+    const NI_OBJECT_COPY_MEMBERS: u32 = 0x00a5_d450;
+    const NI_OBJECT_LOAD_BINARY: u32 = 0x00a5_d610;
+    const NI_OBJECT_REGISTER_STREAMABLES: u32 = 0x00a5_d2f0;
+    const NI_OBJECT_SAVE_BINARY: u32 = 0x00a8_9af0;
+    const NI_OBJECT_IS_EQUAL: u32 = 0x00a5_d470;
+    const NI_OBJECT_GET_VIEWER_STRINGS: u32 = 0x00a5_d6e0;
     const NI_OBJECT_DESTRUCT: u32 = 0x00a5_d3d0;
     const SIZED_DELETE: u32 = 0x00aa_1460;
     const POINT_LOAD_BINARY: u32 = 0x00a5_9be0;
@@ -1616,12 +1624,9 @@ mod bsmultiboundcapsule_cases {
                 0x00c6_0ec0,
                 bsmultiboundcapsule::fn_00c60ec0(Ptr, Ptr)
             ))
-            .family_with_doubles(&MULTIBOUND)
-            .setup(|e, _| {
-                e.register(LINK_OBJECT_TARGET_00C4FA10, |_, _| Ret::default());
-
-                args![0x1000u32, 0x2000u32].to_vec()
-            })
+            .family(&MULTIBOUND)
+            .setup(|_, _| args![0x1000u32, 0x2000u32].to_vec())
+            .goes_by_address(&[0x00a8_9af0])
             .run()
             .assert_same();
         }
@@ -1655,10 +1660,10 @@ mod bsmultiboundcapsule_cases {
 
         #[test]
         fn bs_multi_bound_capsule_create_clone_matches() {
-            Diff::new(entry!(0x00c6_0d70,bsmultiboundcapsule::bs_multi_bound_capsule_create_clone(Ptr, Ptr) -> Ptr)).family_with_doubles(&MULTIBOUND).setup(|e,_|{
+            Diff::new(entry!(0x00c6_0d70,bsmultiboundcapsule::bs_multi_bound_capsule_create_clone(Ptr, Ptr) -> Ptr)).family(&MULTIBOUND).setup(|e,_|{
 
-        e.register(SHAPE_CONSTRUCT, nothing);
-        e.register(SHAPE_COPY_MEMBERS, nothing);
+        e.register(NI_OBJECT_CONSTRUCT, nothing);
+        e.register(NI_OBJECT_COPY_MEMBERS, nothing);
         e.register(NI_OBJECT_DESTRUCT, nothing);
         e.register(SIZED_DELETE, nothing);
         e.register(OPERATOR_NEW, |e, a| e.mem.alloc(a[0]).into_ret());
@@ -1667,16 +1672,17 @@ mod bsmultiboundcapsule_cases {
         e.mem.set_u32(this + RADIUS, 0xff80_0001);
 args![this, 0x66u32].to_vec()
 }).goes_by_address(&[0x00aa_13e0])
+.goes_by_address(&[0x00a5_d3a0, 0x00a5_d450])
 .run().assert_same();
         }
 
         #[test]
         fn fn_00c610a0_matches() {
             Diff::new(entry!(0x00c6_10a0,bsmultiboundcapsule::fn_00c610a0() -> Ptr))
-                .family_with_doubles(&MULTIBOUND)
+                .family(&MULTIBOUND)
                 .setup(|e, _| {
-                    e.register(SHAPE_CONSTRUCT, nothing);
-                    e.register(SHAPE_COPY_MEMBERS, nothing);
+                    e.register(NI_OBJECT_CONSTRUCT, nothing);
+                    e.register(NI_OBJECT_COPY_MEMBERS, nothing);
                     e.register(NI_OBJECT_DESTRUCT, nothing);
                     e.register(SIZED_DELETE, nothing);
                     e.register(OPERATOR_NEW, |e, a| e.mem.alloc(a[0]).into_ret());
@@ -1688,16 +1694,17 @@ args![this, 0x66u32].to_vec()
                     args![].to_vec()
                 })
                 .goes_by_address(&[0x00aa_13e0])
+                .goes_by_address(&[0x00a5_d3a0])
                 .run()
                 .assert_same();
         }
 
         #[test]
         fn bs_multi_bound_capsule_scalar_deleting_destructor_matches() {
-            Diff::new(entry!(0x00c6_1280,bsmultiboundcapsule::bs_multi_bound_capsule_scalar_deleting_destructor(Ptr, u32) -> Ptr)).family_with_doubles(&MULTIBOUND).setup(|e,_|{
+            Diff::new(entry!(0x00c6_1280,bsmultiboundcapsule::bs_multi_bound_capsule_scalar_deleting_destructor(Ptr, u32) -> Ptr)).family(&MULTIBOUND).setup(|e,_|{
 
-        e.register(SHAPE_CONSTRUCT, nothing);
-        e.register(SHAPE_COPY_MEMBERS, nothing);
+        e.register(NI_OBJECT_CONSTRUCT, nothing);
+        e.register(NI_OBJECT_COPY_MEMBERS, nothing);
         e.register(NI_OBJECT_DESTRUCT, nothing);
         e.register(SIZED_DELETE, nothing);
         e.register(OPERATOR_NEW, |e, a| e.mem.alloc(a[0]).into_ret());
@@ -1721,23 +1728,24 @@ args![this, 0u32].to_vec()
                 0x00c6_0e70,
                 bsmultiboundcapsule::bs_multi_bound_capsule_load_binary(Ptr, Ptr)
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 for address in [
-                    SHAPE_LOAD_BINARY,
+                    NI_OBJECT_LOAD_BINARY,
                     POINT_LOAD_BINARY,
                     STREAM_LOAD_FLOAT,
-                    SHAPE_SAVE_BINARY,
+                    NI_OBJECT_SAVE_BINARY,
                     POINT_SAVE_BINARY,
                     STREAM_SAVE_FLOAT,
                 ] {
                     e.register(address, nothing);
                 }
-                e.register(SHAPE_REGISTER_STREAMABLES, |_, a| (0x100 | a[1]).into_ret());
+                e.register(NI_OBJECT_REGISTER_STREAMABLES, |_, a| (0x100 | a[1]).into_ret());
 
                 args![0x100u32, 0x200u32].to_vec()
             })
             .goes_by_address(&[0x00a5_9be0, 0x00a2_6df0])
+            .goes_by_address(&[0x00a5_d610])
             .run()
             .assert_same();
         }
@@ -1748,24 +1756,25 @@ args![this, 0u32].to_vec()
                 0x00c6_0f10,
                 bsmultiboundcapsule::bs_multi_bound_capsule_save_binary(Ptr, Ptr)
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
                 for address in [
-                    SHAPE_LOAD_BINARY,
+                    NI_OBJECT_LOAD_BINARY,
                     POINT_LOAD_BINARY,
                     STREAM_LOAD_FLOAT,
-                    SHAPE_SAVE_BINARY,
+                    NI_OBJECT_SAVE_BINARY,
                     POINT_SAVE_BINARY,
                     STREAM_SAVE_FLOAT,
                 ] {
                     e.register(address, nothing);
                 }
-                e.register(SHAPE_REGISTER_STREAMABLES, |_, a| (0x100 | a[1]).into_ret());
+                e.register(NI_OBJECT_REGISTER_STREAMABLES, |_, a| (0x100 | a[1]).into_ret());
 
                 e.call(0x00c6_0e70, &args![0x100u32, 0x200u32]);
                 args![0x100u32, 0x200u32].to_vec()
             })
             .goes_by_address(&[0x00a6_9780])
+            .goes_by_address(&[0x00a8_9af0])
             .run()
             .assert_same();
         }
@@ -1773,38 +1782,40 @@ args![this, 0u32].to_vec()
         #[test]
         fn fn_00c60ee0_matches() {
             Diff::new(entry!(0x00c6_0ee0,bsmultiboundcapsule::fn_00c60ee0(Ptr, Ptr) -> bool))
-                .family_with_doubles(&MULTIBOUND)
+                .family(&MULTIBOUND)
                 .setup(|e, _| {
                     for address in [
-                        SHAPE_LOAD_BINARY,
+                        NI_OBJECT_LOAD_BINARY,
                         POINT_LOAD_BINARY,
                         STREAM_LOAD_FLOAT,
-                        SHAPE_SAVE_BINARY,
+                        NI_OBJECT_SAVE_BINARY,
                         POINT_SAVE_BINARY,
                         STREAM_SAVE_FLOAT,
                     ] {
                         e.register(address, nothing);
                     }
-                    e.register(SHAPE_REGISTER_STREAMABLES, |_, a| (0x100 | a[1]).into_ret());
+                    e.register(NI_OBJECT_REGISTER_STREAMABLES, |_, a| (0x100 | a[1]).into_ret());
 
                     e.call(0x00c6_0e70, &args![0x100u32, 0x200u32]);
                     e.call(0x00c6_0f10, &args![0x100u32, 0x200u32]);
 
                     args![0x100u32, 1u32].to_vec()
                 })
+                .goes_by_address(&[0x00a5_d2f0])
                 .run()
                 .assert_same();
         }
 
         #[test]
         fn bs_multi_bound_capsule_is_equal_matches() {
-            Diff::new(entry!(0x00c6_0f60,bsmultiboundcapsule::bs_multi_bound_capsule_is_equal(Ptr, Ptr) -> bool)).family_with_doubles(&MULTIBOUND).setup(|e,_|{
+            Diff::new(entry!(0x00c6_0f60,bsmultiboundcapsule::bs_multi_bound_capsule_is_equal(Ptr, Ptr) -> bool)).family(&MULTIBOUND).setup(|e,_|{
 
-        e.register(SHAPE_IS_EQUAL, |_, _| 1u32.into_ret());
+        e.register(NI_OBJECT_IS_EQUAL, |_, _| 1u32.into_ret());
         let a = capsule(e, [1.0, 2.0, 3.0], [4.0, 5.0, 6.0], 7.0);
         let b = capsule(e, [1.0, 2.0, 3.0], [4.0, 5.0, 6.0], 7.0);
 args![a, b].to_vec()
-}).run().assert_same();
+}).goes_by_address(&[0x00a5_d470])
+.run().assert_same();
         }
 
         #[test]
@@ -1813,9 +1824,9 @@ args![a, b].to_vec()
                 0x00c6_1120,
                 bsmultiboundcapsule::bs_multi_bound_capsule_get_viewer_strings(Ptr, Ptr)
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
-                e.register(SHAPE_GET_VIEWER_STRINGS, nothing);
+                e.register(NI_OBJECT_GET_VIEWER_STRINGS, nothing);
                 e.register(GET_VIEWER_STRING, |_, a| a[0].into_ret());
                 e.register(POINT_GET_VIEWER_STRING, |_, a| a[1].into_ret());
                 e.register(FLOAT_VIEWER_STRING, |_, a| a[1].into_ret());
@@ -1827,6 +1838,7 @@ args![a, b].to_vec()
                 args![this, 0x900u32].to_vec()
             })
             .goes_by_address(&[0x00a7_d330, 0x0096_a610, 0x00a5_9af0, 0x00a7_d550])
+            .goes_by_address(&[0x00a5_d6e0])
             .run()
             .assert_same();
         }
@@ -1836,9 +1848,9 @@ args![a, b].to_vec()
             Diff::new(
                 entry!(0x00c6_11d0,bsmultiboundcapsule::bs_multi_bound_capsule_q_type(Ptr) -> u32),
             )
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
-                e.register(SHAPE_GET_VIEWER_STRINGS, nothing);
+                e.register(NI_OBJECT_GET_VIEWER_STRINGS, nothing);
                 e.register(GET_VIEWER_STRING, |_, a| a[0].into_ret());
                 e.register(POINT_GET_VIEWER_STRING, |_, a| a[1].into_ret());
                 e.register(FLOAT_VIEWER_STRING, |_, a| a[1].into_ret());
@@ -1857,9 +1869,9 @@ args![a, b].to_vec()
 
         #[test]
         fn bs_multi_bound_capsule_check_bound_matches() {
-            Diff::new(entry!(0x00c6_11e0,bsmultiboundcapsule::bs_multi_bound_capsule_check_bound(Ptr, Ptr) -> u32)).family_with_doubles(&MULTIBOUND).setup(|e,_|{
+            Diff::new(entry!(0x00c6_11e0,bsmultiboundcapsule::bs_multi_bound_capsule_check_bound(Ptr, Ptr) -> u32)).family(&MULTIBOUND).setup(|e,_|{
 
-        e.register(SHAPE_GET_VIEWER_STRINGS, nothing);
+        e.register(NI_OBJECT_GET_VIEWER_STRINGS, nothing);
         e.register(GET_VIEWER_STRING, |_, a| a[0].into_ret());
         e.register(POINT_GET_VIEWER_STRING, |_, a| a[1].into_ret());
         e.register(FLOAT_VIEWER_STRING, |_, a| a[1].into_ret());
@@ -1876,9 +1888,9 @@ args![this, 0x10u32].to_vec()
 
         #[test]
         fn bs_multi_bound_capsule_within_frustum_matches() {
-            Diff::new(entry!(0x00c6_1230,bsmultiboundcapsule::bs_multi_bound_capsule_within_frustum(Ptr, Ptr) -> bool)).family_with_doubles(&MULTIBOUND).setup(|e,_|{
+            Diff::new(entry!(0x00c6_1230,bsmultiboundcapsule::bs_multi_bound_capsule_within_frustum(Ptr, Ptr) -> bool)).family(&MULTIBOUND).setup(|e,_|{
 
-        e.register(SHAPE_GET_VIEWER_STRINGS, nothing);
+        e.register(NI_OBJECT_GET_VIEWER_STRINGS, nothing);
         e.register(GET_VIEWER_STRING, |_, a| a[0].into_ret());
         e.register(POINT_GET_VIEWER_STRING, |_, a| a[1].into_ret());
         e.register(FLOAT_VIEWER_STRING, |_, a| a[1].into_ret());
@@ -1895,9 +1907,9 @@ args![this, 0x10u32].to_vec()
 
         #[test]
         fn bs_multi_bound_capsule_completely_within_frustum_matches() {
-            Diff::new(entry!(0x00c6_1240,bsmultiboundcapsule::bs_multi_bound_capsule_completely_within_frustum(Ptr, Ptr) -> bool)).family_with_doubles(&MULTIBOUND).setup(|e,_|{
+            Diff::new(entry!(0x00c6_1240,bsmultiboundcapsule::bs_multi_bound_capsule_completely_within_frustum(Ptr, Ptr) -> bool)).family(&MULTIBOUND).setup(|e,_|{
 
-        e.register(SHAPE_GET_VIEWER_STRINGS, nothing);
+        e.register(NI_OBJECT_GET_VIEWER_STRINGS, nothing);
         e.register(GET_VIEWER_STRING, |_, a| a[0].into_ret());
         e.register(POINT_GET_VIEWER_STRING, |_, a| a[1].into_ret());
         e.register(FLOAT_VIEWER_STRING, |_, a| a[1].into_ret());
@@ -1918,9 +1930,9 @@ args![this, 0x10u32].to_vec()
                 0x00c6_1250,
                 bsmultiboundcapsule::bs_multi_bound_capsule_get_ni_bound(Ptr, Ptr)
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
-                e.register(SHAPE_GET_VIEWER_STRINGS, nothing);
+                e.register(NI_OBJECT_GET_VIEWER_STRINGS, nothing);
                 e.register(GET_VIEWER_STRING, |_, a| a[0].into_ret());
                 e.register(POINT_GET_VIEWER_STRING, |_, a| a[1].into_ret());
                 e.register(FLOAT_VIEWER_STRING, |_, a| a[1].into_ret());
@@ -1945,9 +1957,9 @@ args![this, 0x10u32].to_vec()
                     Ptr, Ptr, Ptr, u32, u32, u32, u32
                 )
             ))
-            .family_with_doubles(&MULTIBOUND)
+            .family(&MULTIBOUND)
             .setup(|e, _| {
-                e.register(SHAPE_GET_VIEWER_STRINGS, nothing);
+                e.register(NI_OBJECT_GET_VIEWER_STRINGS, nothing);
                 e.register(GET_VIEWER_STRING, |_, a| a[0].into_ret());
                 e.register(POINT_GET_VIEWER_STRING, |_, a| a[1].into_ret());
                 e.register(FLOAT_VIEWER_STRING, |_, a| a[1].into_ret());
@@ -1967,9 +1979,9 @@ args![this, 0x10u32].to_vec()
 
         #[test]
         fn bs_multi_bound_capsule_check_bound_ov2_matches() {
-            Diff::new(entry!(0x00c6_11f0,bsmultiboundcapsule::bs_multi_bound_capsule_check_bound_ov2(Ptr, Ptr) -> u32)).family_with_doubles(&MULTIBOUND).setup(|e,_|{
+            Diff::new(entry!(0x00c6_11f0,bsmultiboundcapsule::bs_multi_bound_capsule_check_bound_ov2(Ptr, Ptr) -> u32)).family(&MULTIBOUND).setup(|e,_|{
 
-        e.register(SHAPE_GET_VIEWER_STRINGS, nothing);
+        e.register(NI_OBJECT_GET_VIEWER_STRINGS, nothing);
         e.register(GET_VIEWER_STRING, |_, a| a[0].into_ret());
         e.register(POINT_GET_VIEWER_STRING, |_, a| a[1].into_ret());
         e.register(FLOAT_VIEWER_STRING, |_, a| a[1].into_ret());
@@ -2084,8 +2096,7 @@ mod edges {
             0x00ff_1320,
             0x00a5_d450,
             0x0066_b0d0,
-            0x00c4_f980,
-            0x00c4_f9b0,
+            0x00a5_d3a0,
         ] {
             e.register(a, |_, _| Ret::default());
         }
@@ -2097,7 +2108,7 @@ mod edges {
             0x00c3_5fe0,
             bsmultibound::bs_multi_bound_copy_members(Ptr<BSMultiBound>, Ptr<BSMultiBound>, u32)
         ))
-        .family_with_doubles(&MULTIBOUND)
+        .family(&MULTIBOUND)
         .setup(|e, _| {
             let (a, b) = bounds(e);
             vec![a, b, 0x1234]
@@ -2108,7 +2119,8 @@ mod edges {
     }
     #[test]
     fn bs_multi_bound_capsule_bs_multi_bound_capsule_direct() {
-        Diff::new(entry!(0x00c6_0d50,bsmultiboundcapsule::bs_multi_bound_capsule_bs_multi_bound_capsule(Ptr) -> Ptr)).family_with_doubles(&MULTIBOUND).setup(|e,_|{let (a,_)=bounds(e);vec![a]}).run().assert_same();
+        Diff::new(entry!(0x00c6_0d50,bsmultiboundcapsule::bs_multi_bound_capsule_bs_multi_bound_capsule(Ptr) -> Ptr)).family(&MULTIBOUND).setup(|e,_|{let (a,_)=bounds(e);vec![a]}).goes_by_address(&[0x00a5_d3a0])
+        .run().assert_same();
     }
     #[test]
     fn bs_multi_bound_capsule_copy_members_direct() {
@@ -2116,11 +2128,12 @@ mod edges {
             0x00c6_0e00,
             bsmultiboundcapsule::bs_multi_bound_capsule_copy_members(Ptr, Ptr, Ptr)
         ))
-        .family_with_doubles(&MULTIBOUND)
+        .family(&MULTIBOUND)
         .setup(|e, _| {
             let (a, b) = bounds(e);
             vec![a, b, 0x1234]
         })
+        .goes_by_address(&[0x00a5_d450])
         .run()
         .assert_same();
     }
@@ -2133,8 +2146,8 @@ mod edges {
                 Ptr,
             ) -> bool
         ))
-        .family_with_doubles(&MULTIBOUND)
-        .family_with_doubles(&LEAVES)
+        .family(&MULTIBOUND)
+        .family(&LEAVES)
         .inputs(&[Input::Flag])
         .setup(|e, c| {
             let (a, b) = bounds(e);

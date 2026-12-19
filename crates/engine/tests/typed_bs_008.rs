@@ -995,6 +995,7 @@ mod bscompoundfrustum_cases {
                 e.register_double(0x00c3_4350, move |_, _| inside.into_ret());
                 vec![f.addr(), src.addr(), e.mem.alloc(0x110)]
             })
+            .goes_by_address(&[0x00c4_a1e0, 0x00c4_a070, 0x00c4_9700])
             .run()
             .assert_same();
         }
@@ -1018,6 +1019,7 @@ mod bscompoundfrustum_cases {
             ))
             .inputs(&[Input::Flag])
             .setup(setup)
+            .goes_by_address(&[0x00c4_a8e0])
             .run()
             .assert_same();
         }
@@ -1654,6 +1656,7 @@ mod bsdebrisnode_cases {
                 });
                 args![0u32, 0x1234u32].to_vec()
             })
+            .goes_by_address(&[0x00c4_5380])
             .run()
             .assert_same();
         }
@@ -1901,6 +1904,7 @@ args![this, 0u32].to_vec()
                     e.register(BASE_IS_EQUAL, |_, a| word(a[1] & 0xff));
                     args![0x1000u32, 0x2003u32].to_vec()
                 })
+                .goes_by_address(&[0x00a7_42a0])
                 .run()
                 .assert_same();
         }
@@ -2053,6 +2057,7 @@ mod edges {
                 stub(e, &[0x00a7_b300, 0x00aa_1460]);
                 vec![e.mem.alloc(36), c.word(0)]
             })
+            .goes_by_address(&[0x00a7_b300, 0x00aa_1460])
             .run()
             .assert_same();
     }
@@ -2080,6 +2085,7 @@ mod edges {
             stub(e, &[0x00a9_9c40]);
             vec![e.mem.alloc(64), e.mem.alloc(64), 0]
         })
+        .goes_by_address(&[0x00a9_9c40])
         .run()
         .assert_same();
     }

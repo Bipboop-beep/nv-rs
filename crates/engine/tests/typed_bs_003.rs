@@ -1580,6 +1580,7 @@ mod lifecycle {
             e.register_double(0x00ec_61c0, |_, _| Ret::default());
             vec![e.mem.alloc(16), 3]
         })
+        .goes_by_address(&[0x00aa_1070, 0x00ec_61c0])
         .run()
         .assert_same();
         Diff::new(entry!(
@@ -1592,6 +1593,7 @@ mod lifecycle {
             e.register_double(0x00ec_61c0, |_, _| Ret::default());
             vec![e.mem.alloc(16), 3]
         })
+        .goes_by_address(&[0x00aa_1070, 0x00ec_61c0])
         .run()
         .assert_same();
     }
@@ -1606,26 +1608,31 @@ mod lifecycle {
         Diff::new(entry!(0x00ae_8c60, bsaudiomanager::fn_00ae8c60(u32)))
             .family(&BS_AUDIO)
             .setup(|e, _| vec![empty_map(e)])
+            .goes_by_address(&[0x00aa_10f0])
             .run()
             .assert_same();
         Diff::new(entry!(0x00ae_8ce0, bsaudiomanager::fn_00ae8ce0(u32)))
             .family(&BS_AUDIO)
             .setup(|e, _| vec![empty_map(e)])
+            .goes_by_address(&[0x00aa_10f0])
             .run()
             .assert_same();
         Diff::new(entry!(0x00ae_8d10, bsaudiomanager::fn_00ae8d10(u32)))
             .family(&BS_AUDIO)
             .setup(|e, _| vec![empty_map(e)])
+            .goes_by_address(&[0x00aa_10f0])
             .run()
             .assert_same();
         Diff::new(entry!(0x00ae_8d90, bsaudiomanager::fn_00ae8d90(u32)))
             .family(&BS_AUDIO)
             .setup(|e, _| vec![empty_map(e)])
+            .goes_by_address(&[0x00aa_10f0])
             .run()
             .assert_same();
         Diff::new(entry!(0x00ae_8e70, bsaudiomanager::fn_00ae8e70(u32)))
             .family(&BS_AUDIO)
             .setup(|e, _| vec![empty_map(e)])
+            .goes_by_address(&[0x00aa_10f0])
             .run()
             .assert_same();
     }
@@ -1642,22 +1649,27 @@ mod lifecycle {
             .family(&BS_AUDIO)
             .inputs(&[Input::Flag])
             .setup(|e, c| vec![empty_map(e), c.word(0)])
+            .goes_by_address(&[0x00aa_10f0])
             .run()
             .assert_same();
         Diff::new(entry!(0x00ae_9010,bsaudiomanager::fn_00ae9010(u32, u32)-> u32))
             .family(&BS_AUDIO)
             .inputs(&[Input::Flag])
             .setup(|e, c| vec![empty_map(e), c.word(0)])
+            .goes_by_address(&[0x00aa_10f0])
             .run()
             .assert_same();
         Diff::new(entry!(0x00ae_9060,bsaudiomanager::fn_00ae9060(u32, u32)-> u32))
             .family(&BS_AUDIO)
             .inputs(&[Input::Flag])
             .setup(|e, c| vec![empty_map(e), c.word(0)])
+            .goes_by_address(&[0x00aa_10f0])
             .run()
             .assert_same();
-        Diff::new(entry!(0x00ae_9100,bsaudiomanager::ni_t_map_base_reference_scalar_deleting_destructor(u32, u32)-> u32)).family(&BS_AUDIO).inputs(&[Input::Flag]).setup(|e,c|vec![empty_map(e),c.word(0)]).run().assert_same();
-        Diff::new(entry!(0x00ae_9150,bsaudiomanager::ni_t_pointer_map_reference_scalar_deleting_destructor(u32, u32)-> u32)).family(&BS_AUDIO).inputs(&[Input::Flag]).setup(|e,c|vec![empty_map(e),c.word(0)]).run().assert_same();
+        Diff::new(entry!(0x00ae_9100,bsaudiomanager::ni_t_map_base_reference_scalar_deleting_destructor(u32, u32)-> u32)).family(&BS_AUDIO).inputs(&[Input::Flag]).setup(|e,c|vec![empty_map(e),c.word(0)]).goes_by_address(&[0x00aa_10f0])
+        .run().assert_same();
+        Diff::new(entry!(0x00ae_9150,bsaudiomanager::ni_t_pointer_map_reference_scalar_deleting_destructor(u32, u32)-> u32)).family(&BS_AUDIO).inputs(&[Input::Flag]).setup(|e,c|vec![empty_map(e),c.word(0)]).goes_by_address(&[0x00aa_10f0])
+        .run().assert_same();
     }
     #[test]
     fn replace_reference() {

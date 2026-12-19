@@ -1455,9 +1455,11 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Flag])
         .setup(|e, _| {
+            stand_ins(e);
             vec![block(e, 0x48, &[])]
         })
         .goes_by_address(&[0x00a7_d330])
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
     // CreateClone allocates, constructs and copies.
@@ -1465,12 +1467,16 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Of(&[0, 0x77])])
         .setup(|e, case| {
+            stand_ins(e);
+            obb_vtable(e, 0, 0, 0);
+            e.register(0x00a5_d450, |_, _| Ret::default());
             e.register(0x00aa_13e0, |e, a| ret(e.mem.alloc(a[0])));
             let this = obb_at(e, [1.0; 3], [2.0; 3], IDENTITY_AXIS);
             vec![this, case.word(0)]
         })
         .goes_by_address(&[0x00aa_13e0])
         .goes_by_address(&[0x00a7_d330])
+        .goes_by_address(&[0x00a5_d3a0, 0x00a5_d450])
         .run()
         .assert_same();
     // CopyMembers moves the nine axis words after the AABB part.
@@ -1478,6 +1484,9 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Of(&[0, 1])])
         .setup(|e, case| {
+            stand_ins(e);
+            obb_vtable(e, 0, 0, 0);
+            e.register(0x00a5_d450, |_, _| Ret::default());
             let this = obb_at(
                 e,
                 [1.0; 3],
@@ -1498,6 +1507,7 @@ fn multibound_obb_members() {
             vec![this, clone, case.word(0)]
         })
         .goes_by_address(&[0x00a7_d330])
+        .goes_by_address(&[0x00a5_d450])
         .run()
         .assert_same();
     // The streaming slots.
@@ -1505,26 +1515,28 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Of(&[0, 0x100])])
         .setup(|e, case| {
-            for callee in [0x00a5_9a30, 0x00a5_9a90] {
+            for callee in [0x00a5_9a30, 0x00a5_9a90, 0x00a5_d610, 0x00a5_9be0, 0x00a6_9780] {
                 e.register(callee, |_, _| Ret::default());
             }
             vec![block(e, 0x48, &[]), case.word(0)]
         })
         .goes_by_address(&[0x00a5_9a30])
         .goes_by_address(&[0x00a7_d330])
+        .goes_by_address(&[0x00a5_d610, 0x00a5_9be0])
         .run()
         .assert_same();
     Diff::new(entry!(0x00c3_6480, obb::save_binary(Ptr, Ptr)))
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Of(&[0, 0x100])])
         .setup(|e, case| {
-            for callee in [0x00a5_9a30, 0x00a5_9a90] {
+            for callee in [0x00a5_9a30, 0x00a5_9a90, 0x00a5_d610, 0x00a5_9be0, 0x00a6_9780] {
                 e.register(callee, |_, _| Ret::default());
             }
             vec![block(e, 0x48, &[]), case.word(0)]
         })
         .goes_by_address(&[0x00a5_9a90])
         .goes_by_address(&[0x00a7_d330])
+        .goes_by_address(&[0x00a8_9af0, 0x00a6_9780])
         .run()
         .assert_same();
     // RegisterStreamables normalizes the shape's byte.
@@ -1551,6 +1563,7 @@ fn multibound_obb_members() {
             let rtti = e.mem.alloc(8);
             e.mem.set_u32(rtti, rtti + 4);
             e.mem.set_u32(rtti + 4, 0x0042);
+            obb_vtable(e, 0, 0, 0);
             e.mem.set_u32(0x0101_e9a4 + 8, VT_FN + 8);
             e.register_double(VT_FN + 8, move |_, _| ret(rtti));
             let matrix_equal = case.word(0) == 2;
@@ -1559,6 +1572,7 @@ fn multibound_obb_members() {
         })
         .goes_by_address(&[0x004d_9ae0])
         .goes_by_address(&[0x00a7_d330])
+        .goes_by_address(&[0x00a5_d470])
         .run()
         .assert_same();
     // The factory.
@@ -1566,6 +1580,7 @@ fn multibound_obb_members() {
         .family(&multibound::MULTIBOUND)
         .inputs(&[Input::Flag])
         .setup(|e, case| {
+            stand_ins(e);
             let fails = case.word(0) == 0;
             e.register_double(0x00aa_13e0, move |e, a| {
                 if fails {
@@ -1578,6 +1593,7 @@ fn multibound_obb_members() {
         })
         .goes_by_address(&[0x00aa_13e0])
         .goes_by_address(&[0x00a7_d330])
+        .goes_by_address(&[0x00a5_d3a0])
         .run()
         .assert_same();
     // GetViewerStrings adds the type and the axis strings.
@@ -1588,13 +1604,14 @@ fn multibound_obb_members() {
         .setup(|e, _| {
             e.map(0x0120_2000, 0x1000);
             e.mem.set_u32(0x0120_2818, 0x4440);
-            for callee in [0x00a7_d330, 0x00a5_98f0, 0x0096_a610] {
+            for callee in [0x00a7_d330, 0x00a5_98f0, 0x0096_a610, 0x00a5_d6e0, 0x00a5_9af0] {
                 e.register(callee, |_, _| Ret::default());
             }
             vec![block(e, 0x48, &[]), 0x9000]
         })
         .local_at(0x0096_a610, 1, 4)
         .goes_by_address(&[0x00a7_d330])
+        .goes_by_address(&[0x00a5_d6e0, 0x00a5_9af0])
         .run()
         .assert_same();
     // QType is 2.

@@ -27,6 +27,8 @@ use engine_typed::{culling, dispatch, pathing};
 /// them).
 const SCENE_HELPERS: &[u32] = engine_typed::scene::SWITCHED_CALLEES;
 
+#[path = "typed_particles/bs_013.rs"]
+mod bs_013;
 #[path = "typed_particles/cp9_support.rs"]
 mod cp9_support;
 #[path = "typed_particles/emission.rs"]

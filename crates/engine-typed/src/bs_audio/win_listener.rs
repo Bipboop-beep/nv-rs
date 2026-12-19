@@ -191,14 +191,7 @@ pub fn fn_00aeaab0(e: &mut Engine, this: Ptr) {
     e.mem.set_u32(this.addr().wrapping_add(0x44), 0);
 }
 
-/// Round each arithmetic result to the precision selected by the current thread.
-fn rounded(v: f64) -> f64 {
-    if crate::native::float_precision() {
-        crate::native::round_to_24_bits(v)
-    } else {
-        v
-    }
-}
+use crate::native::rounded;
 
 fn store_float(v: f64) -> u32 {
     crate::native::to_float(v).to_bits()

@@ -61,12 +61,8 @@ pub fn fn_00ae9290(e: &mut Engine, this: Ptr) {
     }
 }
 
-// Typed from 00ae9360
-/// `BSGameSound`'s constructor body: sets the vtable (`010a3964`), empties
-/// the `QueuedMessages` list (count, head, tail), resets the fields
-/// (`00ae95e0`) and returns `this`.
-// Translation incomplete: 00ae9360 - SEH exception frame (FS:[0]) for the member list's unwinding is not modelled.
-pub fn fn_00ae9360(e: &mut Engine, this: Ptr) -> Ptr {
+/// Both constructors initialize the queue before invoking the sound defaults.
+fn initialize_sound(e: &mut Engine, this: Ptr) -> Ptr {
     e.mem.set_u32(this.addr(), BS_GAME_SOUND_VTABLE);
     let list = Ptr::<NiTPointerList>::new(this.addr().wrapping_add(QUEUED_MESSAGES));
     e.set(list, NiTPointerList::m_uiCount, 0);
@@ -78,6 +74,15 @@ pub fn fn_00ae9360(e: &mut Engine, this: Ptr) -> Ptr {
         crate::bs_audio::bsgamesound::fn_00ae95e0(e, crate::word_as(this))
     );
     this
+}
+
+// Typed from 00ae9360
+/// `BSGameSound`'s constructor body: sets the vtable (`010a3964`), empties
+/// the `QueuedMessages` list (count, head, tail), resets the fields
+/// (`00ae95e0`) and returns `this`.
+// Translation incomplete: 00ae9360 - SEH exception frame (FS:[0]) for the member list's unwinding is not modelled.
+pub fn fn_00ae9360(e: &mut Engine, this: Ptr) -> Ptr {
+    initialize_sound(e, this)
 }
 
 // Typed from 00ae93f0
@@ -101,17 +106,7 @@ pub fn fn_00ae93f0(e: &mut Engine, this: Ptr) {
 /// the vtable (`010a3964`), empties the `QueuedMessages` list (count, head, tail), resets
 /// the fields (`00ae95e0`) and returns `this`.
 pub fn fn_00ae92d0(e: &mut Engine, this: Ptr, _unused_1: u32) -> Ptr {
-    e.mem.set_u32(this.addr(), BS_GAME_SOUND_VTABLE);
-    let list = Ptr::<NiTPointerList>::new(this.addr().wrapping_add(QUEUED_MESSAGES));
-    e.set(list, NiTPointerList::m_uiCount, 0);
-    e.set(list, NiTPointerList::m_pkHead, 0);
-    e.set(list, NiTPointerList::m_pkTail, 0);
-    engine_core::typed_call!(
-        crate::bs_audio::FAMILY,
-        0x00ae_95e0,
-        crate::bs_audio::bsgamesound::fn_00ae95e0(e, crate::word_as(this))
-    );
-    this
+    initialize_sound(e, this)
 }
 
 pub(super) fn registrations() -> Vec<(u32, AbiFn)> {

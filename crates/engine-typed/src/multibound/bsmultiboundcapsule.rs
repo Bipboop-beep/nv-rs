@@ -59,29 +59,9 @@ const POINT_A_LABEL: u32 = 0x010c_3570;
 const POINT_B_LABEL: u32 = 0x010c_3568;
 const RADIUS_LABEL: u32 = 0x0101_5a9c;
 
-/// Copies `count` words from `from` to `to` (`MOV` copies: no quieting).
-fn copy_words(e: &mut Engine, from: u32, to: u32, count: u32) {
-    for word in 0..count {
-        let value = e.mem.u32(from + 4 * word);
-        e.mem.set_u32(to + 4 * word, value);
-    }
-}
+use super::obb::copy_words;
 
-/// Adds `string` to `strings` through a local word holding it, as the exe does.
-fn add_viewer_string(e: &mut Engine, strings: Ptr, string: u32) {
-    e.with_stack(4, |e, local| {
-        e.mem.set_u32(local.addr(), string);
-        engine_core::typed_call!(
-            crate::ai::FAMILY,
-            0x0096_a610,
-            crate::ai::playercharacter_p4::fn_0096a610(
-                e,
-                crate::word_as(strings),
-                crate::word_as(local)
-            )
-        );
-    });
-}
+use super::obb::add_viewer_string;
 
 /// Whether the points at `a` and `b` are equal component by component (`FUCOMPP` with
 /// `a`'s float loaded first; stops at the first difference).

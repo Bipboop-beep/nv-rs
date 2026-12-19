@@ -1944,6 +1944,7 @@ fn bsaudiomanager_00addc70() {
         }
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_76b0, 0x00ad_f080, 0x00ae_75f0, 0x00ae_8370])
     .run()
     .assert_same();
 }
@@ -2008,6 +2009,7 @@ fn bsaudiomanager_00adddd0() {
         map_set(e, this.addr() + 0x84, 0x33, object);
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_9cf0, 0x00ae_9d10, 0x00ae_7ee0, 0x00ae_9b50, 0x00ae_89f0, 0x00ae_8770, 0x00ae_7920, 0x00ae_8af0, 0x00ae_8a40, 0x00ae_8830, 0x00ae_7e60])
     .run()
     .assert_same();
 }
@@ -2052,6 +2054,7 @@ fn bsaudiomanager_00adea90() {
         }
         vec![this.addr()]
     })
+    .goes_by_address(&[0x00ae_7ee0, 0x00ae_76b0, 0x00ae_8bf0])
     .run()
     .assert_same();
 }

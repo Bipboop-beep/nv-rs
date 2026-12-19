@@ -12,6 +12,8 @@
 //! once part: the emitted count, the update's life span test, the emission's angles and radius.
 
 use super::*;
+#[path = "../typed_lifecycle/allocator.rs"]
+mod allocator;
 use engine_typed::particles::{data, emitter_ctlr, emitters, mesh_emitter};
 
 /// Where this module's stand-ins are registered (past the parent's vtable functions).
@@ -255,6 +257,8 @@ fn emission_stand_ins(e: &mut Engine, rands: &[u32]) {
         ret(u32::from(e.mem.u8(keys + found * size + 4)))
     });
 
+    allocator::install(e, |e, a| ret(e.mem.alloc(allocator::size(e, a))));
+    e.register(0x00ff_e104, |_, _| Ret::default());
     // `NiNew` (`00aa13e0`: a block, logged) and the interlocked count changes the `NiPointer`
     // assignment makes (`00fdf1c0`, `00fdf1c4`: the word changed, the new count answered).
     e.register(0x00aa_13e0, |e, a| {
@@ -724,6 +728,7 @@ fn particles_emit() {
             args.extend((2..8).map(|i| bits(case, i)));
             args
         })
+        .goes_by_address(&[0x00aa_1070, 0x00aa_10f0])
         .run()
         .assert_same();
     }

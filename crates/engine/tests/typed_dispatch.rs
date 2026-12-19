@@ -4885,6 +4885,7 @@ fn misc_018_calendar() {
         .inputs(inputs)
         .max_cases(16)
         .setup(world)
+        .goes_by_address(&[0x0052_6ac0])
         .run()
         .assert_same();
     Diff::new(entry!(0x0086_7ea0, misc_018::fn_00867ea0(Ptr<_>) -> f32))
@@ -4893,6 +4894,7 @@ fn misc_018_calendar() {
         .inputs(inputs)
         .max_cases(16)
         .setup(world)
+        .goes_by_address(&[0x0052_6ac0])
         .run()
         .assert_same();
     Diff::new(entry!(0x0086_7ef0, misc_018::fn_00867ef0(Ptr<_>) -> u32))
@@ -4900,6 +4902,7 @@ fn misc_018_calendar() {
         .inputs(inputs)
         .max_cases(16)
         .setup(world)
+        .goes_by_address(&[0x0052_6ac0])
         .run()
         .assert_same();
     Diff::new(entry!(0x0086_7f10, misc_018::fn_00867f10(Ptr<_>) -> u32))
@@ -4908,6 +4911,7 @@ fn misc_018_calendar() {
         .inputs(inputs)
         .max_cases(16)
         .setup(world)
+        .goes_by_address(&[0x0052_6ac0])
         .run()
         .assert_same();
 }
@@ -5134,6 +5138,8 @@ fn misc_018_folded_identity() {
 // ---- misc-018: the scene graph's constructor, RTTI, destructors and far distance ----
 
 /// The scene graph: the base constructor, the RTTI, the deleting destructor and the destructor.
+#[path = "bs_test_support/graph.rs"]
+mod graph;
 #[test]
 fn misc_018_scene_graph() {
     Diff::new(entry!(
@@ -5141,10 +5147,12 @@ fn misc_018_scene_graph() {
         misc_018::scene_graph_construct(Ptr<_>, u32, u8, u32) -> Ptr<_>
     ))
     .family(&dispatch::DISPATCH)
-    .inputs(&[Input::Word, Input::Word, Input::Word])
+    .inputs(&[Input::Word, Input::Word, Input::Flag])
     .max_cases(16)
     .setup(|e, c| {
-        vec![e.mem.alloc(0xc0), c.word(0), c.word(1), c.word(2)]
+        graph::setup_engine(e);
+        let camera = if c.word(2) == 0 { 0 } else { block(e, 0x300, &[graph::OBJECT_VTABLE]) };
+        vec![e.mem.alloc(0xc0), c.word(0), c.word(1), camera]
     })
     .run()
     .assert_same();
@@ -5166,6 +5174,7 @@ fn misc_018_scene_graph() {
     .inputs(&[Input::Word, Input::Word])
     .max_cases(16)
     .setup(|e, c| {
+        graph::setup_engine(e);
         e.register_double(0x00aa_1460, |_, _| Ret::default());
         vec![e.mem.alloc(0xc0), c.word(0)]
     })
@@ -5175,6 +5184,7 @@ fn misc_018_scene_graph() {
         .family(&dispatch::DISPATCH)
         .inputs(&[Input::Word])
         .setup(|e, _| {
+            graph::setup_engine(e);
             vec![e.mem.alloc(0xc0)]
         })
         .run()

@@ -397,7 +397,7 @@ pub fn scene_graph_construct(
     flag: u8,
     third: u32,
 ) -> Ptr<SceneGraph> {
-    engine_core::typed_call!(crate::scene::FAMILY, 0x00c5_17b0, crate::scene::bsscenegraph::bs_scene_graph_bs_scene_graph(e,crate::word_as(this),crate::word_as(first),crate::word_as(flag),crate::word_as(third)));
+    engine_core::typed_call!(crate::scene::FAMILY, 0x00c5_17b0, crate::scene::bsscenegraph::bs_scene_graph_bs_scene_graph(e,crate::word_as(this),crate::word_as(first),crate::word_as(flag),crate::word_as(third)); words this, first, flag, third);
     e.mem.set_u32(this.addr(), SCENE_GRAPH_VTABLE);
     this
 }

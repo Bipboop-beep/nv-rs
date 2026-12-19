@@ -409,6 +409,7 @@ fn set_completion_callback() {
     .family(&BS_AUDIO)
     .inputs(INPUTS)
     .setup(fixture(0x00ad_bfd0, &[0, 0xc000_00b2]))
+    .goes_by_address(&[0x00ad_9060])
     .run()
     .assert_same();
 }
@@ -432,6 +433,7 @@ fn fn_00ad8ec0() {
     .family(&BS_AUDIO)
     .inputs(INPUTS)
     .setup(fixture(0x00ad_c050, &[0, 0xc000_00b2]))
+    .goes_by_address(&[0x00ad_9060])
     .run()
     .assert_same();
 }

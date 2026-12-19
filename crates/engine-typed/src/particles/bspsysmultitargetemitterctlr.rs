@@ -752,14 +752,7 @@ pub fn bs_psys_multi_target_emitter_ctlr_get_viewer_strings(
     });
 }
 
-/// Round each arithmetic result to the precision selected by the current thread.
-fn rounded(v: f64) -> f64 {
-    if crate::native::float_precision() {
-        crate::native::round_to_24_bits(v)
-    } else {
-        v
-    }
-}
+use crate::native::rounded;
 
 fn store_float(v: f64) -> u32 {
     crate::native::to_float(v).to_bits()
