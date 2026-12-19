@@ -35,6 +35,7 @@ pub mod draw;
 pub mod dx9_buffer_data;
 pub mod layout;
 pub mod pass;
+pub mod decal;
 pub mod passes;
 pub mod stage;
 pub mod stream;
@@ -73,6 +74,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
         entry!(0x00b7_dde0, pass::geometry_pass(Ptr, Ptr)),
         entry!(0x00b6_71c0, pass::clamp_mode(u32) -> u32),
         // The lighting property's render passes and their getters.
+        entry!(0x00bb_4740, decal::decal_passes(Ptr, u32, u32, u32, u32, u32, u32) -> u32),
         entry!(0x00b6_7be0, passes::render_passes(u32, u32, u32, u32, u32, u32, u32) -> u32),
         entry!(0x00b4_f5c0, passes::shader_accumulator() -> u32),
         entry!(0x004a_2020, passes::has_flag(u32, u32) -> bool),

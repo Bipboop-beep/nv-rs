@@ -865,11 +865,7 @@ fn render_passes() {
             }
         }
         // The renderer's `+8` object's word `+0x1a0`, what a refreshed first pass gets.
-        let inner = e.mem.alloc(0x1a4);
-        set(e, inner + 0x1a0, 0x5151_0001);
-        let renderer = e.mem.alloc(0x10);
-        set(e, renderer + 8, inner);
-        set(e, 0x011f_4748, renderer);
+        install_pass_renderer(e);
         // The bound centre's x and the shader's scale.
         let bound = e.mem.u32(geometry + 0x20);
         set(e, bound, c.word(7));
@@ -1646,4 +1642,45 @@ fn render_passes_take_out_a_dead_light_and_rebuild() {
         }
         engine_typed::lights::dead::set_guard(&e, false);
     }
+}
+
+#[test]
+fn decal_render_passes() {
+    Diff::new(entry!(
+        0x00bb_4740,
+        render::decal::decal_passes(Ptr, u32, u32, u32, u32, u32, u32) -> u32
+    ))
+    .common(true)
+    .inputs(&[
+        Input::Of(&[7, 8, 9, 15]),
+        Input::Of(&[0, 2, 0x8000, 0x0010_0000]),
+        Input::Of(&[0, 1, 2]),
+        Input::Flag,
+    ])
+    .setup(|e, c| {
+        let (property, geometry, accumulator) = property_world(e);
+        set(e, property + 0x20, c.word(1));
+        let data = e.mem.alloc(0x30);
+        set(e, geometry + 0xb8, data);
+        set(e, data + 0x28, c.word(3));
+        install_pass_renderer(e);
+        for at in [0x40, 0x44, 0x48, 0x54] {
+            let array = e.mem.u32(property + at);
+            set(e, array + 0x10, c.word(2));
+            let first = e.mem.u32(e.mem.u32(array + 4));
+            e.mem.set_u8(first + 9, c.word(3) as u8);
+        }
+        e.register(0x00ba_9ee0, |_, _| Ret::default());
+        vec![property, geometry, 3, 0, c.word(0), accumulator, 0]
+    })
+    .run()
+    .assert_same();
+}
+
+fn install_pass_renderer(e: &mut Engine) {
+    let inner = e.mem.alloc(0x1a4);
+    set(e, inner + 0x1a0, 0x5151_0001);
+    let renderer = e.mem.alloc(0x10);
+    set(e, renderer + 8, inner);
+    set(e, TEXTURE_RENDERER, renderer);
 }
