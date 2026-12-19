@@ -77,7 +77,7 @@ const NOT_COMMITTED: u32 = 0x2000_0000;
 /// when there is one.
 fn report_commit(e: &mut Engine, format: u32, address: u32, size: u32) {
     e.with_stack(0x100, |e, text| {
-        engine_core::typed_call!(crate::crt::FAMILY, 0x0040_6d00, crate::crt::game_wrappers::sprintf_s(e,&engine_core::args![text, 0x100u32, format, address, size]); words text, 0x100u32, format, address, size);
+        engine_core::typed_call!(crate::crt::FAMILY, 0x0040_6d00, crate::crt::game_wrappers::sprintf_s(e,&args![text, 0x100u32, format, address, size]); words text, 0x100u32, format, address, size);
         let handler = e.global::<u32>(MESSAGE_HANDLER);
         if handler != 0 {
             e.vcall(handler, 0x14, &args![2u32, text, 0u32, 0u32, 0u32]);

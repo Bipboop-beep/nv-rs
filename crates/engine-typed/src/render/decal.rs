@@ -12,15 +12,15 @@ const CHECK_CREATE_PASSES_54: u32 = 0x00ba_9820;
 const RENDER_PASS_ARRAY_ADD: u32 = 0x00ba_9ee0;
 const PASS_FREE_LIGHTS: u32 = 0x00ba_8c30;
 const PASS_ALLOCATE_LIGHTS: u32 = 0x00ba_8c00;
-const SETTING_TEST_00B60330: u32 = 0x00b6_0330;
-const SETTING_VALUE_00B60170: u32 = 0x00b6_0170;
+const SHADOWS_ENABLED: u32 = 0x00b6_0330;
+const SHADOW_MODE: u32 = 0x00b6_0170;
 const DEFAULT_BOUND: u32 = 0x011f_4288;
-const FADE_FAR_011F9458: u32 = 0x011f_9458;
-const FADE_FAR_011F9460: u32 = 0x011f_9460;
-const FADE_FAR_011F9468: u32 = 0x011f_9468;
-const FADE_NEAR_011F946C: u32 = 0x011f_946c;
-const FADE_FAR_011F9470: u32 = 0x011f_9470;
-const PASSES_FORCED_011F91A7: u32 = 0x011f_91a7;
+const MAIN_FADE_LIMIT: u32 = 0x011f_9458;
+const SPECULAR_FADE_LIMIT: u32 = 0x011f_9460;
+const FLAG_20000_FADE_LIMIT: u32 = 0x011f_9468;
+const LOD_FADE_START: u32 = 0x011f_946c;
+const LOD_FADE_END: u32 = 0x011f_9470;
+const FORCE_RENDER_PASSES: u32 = 0x011f_91a7;
 const FLAGS0: u32 = 0x20;
 const FLAGS1: u32 = 0x24;
 const ALPHA: u32 = 0x28;
@@ -378,12 +378,12 @@ pub fn decal_passes(
         let mut translucent = false;
         let old = x87_load32(x87_quiet_bits(e.mem.u32(base + CAMERA_DISTANCE)));
         let flags = e.mem.u32(base + FLAGS0);
-        let fade_80 = flags & 0x80 != 0 && 0.0 < load(e, FADE_FAR_011F9460);
-        let fade_20000 = flags & 0x0002_0000 != 0 && 0.0 < load(e, FADE_FAR_011F9468);
+        let fade_80 = flags & 0x80 != 0 && 0.0 < load(e, SPECULAR_FADE_LIMIT);
+        let fade_20000 = flags & 0x0002_0000 != 0 && 0.0 < load(e, FLAG_20000_FADE_LIMIT);
         slot = (slot & 0xffff_ff00) | u32::from(fade_20000);
         let lod_on = flags & 0x0400_0000 != 0 || typed_call!(FAMILY, 0x004a_2020, passes::has_flag(e, base, 0x1bu32); registers base, 0x1bu32).u8() == 1;
-        let lod_fade = lod_on && 0.0 < load(e, FADE_FAR_011F9470) && !flag(e, base, 0x23);
-        let main_fade = flags & 1 != 0 && 0.0 < load(e, FADE_FAR_011F9458);
+        let lod_fade = lod_on && 0.0 < load(e, LOD_FADE_END) && !flag(e, base, 0x23);
+        let main_fade = flags & 1 != 0 && 0.0 < load(e, MAIN_FADE_LIMIT);
         let mut below_main = main_fade;
 
         if fade_20000 || fade_80 || lod_fade || main_fade {
@@ -427,17 +427,17 @@ pub fn decal_passes(
             // `FUCOMP; TEST AH,0x44; JNP`: on unless the distance is unchanged.
             if !(old == new) {
                 if fade_20000 {
-                    if crossed(new, old, load(e, FADE_FAR_011F9468)) {
+                    if crossed(new, old, load(e, FLAG_20000_FADE_LIMIT)) {
                         e.mem.set_u32(base + LAST_STATE, 0);
                     }
-                } else if fade_80 && crossed(new, old, load(e, FADE_FAR_011F9460)) {
+                } else if fade_80 && crossed(new, old, load(e, SPECULAR_FADE_LIMIT)) {
                     e.mem.set_u32(base + LAST_STATE, 0);
                 }
-                if lod_fade && crossed(new, old, load(e, FADE_FAR_011F9470)) {
+                if lod_fade && crossed(new, old, load(e, LOD_FADE_END)) {
                     e.mem.set_u32(base + LAST_STATE, 0);
                 }
                 if main_fade && !wide {
-                    let limit = load(e, FADE_FAR_011F9458);
+                    let limit = load(e, MAIN_FADE_LIMIT);
                     if crossed(new, old, limit) {
                         e.mem.set_u32(base + LAST_STATE, 0);
                     }
@@ -448,7 +448,7 @@ pub fn decal_passes(
             }
         }
         if !wide {
-            let limit = load(e, FADE_FAR_011F9460);
+            let limit = load(e, SPECULAR_FADE_LIMIT);
             if !(limit == 0.0) && load(e, base + CAMERA_DISTANCE) >= limit {
                 keep_specular = false;
             }
@@ -466,12 +466,12 @@ pub fn decal_passes(
                 );
                 slot = x87_store32(alpha);
             } else {
-                let far = load(e, FADE_FAR_011F9470);
+                let far = load(e, LOD_FADE_END);
                 let distance = load(e, base + CAMERA_DISTANCE);
                 if !(0.0 == far) && distance >= far {
                     fade_allowed = false;
                 } else {
-                    let near = load(e, FADE_NEAR_011F946C);
+                    let near = load(e, LOD_FADE_START);
                     if !(near == 0.0) && !(0.0 == far) && distance >= near && distance < far {
                         let faded = engine_core::typed_call!(crate::scene::FAMILY, 0x004b_3ab0, crate::scene::maths::lerp(e,crate::word_as(0u32),crate::word_as(1.0f32.to_bits()),crate::word_as(x87_store32(far)),crate::word_as(x87_store32(near)),crate::word_as(x87_store32(distance))); registers 0u32,
                                     1.0f32.to_bits(),
@@ -522,7 +522,7 @@ pub fn decal_passes(
         e.mem.set_u32(list + 0x10, 0);
         e.mem.set_u8(base + LIGHTS_DIRTY, 0);
         let enabled = e.mem.u32(base + FLAGS0) & 0x0010_0000 == 0
-            || e.global::<u8>(PASSES_FORCED_011F91A7) != 0;
+            || e.global::<u8>(FORCE_RENDER_PASSES) != 0;
         let fade_flags = fade_allowed && (flag(e, base, 0x1a) || flag(e, base, 0x1b));
         // `FLDZ; FCOMP [alpha]; TEST AH,0x44; JNP`: stop on a zero alpha.
         if 0.0 == x87_m32(e.mem.u32(base + ALPHA)) || !enabled || (lod_fade && !fade_flags) {
@@ -543,9 +543,9 @@ pub fn decal_passes(
             let property_state = e.mem.u32(geometry + 0x9c);
             e.mem.u8(property_state + 0x18) & 1 != 0
         };
-        let mut shadowed = e.call(SETTING_TEST_00B60330, &[]).bool()
+        let mut shadowed = e.call(SHADOWS_ENABLED, &[]).bool()
             && !flag(e, base, 0xd)
-            && e.call(SETTING_VALUE_00B60170, &[]).u32() != 0
+            && e.call(SHADOW_MODE, &[]).u32() != 0
             && {
                 let object = accumulator_object(e);
                 e.mem.u8(object + 0x120) != 1

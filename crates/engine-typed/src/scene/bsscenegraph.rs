@@ -107,7 +107,7 @@ fn load_float(e: &Engine, address: u32) -> f64 {
 /// so the code's null-buffer branch never runs).
 fn root_name(e: &mut Engine, format: u32, prefix: u32) -> u32 {
     e.with_stack(0x200, |e, buffer| {
-        engine_core::typed_call!(crate::crt::FAMILY, 0x0040_6d00, crate::crt::game_wrappers::sprintf_s(e,&engine_core::args![buffer, 0x200u32, format, prefix]); words buffer, 0x200u32, format, prefix);
+        engine_core::typed_call!(crate::crt::FAMILY, 0x0040_6d00, crate::crt::game_wrappers::sprintf_s(e,&args![buffer, 0x200u32, format, prefix]); words buffer, 0x200u32, format, prefix);
         e.call(FIXED_STRING_CREATE, &args![buffer]).u32()
     })
 }
