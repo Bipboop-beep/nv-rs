@@ -134,6 +134,7 @@ pub mod counted_block_helpers;
 pub mod object_dispatch_helpers;
 pub mod debug_display_helpers;
 pub mod display_construction_helpers;
+pub mod sweep_record_helpers;
 pub mod hinge_constraints;
 pub mod constraints_and_entities;
 pub mod streams_and_strings;
@@ -1757,6 +1758,7 @@ fn funcs() -> Vec<(u32, AbiFn)> {
     all.extend(object_dispatch_helpers::funcs());
     all.extend(debug_display_helpers::funcs());
     all.extend(display_construction_helpers::funcs());
+    all.extend(sweep_record_helpers::funcs());
     all.extend(hinge_constraints::funcs());
     all.extend(constraints_and_entities::funcs());
     all.extend(streams_and_strings::funcs());
