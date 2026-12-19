@@ -5154,6 +5154,7 @@ fn misc_018_scene_graph() {
         let camera = if c.word(2) == 0 { 0 } else { block(e, 0x300, &[graph::OBJECT_VTABLE]) };
         vec![e.mem.alloc(0xc0), c.word(0), c.word(1), camera]
     })
+    .goes_by_address(&[0x00c5_17b0])
     .run()
     .assert_same();
     Diff::new(entry!(
@@ -5170,6 +5171,7 @@ fn misc_018_scene_graph() {
         misc_018::scene_graph_scalar_deleting_destructor(Ptr<_>, u32) -> Ptr<_>
     ))
     .family(&dispatch::DISPATCH)
+        .goes_by_address(&[0x00c5_1df0])
     .goes_by_address(&[0x00aa_1460])
     .inputs(&[Input::Word, Input::Word])
     .max_cases(16)
@@ -5182,6 +5184,7 @@ fn misc_018_scene_graph() {
     .assert_same();
     Diff::new(entry!(0x0087_8690, misc_018::fn_00878690(Ptr<_>)))
         .family(&dispatch::DISPATCH)
+        .goes_by_address(&[0x00c5_1df0])
         .inputs(&[Input::Word])
         .setup(|e, _| {
             graph::setup_engine(e);

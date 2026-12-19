@@ -577,6 +577,7 @@ mod bsscenegraph_cases {
 
                 args![graph, 0x4444u32, false, 0u32].to_vec()
             })
+            .goes_by_address(&[0x00a5_ecb0, 0x004a_0eb0, 0x0040_6d00, 0x00a5_b950, 0x00aa_13e0, 0x0043_81d0, 0x00a5_ed10, 0x00a7_12f0, 0x0066_b0d0, 0x00c5_2450, 0x00c5_2020, 0x00c5_1f20, 0x0054_6780])
             .run()
             .assert_same();
         }
