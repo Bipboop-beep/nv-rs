@@ -69,7 +69,6 @@
     }
   },
   "aliases": {
-    "sha256:e20b1abfabaefafd3a087e3293b4f93179047be4bf1110e87dc2e1398cbb9c5a": "dangerouslyskippermissions",
     "pt3r": "pt3r-dot-dev",
     "pt3r.dev": "pt3r-dot-dev",
     "lumarans": "LuMarans30",
@@ -247,11 +246,11 @@
       "title": "Gamebryo lands",
       "tag": "Gamebryo",
       "text": "2,169 Gamebryo functions land on the fork in one bundle. The 3D engine goes from 56% to 98% native.",
-      "url": "https://github.com/phase-1ne/nv-rs/commit/dffdfc5c87",
+      "url": "https://github.com/phase-1ne/nv-rs/commit/10cf5b3436",
       "links": [
         {
-          "label": "dffdfc5",
-          "url": "https://github.com/phase-1ne/nv-rs/commit/dffdfc5c87"
+          "label": "10cf5b3",
+          "url": "https://github.com/phase-1ne/nv-rs/commit/10cf5b3436"
         }
       ]
     },
@@ -259,9 +258,9 @@
       "date": "2026-12-19",
       "title": "Over half of Bethesda's engine functions are native",
       "text": "The team converted 1,314 more Bethesda engine functions, bringing the total to 2,319 of 4,274. We also fixed two differences that came up in review: how Gamebryo copies cameras and compares vertices.",
-      "url": "https://github.com/phase-1ne/nv-rs/commit/85e9bb8733",
+      "url": "https://github.com/phase-1ne/nv-rs/commit/6d4332ee3e",
       "links": [
-        { "label": "Bethesda #57 to #63", "url": "https://github.com/phase-1ne/nv-rs/commit/85e9bb8733" },
+        { "label": "Bethesda #57 to #63", "url": "https://github.com/phase-1ne/nv-rs/commit/6d4332ee3e" },
         { "label": "Gamebryo #65", "url": "https://github.com/phase-1ne/nv-rs/pull/65" }
       ]
     }
@@ -709,8 +708,8 @@
       "text": "dangerouslyskippermissions ports 2,114 object methods with a differential test for each reachable path.",
       "links": [
         {
-          "label": "c8d98c1",
-          "url": "https://github.com/phase-1ne/nv-rs/commit/c8d98c19552c038cb84ca054ab31ea527b9b958e"
+          "label": "fb83fa8",
+          "url": "https://github.com/phase-1ne/nv-rs/commit/fb83fa8e504f24dae14b59bf84b7aa8e2f908605"
         }
       ]
     },
@@ -830,8 +829,8 @@
       "text": "How AI travels the world. By dangerouslyskippermissions, 13 Dec.",
       "links": [
         {
-          "label": "419362c",
-          "url": "https://github.com/phase-1ne/nv-rs/commit/419362c7ce0cfd51713e39950054c8e803284571"
+          "label": "f16cbef",
+          "url": "https://github.com/phase-1ne/nv-rs/commit/f16cbef341bf75eba751794770ed3d78a7652842"
         }
       ]
     },
@@ -969,7 +968,7 @@
         },
         {
           "label": "native.rs",
-          "url": "https://github.com/phase-1ne/nv-rs/blob/3009d7eace9a4641e5ee7eb5daeec64fab0f3134/crates/engine-typed/src/native.rs"
+          "url": "https://github.com/phase-1ne/nv-rs/blob/cc50f2f29bd60054c64e18c277442a2de1859569/crates/engine-typed/src/native.rs"
         }
       ]
     }
