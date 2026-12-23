@@ -20,6 +20,14 @@ class ReplayTests(unittest.TestCase):
         right = [0xff000000, 0x040608, 0x000000]
         self.assertEqual(replay["difference"](left, right), (2, 255))
 
+    def test_equal_captures_skip_the_scan(self):
+        class Unscannable:
+            def __iter__(self):
+                raise AssertionError("an equal capture was scanned")
+
+        capture = Unscannable()
+        self.assertEqual(replay["difference"](capture, capture), (0, 0))
+
     def test_short_capture(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "short.bmp"

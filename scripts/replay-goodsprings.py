@@ -1,5 +1,8 @@
 """Replay the route in issues #28 and #29 with a local nvtest.fos.
 
+A difference between two modes only shows that their pictures differ; it does not say
+which one is right. That needs a comparison with the original game.
+
 Run on Linux with Python 3.10+ and a packaged play.sh. Supply the game's installation
 folder and a save in Doc Mitchell's house with the DLC prompts dismissed.
 Use 1920x1080 windowed FalloutPrefs.ini settings and keep the game focused.
@@ -70,6 +73,8 @@ def pixels(path):
 
 
 def difference(left, right):
+    if left == right:
+        return 0, 0
     changed = peak = 0
     for a, b in zip(left, right, strict=True):
         if (a ^ b) & 0xffffff:
