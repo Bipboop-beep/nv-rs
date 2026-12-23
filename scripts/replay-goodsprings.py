@@ -5,6 +5,9 @@ folder and a save in Doc Mitchell's house with the DLC prompts dismissed.
 Use 1920x1080 windowed FalloutPrefs.ini settings and keep the game focused.
 Each run creates a new profile below the output folder. Inspect the window BMPs
 to confirm the save loaded, the console closed and the player walked outside.
+
+Example (use a new output directory each time)
+    python3 scripts/replay-goodsprings.py ./play.sh GAME SAVE.fos FalloutPrefs.ini results
 """
 import argparse
 import os
@@ -40,13 +43,12 @@ def replay(args, name, mode):
     shots.mkdir()
     keys = [*console(400, "load nvtest"), "1400:11:120",
             *console(1700, "coc goodsprings"), "2000:29:3", "2090:11:150"]
-    env = dict(os.environ, XDG_DATA_HOME=str(folder), NV_D3D9="wgpu",
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NV_")}
+    env.update(XDG_DATA_HOME=str(folder), NV_D3D9="wgpu",
                NV_RS_GAME=str(args.game.resolve()), NV_PRESET="fixes",
                NV_REPEATABLE="2350", NV_BORDERLESS="0", NV_SHOT=str(shots),
                NV_SHOT_LIST=",".join(map(str, FRAMES)), NV_MOVE_KEYS=",".join(keys),
                NV_MOVE_MOUSE="1550:4:0:60")
-    env.pop("NV_TYPED", None)
-    env.pop("NV_MOVE_REAL_INPUT", None)
     if mode:
         env["NV_TYPED"] = mode
     shutil.copyfile(args.prefs, docs / "FalloutPrefs.ini")
@@ -78,15 +80,21 @@ def difference(left, right):
 
 
 def compare(folder):
-    print("present,mode,changed_pixels,peak_channel_delta")
+    rows = []
     for frame in FRAMES:
         capture = Path("shots") / f"wgpu-window-{frame:06}.bmp"
         default = pixels(folder / "default" / capture)
         if difference(default, pixels(folder / "repeat" / capture)) != (0, 0):
             raise RuntimeError(f"Default replay varied at present {frame}")
-        for name in ("translated", "no-dispatch", "no-lockfree"):
-            delta = difference(default, pixels(folder / name / capture))
-            print(frame, name, *delta, sep=",")
+        translated = pixels(folder / "translated" / capture)
+        rows.append((frame, "default", "translated", *difference(default, translated)))
+        for name in ("no-dispatch", "no-lockfree"):
+            control = pixels(folder / name / capture)
+            rows.append((frame, "default", name, *difference(default, control)))
+            rows.append((frame, "translated", name, *difference(translated, control)))
+    print("present,reference,mode,changed_pixels,peak_channel_delta")
+    for row in rows:
+        print(*row, sep=",")
 
 
 if __name__ == "__main__":
