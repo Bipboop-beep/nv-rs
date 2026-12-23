@@ -98,14 +98,14 @@ jobs:
       # (24 minutes of run 51156985618). The examples have no tests and are only built.
       - name: Test every crate but the engine's integration suites
         if: ${{ !cancelled() }}
-        # One compiler at a time: engine-typed's library and its test binary together exhausted the
-        # runner's memory with two (run 51175169526).
-        env:
-          CARGO_BUILD_JOBS: 1
+        # engine-typed's library and its test binary take 18 and 19 GB, more than the runner has, and
+        # together exhausted it (run 51175169526). The integration tests come first: they need the
+        # library only, so the second command builds the test binary without it, on two threads.
         run: |
-          cargo test --locked --no-fail-fast --workspace --lib --bins
-          $failed = $LASTEXITCODE
           cargo test --locked --no-fail-fast --workspace --exclude engine --test '*'
+          $failed = $LASTEXITCODE
+          $env:CARGO_BUILD_JOBS = 2
+          cargo test --locked --no-fail-fast --workspace --lib --bins
           if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
           cargo test --locked --no-fail-fast --workspace --doc
           if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
