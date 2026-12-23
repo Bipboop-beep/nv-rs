@@ -43,8 +43,8 @@ engine-core = { path = "../engine-core", features = ["test-support"] }
 # FalloutNV.esm.
 esm = { path = "../esm" }
 # xNVSE's run-time line reader against the game's (`tests/xnvse_line_reader.rs`). With its checked argument
-# reads (`test-support`), as every other crate's tests have it: `cargo test -p engine` then resolves the
-# features the whole workspace's run does (CI runs the engine's own tests so).
+# reads (`test-support`), as every other crate's tests have it: `cargo test -p engine` then tests the xNVSE
+# the whole workspace's run does.
 nvse = { path = "../nvse", features = ["test-support"] }
 # JohnnyGuitar's editor ids through the game's compile (`tests/jg_editor_ids_compile.rs`).
 johnnyguitar = { path = "../johnnyguitar" }

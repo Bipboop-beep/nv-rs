@@ -13,14 +13,14 @@ concurrency:
   # always finishes a run and tests its newest commit next.
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-# The Windows checks run as parallel jobs: the formatting, every crate's tests but the engine's
-# integration suites, and the lints in one ("workspace"); the engine's integration suites
+# The Windows checks run as parallel jobs: the formatting and every crate's tests but the engine's
+# integration suites in one ("workspace"); the lints in one; the engine's integration suites
 # (crates/engine/tests: the typed families' Diff tests and the others) split over the "engine
-# tests" jobs and the end of the workspace job; the plan job works that split out once
-# (scripts/ci-engine-tests.ps1) and hands each job its suites. One job ran everything until
-# 2026-11-30, when the suites had grown past the 6 hours GitHub gives a job and main's runs were
-# cancelled before they ended. Every job builds with the same `test` profile as before (debug
-# assertions and overflow checks on), and every test that ran before runs in exactly one of them.
+# tests" jobs; the plan job works that split out once (scripts/ci-engine-tests.ps1) and hands
+# each job its suites. One job ran everything until 2026-11-30, when the suites had grown past the
+# 6 hours GitHub gives a job and main's runs were cancelled before they ended. Every job builds
+# with the same `test` profile as before (debug assertions and overflow checks on), and every test
+# that ran before runs in exactly one of them.
 # "check", the status the main branch's rules require, passes only when all of them passed.
 jobs:
   # The split of the engine's integration suites, worked out once for every job: the number of
@@ -44,7 +44,7 @@ jobs:
         run: ./scripts/ci-engine-tests.ps1 -Plan -Shards 4
   check:
     name: check
-    needs: [plan, workspace, engine-tests]
+    needs: [plan, workspace, lints, engine-tests]
     # Also when a job failed or was cancelled, so the required status says so (a check skipped
     # because a job it needs failed would count as passed).
     if: ${{ always() }}
@@ -55,15 +55,13 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           WORKSPACE: ${{ needs.workspace.result }}
+          LINTS: ${{ needs.lints.result }}
           ENGINE_TESTS: ${{ needs.engine-tests.result }}
         run: |
-          echo "plan: $PLAN; workspace: $WORKSPACE; engine tests: $ENGINE_TESTS"
-          test "$PLAN" = success && test "$WORKSPACE" = success && test "$ENGINE_TESTS" = success
+          echo "plan: $PLAN; workspace: $WORKSPACE; lints: $LINTS; engine tests: $ENGINE_TESTS"
+          test "$PLAN" = success && test "$WORKSPACE" = success && test "$LINTS" = success && test "$ENGINE_TESTS" = success
   workspace:
-    name: workspace (formatting, tests, lints)
-    # Its own steps run even when the plan failed; its share of the suites (the last step) needs it.
-    needs: plan
-    if: ${{ !cancelled() }}
+    name: workspace (formatting, tests)
     runs-on: windows-latest
     # As the engine tests jobs (below).
     timeout-minutes: 300
@@ -94,31 +92,26 @@ jobs:
           cargo fmt --all -- --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # Every crate's tests, and the engine's own library and documentation tests; the engine's
-      # integration suites run in the "engine tests" jobs and this job's last step. Leaving the engine
-      # out changes no dependency's features (it turns none on that another crate doesn't: `cargo
-      # tree`); the engine's own run turns on xNVSE's `test-support` itself (crates/engine/Cargo.toml),
-      # as the workspace does.
+      # integration suites run in the "engine tests" jobs. Each command names the whole workspace,
+      # so all of them share one build: `-p engine` resolves other features for a dependency of the
+      # Windows bindings (syn) and built engine-core and all that uses it, engine-typed too, again
+      # (24 minutes of run 51156985618). The examples have no tests and are only built.
       - name: Test every crate but the engine's integration suites
         if: ${{ !cancelled() }}
-        # Building engine-typed's library and test binary alongside jip exhausted the runner's memory.
-        env:
-          CARGO_BUILD_JOBS: 2
-        run: |
-          cargo test --locked --no-fail-fast --workspace --exclude engine
-          $failed = $LASTEXITCODE
-          cargo test --locked --no-fail-fast -p engine --lib --bins --examples
-          if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
-          cargo test --locked -p engine --doc
-          if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
-          exit $failed
-      # Clippy ran out of memory checking engine-typed's tests in run 50622475648.
-      - name: Lints
-        if: ${{ !cancelled() }}
+        # One compiler at a time: engine-typed's library and its test binary together exhausted the
+        # runner's memory with two (run 51175169526).
         env:
           CARGO_BUILD_JOBS: 1
         run: |
-          cargo clippy --locked --keep-going --workspace --all-targets -- -D warnings
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --no-fail-fast --workspace --lib --bins
+          $failed = $LASTEXITCODE
+          cargo test --locked --no-fail-fast --workspace --exclude engine --test '*'
+          if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
+          cargo test --locked --no-fail-fast --workspace --doc
+          if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
+          cargo build --locked --workspace --examples --profile test
+          if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
+          exit $failed
       # The texture crate's other arithmetic path: truncation done in software rather than by
       # the processor's rounding mode (the path for processors without one); same bytes.
       - name: Test d3dx-tex with software truncation
@@ -138,11 +131,35 @@ jobs:
         run: |
           cargo test --locked -p nv-launcher
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      # Its share of the engine's integration suites (shard 0: the plan gives it less, as it starts
-      # after the steps above), last so the lints and the other crates report first.
-      - name: The workspace job's share of the engine's integration suites
-        if: ${{ !cancelled() }}
-        run: ./scripts/ci-engine-tests.ps1 -Suites '${{ fromJSON(needs.plan.outputs.split)['0'] }}'
+  # Its own job: the lints share no build with the tests.
+  lints:
+    name: lints
+    runs-on: windows-latest
+    timeout-minutes: 300
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the pinned Rust tools (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: '. -> target'
+          shared-key: lints
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Clippy ran out of memory checking engine-typed's tests in run 50622475648.
+      - name: Lints
+        env:
+          CARGO_BUILD_JOBS: 1
+        run: |
+          cargo clippy --locked --keep-going --workspace --all-targets -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
   engine-tests:
     name: engine tests (${{ matrix.shard }} of ${{ needs.plan.outputs.count }})
     needs: plan
